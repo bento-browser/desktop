@@ -89,8 +89,19 @@
     gap: var(--muxui-semantic-layout-tight-gap);
   }
 
-  /* Tokens in the popover's text size, like its labels and buttons. */
-  .bento-bookmark-popup__tags .muxui-tag-group__tag {
+  /* The current tags as tokens (the same shape as the view's), in the popover's text size. */
+  .bento-bookmark-popup__tokens {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--muxui-semantic-layout-tight-gap);
+  }
+
+  .bento-bookmark-popup__token {
+    display: inline-flex;
+    align-items: center;
+    padding-inline-start: var(--muxui-semantic-layout-inset-tight);
+    border-radius: var(--muxui-semantic-shape-radius-xs);
+    background-color: var(--bento-surface-active);
     font-size: var(--muxui-semantic-typography-label-xs-font-size);
   }
 
