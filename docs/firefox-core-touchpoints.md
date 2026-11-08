@@ -2048,10 +2048,13 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     `PlacesUtils.bookmarks.fetchTags`. Tags belong to a URL, so every bookmark of the URL shares
     them; `tagURI` with other casing renames an existing tag.
   - Keywords: `PlacesUtils.keywords.fetch`, `insert` and `remove`. One keyword maps to one URL; a
-    URL has several only when their post data differs. `setKeyword` replaces the URL's first
-    keyword (and the others with its post data) and the new keyword takes that post data. Post data
-    travels with a node, a keyword event and a restore, because `insert` without `postData` erases
-    the post data an existing keyword has. `fetchUrlMeta` reads a URL's tags and first keyword after
+    URL has several only when their post data differs. `setKeyword` replaces the keyword the
+    manager shows (`previous`, or the URL's first when it names none, and the others with its post
+    data) and the new keyword takes that post data. `keywords.fetch` lists a URL's keywords in cache
+    insertion order, so a renamed keyword goes last and "first" moves; re-check that order on a
+    Firefox update. Post data travels with a node, a keyword event and a restore, because `insert`
+    without `postData` erases the post data an existing keyword has. `fetchUrlMeta` reads a URL's
+    tags and first keyword after
     a bookmark's URL changed: `Bookmarks.update` awaits `keywords.reassign` and reports the moved
     keyword before `bookmark-url-changed`.
   - Favicons: `PlacesUtils.favicons.getFaviconForPage(uri, width)` resolving to an `nsIFavicon`
@@ -5117,7 +5120,7 @@ below is generated; edit the registry, then run
 | `PlacesUtils.promiseBookmarksTree` | source (engine only) | getTree reads the whole bookmarks tree in one call: each item carries tags as one comma-separated string, the keyword with its postData (kept so a restore can put it back), the icon URI and dates in microseconds, and the type as a TYPE_X_MOZ_PLACE* string. | `extensions/bento-tools/experiments/bento-places/api.js#promiseBookmarksTree` | `toolkit/components/places/PlacesUtils.sys.mjs:1736` |
 | `PlacesUtils.isValidGuid` | source (engine only) | Checks every GUID an experiment method receives before it reaches Places. | `extensions/bento-tools/experiments/bento-places/api.js#isValidGuid` | `toolkit/components/places/PlacesUtils.sys.mjs:505` |
 | `PlacesUtils.{TYPE_X_MOZ_PLACE,TYPE_X_MOZ_PLACE_CONTAINER,TYPE_X_MOZ_PLACE_SEPARATOR}` | source (engine only) | The type strings promiseBookmarksTree puts on its items; getTree maps them to bookmark, folder and separator. | `extensions/bento-tools/experiments/bento-places/api.js#TYPE_X_MOZ_PLACE]`, `extensions/bento-tools/experiments/bento-places/api.js#TYPE_X_MOZ_PLACE_CONTAINER`, `extensions/bento-tools/experiments/bento-places/api.js#TYPE_X_MOZ_PLACE_SEPARATOR` | `toolkit/components/places/PlacesUtils.sys.mjs:418` |
-| `PlacesUtils.keywords.fetch` | source (engine only) | Lists the keywords of a URL before setKeyword replaces the first (the new keyword takes its post data), and reads post data for keyword events, the keyword of a URL Sync added a bookmark for, and fetchUrlMeta. Resolves to the first entry; onResult sees each. | `extensions/bento-tools/experiments/bento-places/api.js#keywords.fetch` | `toolkit/components/places/PlacesUtils.sys.mjs:2439` |
+| `PlacesUtils.keywords.fetch` | source (engine only) | Lists the keywords of a URL before setKeyword replaces the one the manager shows (`previous`; the first when it names none; the new keyword takes its post data), and reads post data for keyword events, the keyword of a URL Sync added a bookmark for, and fetchUrlMeta. Resolves to the first entry in cache insertion order; onResult sees each. | `extensions/bento-tools/experiments/bento-places/api.js#keywords.fetch` | `toolkit/components/places/PlacesUtils.sys.mjs:2439` |
 | `PlacesUtils.keywords.insert` | source (engine only) | Sets a bookmark keyword (insert, setKeyword, restore) with its post data when it has any: an insert without postData replaces the post data the keyword had. One keyword maps to one URL, so it moves from another URL that had it. | `extensions/bento-tools/experiments/bento-places/api.js#keywords.insert` | `toolkit/components/places/PlacesUtils.sys.mjs:2531` |
 | `PlacesUtils.keywords.remove` | source (engine only) | Removes the keyword a URL had when setKeyword clears or replaces it. | `extensions/bento-tools/experiments/bento-places/api.js#keywords.remove` | `toolkit/components/places/PlacesUtils.sys.mjs:2655` |
 | `PlacesUtils.tagging` | source (engine only) | A lazy service getter for @mozilla.org/browser/tagging-service;1. Tags belong to a URL, not to one bookmark. | `extensions/bento-tools/experiments/bento-places/api.js#tagging` | `toolkit/components/places/PlacesUtils.sys.mjs:3051` |

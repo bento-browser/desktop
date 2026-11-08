@@ -17,12 +17,6 @@ export const exists =
   (data: BookmarksData): boolean =>
     guids.length > 0 && guids.every((guid) => data.nodes.has(guid));
 
-/** At least one of these GUIDs is a node of the mirror (a save may skip some of its tabs). */
-export const existsAny =
-  (guids: readonly string[]) =>
-  (data: BookmarksData): boolean =>
-    guids.some((guid) => data.nodes.has(guid));
-
 /** Runs the follow-ups the mirror has made ready, and returns the ones still waiting. */
 export function settleFollowups(pending: readonly Followup[], data: BookmarksData): Followup[] {
   const waiting: Followup[] = [];

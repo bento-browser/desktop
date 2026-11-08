@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { exists, existsAny, settleFollowups } from './followups';
+import { exists, settleFollowups } from './followups';
 import { byTitle, sampleMirror } from './testData';
 import type { BookmarksMirror } from './types';
 
@@ -10,13 +10,11 @@ beforeEach(() => {
 });
 
 describe('waiting for a GUID the view sent', () => {
-  it('is ready when every GUID is in the mirror, or any with existsAny', () => {
+  it('is ready when every GUID is in the mirror', () => {
     const hacker = byTitle('Hacker News').guid;
     expect(exists([hacker])(mirror)).toBe(true);
     expect(exists([hacker, 'not_created_'])(mirror)).toBe(false);
     expect(exists([])(mirror)).toBe(false);
-    expect(existsAny([hacker, 'not_created_'])(mirror)).toBe(true);
-    expect(existsAny(['not_created_'])(mirror)).toBe(false);
   });
 
   it('runs the follow-ups that are ready, once, and keeps the others', () => {

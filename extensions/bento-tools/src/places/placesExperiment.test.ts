@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PlacesNode } from '@shared/protocol';
 import apiSource from '../../experiments/bento-places/api.js?raw';
+import { fakeKeywords } from './placesTestKit';
 
 // Runs the experiment's real api.js against stand-ins for the Places objects it uses, to check
 // what it reads, writes and reports. The real Places is only reachable in a Bento build.
@@ -50,13 +51,7 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
     tagURI: vi.fn(),
     untagURI: vi.fn(),
   };
-  const keywords = {
-    fetch: vi.fn<(entry: unknown, onResult?: (entry: unknown) => void) => Promise<unknown>>(
-      async () => null,
-    ),
-    insert: vi.fn<(entry: unknown) => Promise<void>>(async () => undefined),
-    remove: vi.fn(async () => undefined),
-  };
+  const keywords = fakeKeywords();
   const favicons = { getFaviconForPage: vi.fn(async (): Promise<unknown> => null) };
   const addedListeners: { types: string[]; listener: Listener }[] = [];
   const removedListeners: Listener[] = [];
@@ -126,7 +121,7 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
     remove(guids: unknown): Promise<void>;
     moveToFolder(guids: unknown, parentGuid: string, index: number): Promise<void>;
     setTags(url: string, tags: string[]): Promise<void>;
-    setKeyword(url: string, keyword: string | null): Promise<void>;
+    setKeyword(url: string, keyword: string | null, previous?: string | null): Promise<void>;
     fetchUrlMeta(url: string): Promise<unknown>;
     getDefaultFolder(): Promise<string>;
     setDefaultFolder(guid: string): Promise<void>;
@@ -613,6 +608,25 @@ describe('keyword POST data', () => {
       url: 'https://example.com/',
       postData: 'q=%s',
     });
+  });
+
+  it('replaces the keyword the manager shows, also once a rename has moved it last', async () => {
+    const { api, keywords } = setup();
+    const url = 'https://example.com/';
+    await keywords.insert({ keyword: 'first', url, postData: 'one=%s' });
+    await keywords.insert({ keyword: 'second', url, postData: 'two=%s' });
+
+    // Places lists the renamed keyword last, so the URL's first is now the other variant.
+    await api.setKeyword(url, 'replacement', 'first');
+    await api.setKeyword(url, 'third', 'replacement');
+    expect(keywords.entries()).toEqual([
+      { keyword: 'second', url, postData: 'two=%s' },
+      { keyword: 'third', url, postData: 'one=%s' },
+    ]);
+
+    // A `previous` the URL does not have falls back to its first keyword.
+    await api.setKeyword(url, null, 'gone');
+    expect(keywords.entries()).toEqual([{ keyword: 'third', url, postData: 'one=%s' }]);
   });
 
   it('sends a keyword change with its POST data, in event order', async () => {

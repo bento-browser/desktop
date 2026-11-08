@@ -261,6 +261,40 @@ describe('live structure events', () => {
     await deltas();
     expect(gamma()).toMatchObject({ url, tags: ['later'], keyword: 'g', postData: 'q=%s' });
   });
+
+  it('keeps a field that changed and changed back while the new URL was being read', async () => {
+    const { store, deltas, bookmarks, bentoPlaces, placesChanged } = await setup();
+    type Meta = { tags: string[]; keyword: string | null; postData?: string };
+    const answers: ((meta: Meta) => void)[] = [];
+    bentoPlaces.fetchUrlMeta.mockImplementation(
+      () => new Promise((resolve) => answers.push(resolve)),
+    );
+    const gamma = () => store.snapshot().nodes.find((n) => n.guid === GAMMA)!;
+
+    // Tags change and change back; the stale answer's tags stay out, its keyword goes in.
+    const first = 'https://first.test/';
+    bookmarks.onChanged.fire(GAMMA, { title: 'Gamma', url: first });
+    placesChanged.fire({ kind: 'tags', guid: GAMMA, url: first, tags: ['temporary'] });
+    placesChanged.fire({ kind: 'tags', guid: GAMMA, url: first, tags: ['ui', 'ref'] });
+    answers[0]!({ tags: ['stale'], keyword: 'k', postData: 'k=%s' });
+    await deltas();
+    expect(gamma()).toMatchObject({ tags: ['ui', 'ref'], keyword: 'k', postData: 'k=%s' });
+
+    // The keyword and its POST data do the same; the answer's tags go in.
+    const second = 'https://second.test/';
+    bookmarks.onChanged.fire(GAMMA, { title: 'Gamma', url: second });
+    placesChanged.fire({ kind: 'keyword', guid: GAMMA, url: second, keyword: 'temporary' });
+    placesChanged.fire({
+      kind: 'keyword',
+      guid: GAMMA,
+      url: second,
+      keyword: 'k',
+      postData: 'k=%s',
+    });
+    answers[1]!({ tags: ['fresh'], keyword: 'stale', postData: 'stale=%s' });
+    await deltas();
+    expect(gamma()).toMatchObject({ tags: ['fresh'], keyword: 'k', postData: 'k=%s' });
+  });
 });
 
 describe('changes only bentoPlaces reports', () => {
@@ -346,6 +380,22 @@ describe('changes only bentoPlaces reports', () => {
     await deltas();
     expect(find('lateBookmark')).not.toHaveProperty('tags');
     expect(bentoPlaces.getTree).not.toHaveBeenCalled();
+  });
+
+  it('drops only the held changes that waited too long, not a fresh one for the same node', async () => {
+    const { store, deltas, placesChanged, created } = await setup();
+    const find = (guid: string) => store.snapshot().nodes.find((n) => n.guid === guid);
+    const url = 'https://sync.test/';
+
+    placesChanged.fire({ kind: 'tags', guid: 'syncBookmark', url, tags: ['old'] });
+    placesChanged.fire({ kind: 'keyword', guid: 'syncBookmark', url, keyword: 'old' });
+    await vi.advanceTimersByTimeAsync(1_001);
+    placesChanged.fire({ kind: 'tags', guid: 'syncBookmark', url, tags: ['fresh'] });
+    created('syncBookmark', unfiled, 0, { url });
+    await deltas();
+
+    expect(find('syncBookmark')).toMatchObject({ tags: ['fresh'] });
+    expect(find('syncBookmark')).not.toHaveProperty('keyword');
   });
 
   it('gives a new bookmark the tags and keyword that its URL already has', async () => {
@@ -641,14 +691,18 @@ describe('writes', () => {
     expect(find(second.guid)).toMatchObject({ dateAdded: 2_000, lastModified: 6_000 });
   });
 
-  it('sets tags and keywords through the experiment', async () => {
+  it('sets tags and keywords through the experiment, naming the keyword the mirror shows', async () => {
     const { store, bentoPlaces } = await setup();
 
     await store.setTags({ url: 'https://beta.test/', tags: ['a', 'b'] });
     await store.setKeyword({ url: 'https://beta.test/', keyword: null });
+    await store.setKeyword({ url: 'https://gamma.test/', keyword: 'h' });
 
     expect(bentoPlaces.setTags).toHaveBeenCalledWith('https://beta.test/', ['a', 'b']);
-    expect(bentoPlaces.setKeyword).toHaveBeenCalledWith('https://beta.test/', null);
+    expect(bentoPlaces.setKeyword.mock.calls).toEqual([
+      ['https://beta.test/', null, null],
+      ['https://gamma.test/', 'h', 'g'],
+    ]);
   });
 
   it('sorts folders first, then bookmarks, separators last, and skips a folder already in order', async () => {

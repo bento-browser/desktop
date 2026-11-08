@@ -3788,7 +3788,7 @@ export const MEMBERS = [
     how: 'calls',
     probe: 'E',
     sites: [`${BENTO_PLACES}#keywords.fetch`],
-    use: "Lists the keywords of a URL before setKeyword replaces the first (the new keyword takes its post data), and reads post data for keyword events, the keyword of a URL Sync added a bookmark for, and fetchUrlMeta. Resolves to the first entry; onResult sees each.",
+    use: "Lists the keywords of a URL before setKeyword replaces the one the manager shows (`previous`; the first when it names none; the new keyword takes its post data), and reads post data for keyword events, the keyword of a URL Sync added a bookmark for, and fetchUrlMeta. Resolves to the first entry in cache insertion order; onResult sees each.",
     at: [FF.placesUtils, '^    fetch\\(keywordOrEntry, onResult = null\\)', 2439],
   },
   {

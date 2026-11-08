@@ -61,9 +61,10 @@ declare global {
       reorder(parentGuid: string, guids: string[]): Promise<void>;
       /** Replaces the tags of every bookmark of `url`. */
       setTags(url: string, tags: string[]): Promise<void>;
-      /** `null` removes the keyword of `url`. A new keyword keeps the POST data of the one it
-       * replaces. */
-      setKeyword(url: string, keyword: string | null): Promise<void>;
+      /** `null` removes the keyword of `url`. `previous` is the keyword the manager shows, the one
+       * replaced (the URL's first when it names none); a new keyword keeps its POST data. Always
+       * pass all three: with two, the schema's optional matching makes `keyword` the `previous`. */
+      setKeyword(url: string, keyword: string | null, previous: string | null): Promise<void>;
       /** The tags and keyword `url` has now; a bookmark whose URL changed takes them. */
       fetchUrlMeta(url: string): Promise<PlacesUrlMeta>;
       /** The folder new saves go to: `browser.bookmarks.defaultLocation` as Firefox reads it. */

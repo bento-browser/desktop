@@ -386,16 +386,20 @@
     if (add.length) tagging.tagURI(uri, add);
   }
 
-  // A URL can carry several keywords when they differ by POST data. The one the manager shows is
-  // the URL's first (as promiseBookmarksTree reports it): the keywords with its POST data are
-  // replaced, the URL ends up with one of them, and a new keyword takes that POST data over.
-  async function setKeyword(url, rawKeyword) {
+  // A URL can carry several keywords when they differ by POST data. The edit replaces the one the
+  // manager shows, `previous`, or the URL's first when `previous` names none of its keywords:
+  // the keywords with its POST data are replaced, the URL ends up with one of them, and a new
+  // keyword takes that POST data over. Firefox lists a URL's keywords in the order they were
+  // added, so after a rename the first is another POST variant, not the one shown.
+  async function setKeyword(url, rawKeyword, rawPrevious) {
     const { keywords } = lazy.PlacesUtils;
     uriOf(url);
     const keyword = rawKeyword == null ? null : normalizeKeyword(rawKeyword);
+    const previous = typeof rawPrevious === 'string' ? rawPrevious.trim().toLowerCase() : '';
     const entries = [];
     await keywords.fetch({ url }, (entry) => entries.push(entry));
-    const postData = entries[0]?.postData || '';
+    const anchor = (previous && entries.find((entry) => entry.keyword === previous)) || entries[0];
+    const postData = anchor?.postData || '';
     for (const old of entries) {
       if ((old.postData || '') === postData && old.keyword !== keyword) {
         await keywords.remove(old.keyword);
@@ -666,8 +670,11 @@
           },
 
           // null removes the URL's keyword. A keyword another URL had moves to this one.
-          async setKeyword(url, keyword) {
-            await setKeyword(url, keyword);
+          // `previous` is the keyword the manager shows, the one replaced. Callers pass all three
+          // arguments: with two, the schema would match the keyword to the later optional
+          // `previous`.
+          async setKeyword(url, keyword, previous) {
+            await setKeyword(url, keyword, previous);
           },
 
           // { tags, keyword (null for none), postData? } of a URL as Places holds them now.

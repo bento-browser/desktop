@@ -136,8 +136,9 @@ export class PlacesBookmarksStore {
   #flushTimer: ReturnType<typeof setTimeout> | null = null;
   /** Times of the last structure events, newest last. */
   #stamps: number[] = [];
-  /** Changes for nodes the mirror does not have yet, by GUID, with when the first arrived. */
-  readonly #held = new Map<string, { at: number; events: MetaEvent[] }>();
+  /** Changes for nodes the mirror does not have yet, by GUID, in arrival order, each with when it
+   * arrived. */
+  readonly #held = new Map<string, { at: number; event: MetaEvent }[]>();
   /** Counts full reads, so an answer asked for before one is not applied after it. */
   #loads = 0;
   #sendDefaultFolder = false;
@@ -279,8 +280,12 @@ export class PlacesBookmarksStore {
     return this.#write('setTags', () => browser.bentoPlaces.setTags(url, tags));
   }
 
+  /** Replaces the keyword the manager shows for the URL, which need not be the URL's first in
+   * Places (a URL can hold one keyword per POST data). */
   setKeyword({ url, keyword }: Fields<'bookmarks/setKeyword'>): Promise<void> {
-    return this.#write('setKeyword', () => browser.bentoPlaces.setKeyword(url, keyword));
+    return this.#write('setKeyword', () =>
+      browser.bentoPlaces.setKeyword(url, keyword, this.#mirror.keywordOf(url) ?? null),
+    );
   }
 
   sortByName({ parentGuid }: Fields<'bookmarks/sortByName'>): Promise<void> {
@@ -667,16 +672,28 @@ export class PlacesBookmarksStore {
   /** Applies a change, or holds it for `onCreated` when the mirror does not have the node yet. */
   #applyOrHold(event: MetaEvent): void {
     if (this.#mirror.has(event.guid)) return this.#applyMeta(event);
-    const held = this.#held.get(event.guid);
-    if (held) held.events.push(event);
-    else this.#held.set(event.guid, { at: Date.now(), events: [event] });
+    const held = this.#held.get(event.guid) ?? [];
+    held.push({ at: Date.now(), event });
+    this.#held.set(event.guid, held);
   }
 
-  /** The changes held for a node that has just been created, unless they are too old. */
+  /** The changes held for a node that has just been created, in arrival order, without those
+   * held longer than `HOLD_MS`. */
   #takeHeld(guid: string): MetaEvent[] {
-    const held = this.#held.get(guid);
+    const held = this.#held.get(guid) ?? [];
     this.#held.delete(guid);
-    return held && Date.now() - held.at <= HOLD_MS ? held.events : [];
+    const since = Date.now() - HOLD_MS;
+    return held.flatMap(({ at, event }) => (at >= since ? [event] : []));
+  }
+
+  /** Forgets the held changes older than `HOLD_MS`, and a node's entry once none is left. */
+  #dropExpiredHeld(): void {
+    const since = Date.now() - HOLD_MS;
+    for (const [guid, held] of this.#held) {
+      const fresh = held.filter(({ at }) => at >= since);
+      if (fresh.length) this.#held.set(guid, fresh);
+      else this.#held.delete(guid);
+    }
   }
 
   /**
@@ -685,15 +702,15 @@ export class PlacesBookmarksStore {
    * until the answer arrives.
    */
   #fetchUrlMeta(guid: string, url: string): void {
-    const before = this.#mirror.get(guid);
+    if (!this.#mirror.has(guid)) return;
+    const asked = this.#mirror.revisionOf(guid);
     const loads = this.#loads;
-    if (!before) return;
     browser.bentoPlaces
       .fetchUrlMeta(url)
       .then((meta) => {
         // A read since then, or one coming, has the newer state.
         if (loads !== this.#loads || this.#reading || this.#bulk) return;
-        this.#mirror.applyUrlMeta(guid, url, meta, before);
+        this.#mirror.applyUrlMeta(guid, url, meta, asked);
         this.#scheduleFlush();
       })
       .catch((err: unknown) =>
@@ -738,8 +755,7 @@ export class PlacesBookmarksStore {
 
   /** Sends what changed since the last flush as one `bookmarks/changed`. */
   #flush(): void {
-    const now = Date.now();
-    for (const [guid, held] of this.#held) if (now - held.at > HOLD_MS) this.#held.delete(guid);
+    this.#dropExpiredHeld();
     const { upserts, removed, tagsDirty } = this.#mirror.takeChanges();
     const change: BookmarksChange = {};
     if (upserts.length) change.upserts = upserts;

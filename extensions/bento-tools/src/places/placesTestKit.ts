@@ -1,5 +1,6 @@
 // Stand-ins for the browser objects PlacesBookmarksStore uses, for its tests: a bookmarks API
 // whose events a test fires, a bentoPlaces experiment that records its calls, storage and tabs.
+// Also Places' keyword cache, for the experiment's tests.
 import { vi } from 'vitest';
 import type { BookmarkFavicon, PlacesNode, PlacesTag } from '@shared/protocol';
 import type { PlacesChangeEvent, PlacesUrlMeta } from './global';
@@ -118,9 +119,9 @@ export function installFakePlaces(initial = { nodes: sampleTree(), tags: SAMPLE_
     ),
     reorder: vi.fn<(parentGuid: string, guids: string[]) => Promise<void>>(async () => undefined),
     setTags: vi.fn<(url: string, tags: string[]) => Promise<void>>(async () => undefined),
-    setKeyword: vi.fn<(url: string, keyword: string | null) => Promise<void>>(
-      async () => undefined,
-    ),
+    setKeyword: vi.fn<
+      (url: string, keyword: string | null, previous: string | null) => Promise<void>
+    >(async () => undefined),
     fetchUrlMeta: vi.fn<(url: string) => Promise<PlacesUrlMeta>>(async () => ({
       tags: [],
       keyword: null,
@@ -189,5 +190,53 @@ export function installFakePlaces(initial = { nodes: sampleTree(), tags: SAMPLE_
       }),
     moved: (guid: string, parentId: string, index: number, oldParentId: string, oldIndex: number) =>
       bookmarkEvents.onMoved.fire(guid, { parentId, index, oldParentId, oldIndex }),
+  };
+}
+
+interface KeywordEntry {
+  keyword: string;
+  url: string;
+  postData: string | null;
+}
+
+/**
+ * `PlacesUtils.keywords` over an in-memory cache that behaves like Firefox's: a Map in insertion
+ * order, so `fetch({ url })` lists a URL's keywords oldest first. `insert` of a new keyword drops
+ * the URL's keywords with the same POST data and goes last; one that exists keeps its place.
+ */
+export function fakeKeywords() {
+  const cache = new Map<string, KeywordEntry>();
+  return {
+    fetch: vi.fn<(entry: unknown, onResult?: (entry: unknown) => void) => Promise<unknown>>(
+      async (query, onResult) => {
+        const { keyword, url } = query as { keyword?: string; url?: string };
+        const found = [...cache.values()].filter(
+          (entry) =>
+            (keyword === undefined || entry.keyword === keyword) &&
+            (url === undefined || entry.url === url),
+        );
+        for (const entry of found) onResult?.({ ...entry });
+        return found[0] ? { ...found[0] } : null;
+      },
+    ),
+    insert: vi.fn<(entry: unknown) => Promise<void>>(async (entry) => {
+      const { keyword, url, postData } = entry as {
+        keyword: string;
+        url: string;
+        postData?: string;
+      };
+      const data = postData || null;
+      if (!cache.has(keyword)) {
+        for (const old of cache.values()) {
+          if (old.url === url && old.postData === data) cache.delete(old.keyword);
+        }
+      }
+      cache.set(keyword, { keyword, url, postData: data });
+    }),
+    remove: vi.fn<(keyword: string) => Promise<void>>(async (keyword) => {
+      cache.delete(keyword);
+    }),
+    /** What the cache holds, in its order. */
+    entries: (): KeywordEntry[] => [...cache.values()].map((entry) => ({ ...entry })),
   };
 }

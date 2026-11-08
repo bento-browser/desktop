@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { BOOKMARK_LIMITS, type BookmarksSnapshot } from '@shared/protocol';
+import { BOOKMARK_LIMITS, type BookmarksChange, type BookmarksSnapshot } from '@shared/protocol';
 
 import { childrenOf, useBookmarksStore } from '../../state/bookmarks';
 import { MANY_SNAPSHOT, SAMPLE_SNAPSHOT, fakeChange } from '../../state/__fixtures__/bookmarks';
@@ -38,16 +38,20 @@ function setup(snapshot: BookmarksSnapshot = SAMPLE_SNAPSHOT) {
     return null;
   }
   renderToStaticMarkup(<Probe />);
-  /** Answers each sent action the way tools would, in order, and runs the follow-ups. */
+  /** Applies one mirror update and runs the follow-ups it makes ready. */
+  const arrive = (change: BookmarksChange) => {
+    useBookmarksStore.getState().applyChange(change);
+    mirrorRef.current = useBookmarksStore.getState();
+    followups = settleFollowups(followups, mirrorRef.current);
+  };
+  /** Answers each sent action the way tools would, in order, each in one update. */
   const settle = (tabs: Parameters<typeof fakeChange>[2]) => {
     for (const [action] of send.mock.calls) {
       const change = fakeChange(mirrorRef.current, action, tabs);
-      if (change) useBookmarksStore.getState().applyChange(change);
-      mirrorRef.current = useBookmarksStore.getState();
-      followups = settleFollowups(followups, mirrorRef.current);
+      if (change) arrive(change);
     }
   };
-  return { actions, send, onClose, toast, select, settle, mirrorRef };
+  return { actions, send, onClose, toast, select, settle, arrive, mirrorRef };
 }
 
 const tabsOf = (count: number) =>
@@ -173,6 +177,28 @@ describe('bulk actions', () => {
     ]);
     expect(titlesIn(ROOTS.unfiled).slice(-450)).toEqual(tabs.map((tab) => tab.title));
     expect(select).toHaveBeenLastCalledWith(saves.flatMap((action) => action.guids ?? []));
+  });
+
+  it('selects every saved bookmark when they show one update at a time, across runs', () => {
+    const { actions, send, select, arrive, mirrorRef } = setup();
+    const tabs = tabsOf(450);
+    const ids = tabs.map((tab) => tab.id);
+
+    // Tab 999 is not open, so its bookmark is skipped and never shows.
+    actions.saveTabs(ROOTS.unfiled, null, [...ids.slice(0, 300), 999, ...ids.slice(300)]);
+    // Tools inserts one bookmark at a time; each reaches the mirror in an update of its own.
+    for (const [action] of send.mock.calls) {
+      const created = new Set(action.type === 'bookmarks/saveTabs' ? (action.guids ?? []) : []);
+      for (const node of fakeChange(mirrorRef.current, action, tabs)?.upserts ?? []) {
+        if (created.has(node.guid)) arrive({ upserts: [node] });
+      }
+    }
+
+    const saved = send.mock.calls
+      .flatMap(([a]) => (a.type === 'bookmarks/saveTabs' ? (a.guids ?? []) : []))
+      .filter((guid) => mirrorRef.current.nodes.has(guid));
+    expect(saved).toHaveLength(450);
+    expect(select).toHaveBeenLastCalledWith(saved);
   });
 
   it('saves runs at a slot last run first, so they land in tab order', () => {

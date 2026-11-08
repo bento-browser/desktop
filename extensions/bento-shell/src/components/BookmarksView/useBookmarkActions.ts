@@ -11,7 +11,7 @@ import type { RefObject } from 'react';
 import { BOOKMARK_LIMITS, type PlacesNode } from '@shared/protocol';
 
 import { newPlacesGuid } from '../../state/bookmarks';
-import { exists, existsAny, type Followup } from './followups';
+import { exists, type Followup } from './followups';
 import type { MenuHandlers } from './menuEntries';
 import { isPlaceQuery, withTag } from './model';
 import type { InspectorHandlers } from './Inspector';
@@ -77,16 +77,22 @@ export function useBookmarkActions({
         guids: ids.map(() => newPlacesGuid()),
       }));
       const guids = runs.flatMap((run) => run.guids);
-      // Each run that shows selects everything saved so far, so the last one selects them all.
+      let selectedFor: BookmarksMirror | null = null;
       const selectSaved = () => {
+        // Once per mirror update, however many of the bookmarks it brought.
+        if (mirror() === selectedFor) return;
+        selectedFor = mirror();
         const saved = guids.filter((guid) => mirror().nodes.has(guid));
         ui.select(saved);
         if (saved[0]) ui.reveal(saved[0]);
       };
+      // One follow-up per bookmark, because tools inserts them one at a time and the mirror shows
+      // them over several updates: each arrival selects everything saved so far, so the last
+      // selects them all. A skipped tab's bookmark never shows, and its follow-up never runs.
+      for (const guid of guids) follow(exists([guid]), selectSaved);
       // Appended runs go in order. At a slot the later runs go first, all at that index, because a
       // skipped tab takes no slot and the next run's index cannot be known.
       for (const run of index === null ? runs : [...runs].reverse()) {
-        follow(existsAny(run.guids), selectSaved);
         send({ type: 'bookmarks/saveTabs', parentGuid, index, ...run });
       }
     };

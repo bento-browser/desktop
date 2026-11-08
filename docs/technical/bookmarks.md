@@ -59,7 +59,8 @@ typed by `src/places/global.d.ts`) covers what `browser.bookmarks` lacks. Everyt
 plain JSON and a GUID is the id of a node. Errors are `ExtensionError`, because a plain `Error`
 reaches the extension with its message hidden. The schema is cached by the add-on version, so the
 `bento-tools` manifest version was bumped with it (0.1.18 for `fetchUrlMeta`, `postData` and
-`resync`); bump it again when the schema changes.
+`resync`, 0.1.19 for the `previous` argument of `setKeyword`); bump it again when the schema
+changes.
 The file keeps its names inside a function because the experiments of one add-on share a scope.
 
 | Method | What it does |
@@ -72,7 +73,7 @@ The file keeps its names inside a function because the experiments of one add-on
 | `moveToFolder(guids, parentGuid, index)` | `index` is the drop slot counted in the target folder before the move, the way the Library drops; `-1` appends. |
 | `reorder(parentGuid, guids)` | Listed children first, in that order, the rest after. |
 | `setTags(url, tags)` | Diffs against `getTagsForURI`, then `untagURI` and `tagURI`. A tag that differs only in case is added again, which renames it. |
-| `setKeyword(url, keyword \| null)` | The URL's first keyword (the one `getTree` reports) and the others with its POST data are replaced, so the URL keeps one of them; a new keyword takes that POST data over (`keywords.fetch({ url })`). Keywords with other POST data are left alone. `null` clears it. A keyword another URL had moves here. |
+| `setKeyword(url, keyword \| null, previous \| null)` | `previous` is the keyword the manager shows; when it names none of the URL's keywords (`keywords.fetch({ url })`), the URL's first stands in. That keyword and the others with its POST data are replaced, so the URL keeps one of them, and a new keyword takes that POST data over. Keywords with other POST data are left alone. `null` clears it. A keyword another URL had moves here. Tools always passes all three arguments. |
 | `fetchUrlMeta(url)` | `{ tags, keyword \| null, postData? }` the URL has now (`getTagsForURI`, the first `keywords.fetch({ url })` entry). Tools asks for it after a bookmark's URL changed. |
 | `getDefaultFolder()`, `setDefaultFolder(guid)` | Reads and writes `browser.bookmarks.defaultLocation` with the meaning of `PlacesUIUtils.defaultParentGuid`: empty is the toolbar, `toolbar`, `menu` and `unfiled` name those roots, any other value is a GUID that must exist, else the toolbar. Bento writes a GUID, never the mobile root, the root or the tags root, and only a folder. |
 | `getFavicons(urls, width)` | `getFaviconForPage` per URL, as `{ url, dataUrl \| null }` in order. At most 64 URLs, width 16 or 32; a data URL over 128 KB is dropped. |
@@ -108,7 +109,10 @@ private-window check; `FaviconCache.ts` and `urls.ts` are small helpers.
   the folder. A bookmark created at a URL others already have inherits their tags and keyword (with
   its `postData`). A bookmark whose URL changes keeps its tags and keyword until
   `bentoPlaces.fetchUrlMeta(newUrl)` answers, then takes the answer, except for a field a tags or
-  keyword event changed in the meantime (newer) or when a full read happened since. Tag counts
+  keyword event changed in the meantime (newer) or when a full read happened since. The mirror
+  tells by revision, not by value: every `setTags` and `setKeyword` stamps the node's tags or
+  keyword revision from one counter (kept beside the nodes, never sent), the request records them,
+  and the answer applies each field only while its revision is unchanged. Tag counts
   are recomputed from the mirror as distinct URLs per tag, ignoring case, first spelling winning.
 - **Snapshot.** `status`, `nodes` (`root________`, the four roots and everything below, never the
   tags root), `roots`, `tags`, `defaultFolderGuid`, `savedPanelsFolderGuid` (the "Saved panels"
@@ -126,7 +130,7 @@ private-window check; `FaviconCache.ts` and `urls.ts` are small helpers.
 | `move` | `bentoPlaces.moveToFolder`, `index: null` mapped to `-1`. Roots are refused. |
 | `remove` | Prunes nodes that sit inside another listed folder, then `bentoPlaces.remove`. Roots are refused. |
 | `restore` | Refused when any GUID exists (a second Undo cannot make a copy), else `insertTree`. Once it resolves, each restored node's `dateAdded` and `lastModified` (no earlier than `dateAdded`, as `insertTree` writes it) are set in the mirror from the payload, or held for its `onCreated`, and a delta goes out, because `onCreated` carries only the added time. Skipped while a full read is under way or due. |
-| `setTags`, `setKeyword` | Through the experiment, by URL. |
+| `setTags`, `setKeyword` | Through the experiment, by URL. `setKeyword` names the keyword the mirror shows for the URL as `previous`. |
 | `sortByName` | Folders first, then bookmarks, each by title (a bookmark without one by URL; base sensitivity, numeric), then separators in their existing relative order; one `reorder` of every child, and nothing when the order would not change. |
 | `setDefaultFolder` | Writes the pref, re-reads it, sends it in the next delta. |
 | `setViewMode` | Updates the mode, sends it in the next delta and writes `storage.local`. |
@@ -144,8 +148,10 @@ private-window check; `FaviconCache.ts` and `urls.ts` are small helpers.
   `onChanged`, or an `onMoved` or `onCreated` naming an unknown folder) and a `resync` take the
   burst path below: the pending delta is dropped and the tree is read once Places has been quiet.
   Events that arrive during a read only mark it stale, so this never loops. A tags, keyword or time
-  change for an unknown node is held instead (up to 1 s, `HOLD_MS`) and applied when its
-  `onCreated` arrives; it never causes a read, and a read or a burst drops what is held.
+  change for an unknown node is held instead (up to 1 s, `HOLD_MS`, counted per event) and
+  applied when its `onCreated` arrives; it never causes a read, and a read or a burst drops what
+  is held. `onCreated` applies the node's held events that are still fresh, in arrival order; a
+  flush drops the expired ones.
 - **Coalescing.** Changes made in one macrotask leave as one `bookmarks/changed`:
   `{ upserts, removed, tags?, defaultFolderGuid?, viewMode? }`. `upserts` holds the current state of
   every node that was added, moved, reindexed or edited and still exists; `removed` lists every node
@@ -806,10 +812,22 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
   keyword has, so Undo (`insertTree`) once erased it when another bookmark of the URL had kept the
   keyword. `postData` now rides along in `PlacesNode`, keyword events and `setKeyword`; never call
   `keywords.insert` with a `postData` property that is empty (Places: define none).
+- `keywords.fetch({ url })` lists a URL's keywords in the order the cache got them, and a renamed
+  keyword is new, so it goes last. Anchoring an edit on the first entry made a second rename
+  replace another POST variant and leave the renamed keyword behind. `setKeyword` takes the shown
+  keyword as `previous` and replaces that one.
+- `setKeyword`'s `keyword` and `previous` are both optional in the schema, and Firefox's argument
+  matching skips an earlier optional parameter first: a two-argument call lands the keyword in
+  `previous` and clears the keyword. Always pass three (`null` for none).
+- A `fetchUrlMeta` answer can be older than an event that changed a field and another that changed
+  it back. Comparing values with the node at request time let that stale answer overwrite both;
+  the mirror compares per-field revisions instead.
 - Sync's merge (`SyncedBookmarksMirror`) reports a new bookmark's tags only in `bookmark-added`'s
   `tags` field, sends no tags or keyword event, and its keyword only invalidates the cache.
   `browser.bookmarks.onCreated` strips both, hence the experiment's `bookmark-added` listener. Its
   changes can arrive before `onCreated`, so the store holds them; they must not trigger a read.
+- Held changes expire per event. With one timestamp per node (its first event), a fresh change that
+  joined an old one was dropped with it when `onCreated` came, restore-time corrections included.
 - Sync can report a removal before a move out of the removed folder, and deduplication renames a
   GUID (`bookmark-guid-changed`, not forwarded by `browser.bookmarks`). Either leaves an event for a
   node the mirror lacks; that event must lead to a quiet full read, never be ignored.

@@ -34,6 +34,12 @@ export interface MirrorChanges {
   tagsDirty: boolean;
 }
 
+/** Where a node's tags and keyword stand: the number of the last change to each, 0 for none. */
+export interface MetaRevision {
+  tags: number;
+  keyword: number;
+}
+
 const sameStrings = (a: readonly string[] | undefined, b: readonly string[] | undefined) =>
   (a?.length ?? 0) === (b?.length ?? 0) && (a ?? []).every((value, at) => value === b?.[at]);
 
@@ -46,12 +52,18 @@ export class PlacesMirror {
   readonly #upserts = new Set<string>();
   readonly #removed = new Set<string>();
   #tagsDirty = false;
+  /** Each `setTags` and `setKeyword` call takes the next number from one counter, so a late
+   * `fetchUrlMeta` answer can tell whether a field changed after it was asked for, also when the
+   * change was reverted meanwhile. Never part of a node. */
+  readonly #revisions = new Map<string, MetaRevision>();
+  #revision = 0;
 
   /** Replaces everything. Nothing counts as changed. */
   load(list: readonly PlacesNode[]): void {
     this.#nodes.clear();
     this.#children.clear();
     this.#byUrl.clear();
+    this.#revisions.clear();
     this.takeChanges();
     for (const node of list) {
       this.#nodes.set(node.guid, node);
@@ -78,6 +90,19 @@ export class PlacesMirror {
 
   hasBookmarkUrl(url: string): boolean {
     return this.#byUrl.has(url);
+  }
+
+  /** The keyword the bookmarks at `url` show, if any. */
+  keywordOf(url: string): string | undefined {
+    for (const guid of this.#byUrl.get(url) ?? []) {
+      const keyword = this.#nodes.get(guid)?.keyword;
+      if (keyword) return keyword;
+    }
+    return undefined;
+  }
+
+  revisionOf(guid: string): MetaRevision {
+    return { tags: 0, keyword: 0, ...this.#revisions.get(guid) };
   }
 
   /** Whether any strict ancestor of `guid` is in `candidates`. */
@@ -153,6 +178,7 @@ export class PlacesMirror {
       this.#children.delete(next);
       this.#nodes.delete(next);
       this.#removeUrl(gone);
+      this.#revisions.delete(next);
       this.#upserts.delete(next);
       this.#removed.add(next);
       if (gone.tags?.length) this.#tagsDirty = true;
@@ -211,22 +237,21 @@ export class PlacesMirror {
   }
 
   /**
-   * The tags and keyword Places holds for a bookmark's URL after the URL changed. `before` is the
-   * node when they were asked for: a field an event changed since then is newer and stays.
+   * The tags and keyword Places holds for a bookmark's URL after the URL changed. `asked` is
+   * `revisionOf(guid)` when they were asked for: a field changed since then is newer and stays.
    */
-  applyUrlMeta(guid: string, url: string, meta: PlacesUrlMeta, before: PlacesNode): void {
-    const node = this.#nodes.get(guid);
-    if (!node || node.url !== url) return;
-    if (sameStrings(node.tags, before.tags)) this.setTags(guid, meta.tags);
-    if (node.keyword === before.keyword && node.postData === before.postData) {
-      this.setKeyword(guid, meta.keyword ?? '', meta.postData);
-    }
+  applyUrlMeta(guid: string, url: string, meta: PlacesUrlMeta, asked: MetaRevision): void {
+    if (this.#nodes.get(guid)?.url !== url) return;
+    const now = this.revisionOf(guid);
+    if (now.tags === asked.tags) this.setTags(guid, meta.tags);
+    if (now.keyword === asked.keyword) this.setKeyword(guid, meta.keyword ?? '', meta.postData);
   }
 
   /** Without `lastModified` the node keeps its own. */
   setTags(guid: string, tags: readonly string[], lastModified?: number): void {
     const node = this.#nodes.get(guid);
     if (node?.type !== 'bookmark') return;
+    this.#bump(guid, 'tags');
     const modified = lastModified ?? node.lastModified;
     if (sameStrings(node.tags, tags) && node.lastModified === modified) return;
     const next: PlacesNode = { ...node, lastModified: modified };
@@ -239,6 +264,7 @@ export class PlacesMirror {
   setKeyword(guid: string, keyword: string, postData?: string): void {
     const node = this.#nodes.get(guid);
     if (node?.type !== 'bookmark') return;
+    this.#bump(guid, 'keyword');
     const data = (keyword && postData) || undefined;
     if ((node.keyword ?? '') === keyword && node.postData === data) return;
     const next: PlacesNode = { ...node };
@@ -283,6 +309,10 @@ export class PlacesMirror {
       this.#children.set(parentGuid, siblings);
     }
     return siblings;
+  }
+
+  #bump(guid: string, field: keyof MetaRevision): void {
+    this.#revisions.set(guid, { ...this.revisionOf(guid), [field]: ++this.#revision });
   }
 
   /** Stores a node and records it as changed. */

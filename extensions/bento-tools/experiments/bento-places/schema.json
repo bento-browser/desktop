@@ -154,7 +154,8 @@
         "async": true,
         "parameters": [
           { "name": "url", "type": "string" },
-          { "name": "keyword", "type": "string", "optional": true }
+          { "name": "keyword", "type": "string", "optional": true },
+          { "name": "previous", "type": "string", "optional": true }
         ]
       },
       {
