@@ -21,11 +21,11 @@ an overlay: see [Bookmark popup and toolbar](#bookmark-popup-and-toolbar).
 | `addrbar`                               | `address-bar.html`                                   | `Cmd/Ctrl+L/E/T`, native urlbar focus or click, sidebar `BENTO_OPEN_ADDRBAR`                                              | idle, 1st                  | Open message from chrome through the `BentoAddrbarOpen` frame script onto `bento-addrbar-bus`, named for its window; `BENTO_ADDRBAR_READY` reveals the host                            |
 | `palette`                               | `palette.html`                                       | `Cmd/Ctrl+Alt+P`, sidebar `BENTO_OPEN_PALETTE`                                                                            | idle, 2nd                  | Nothing: the dialog stays open inside the document, chrome only toggles the host                                                                                                       |
 | `menu`                                  | `menu.html`                                          | `showChromeMenu` (sidebar New button, trailer, panel and splitter menus)                                                  | idle, 3rd                  | `menu/open` on `bento-shell-bus` through the `BentoShellAction` frame script, with chrome's `__windowId`                                                                               |
-| `bookmarks-popup`                       | `bookmarks-popup.html`                               | Sidebar star and Bookmarks toolbar `BENTO_BOOKMARK_POPUP_OPEN`, `Cmd/Ctrl+D` (`PlacesCommandHook.bookmarkPage`), panel header star | first use (regular window, manager on) | `ui/bookmarkPopup/open` on `bento-shell-bus` through the `BentoShellAction` frame script, with chrome's `__windowId` and the anchor in host coordinates; never created in a private window or with the manager off |
+| `bookmarks-popup`                       | `bookmarks-popup.html`                               | Sidebar star and Bookmarks toolbar `BENTO_BOOKMARK_POPUP_OPEN` (kinds `edit`, `folder`, `overflow`), `Cmd/Ctrl+D` (`PlacesCommandHook.bookmarkPage`), panel header star | first use (regular window, manager on) | `ui/bookmarkPopup/open` on `bento-shell-bus` through the `BentoShellAction` frame script, with chrome's `__windowId` and the anchor in host coordinates; never created in a private window or with the manager off |
 | `workspace-palette`                     | `workspace-palette.html`                             | Sidebar or switcher `BENTO_OPEN_WORKSPACE_PALETTE`                                                                        | first use                  | Nothing                                                                                                                                                                                |
 | `merge-palette`                         | `merge-palette.html`                                 | Command palette, Settings button, sidebar merge card (`BENTO_OPEN_MERGE_PALETTE`)                                         | first use                  | Open and close messages through the `BentoMergePaletteLifecycle` frame script onto `bento-merge-palette`, named for its window                                                         |
 | `settings-palette`                      | `settings-palette.html`                              | App menu "Bento Settings", command palette `BENTO_OPEN_SETTINGS` and `BENTO_OPEN_SETTINGS_PRIVACY`, welcome Open Settings | first use                  | A `bento-settings-show` DOM event (stage for the privacy link) through the `BentoSettingsPaletteShow` frame script; requests and results travel the BentoShellBus relay, not a channel |
-| `bookmarks`                             | `bookmarks.html`                                     | Sidebar and command palette `BENTO_OPEN_BOOKMARKS`, `Cmd/Ctrl+Shift+O` (Firefox's Library key, retargeted)                | first use                  | A `bento-bookmarks-show` DOM event (detail `{ focus }`) through the `BentoBookmarksViewShow` frame script; never opened in a private window                                                                 |
+| `bookmarks`                             | `bookmarks.html`                                     | Sidebar and command palette `BENTO_OPEN_BOOKMARKS`, `Cmd/Ctrl+Shift+O` (Firefox's Library key, retargeted)                | first use                  | A `bento-bookmarks-show` DOM event (detail `{ focus }`) through the `BentoBookmarksViewShow` frame script; never opened in a private window or with the manager off (the default); its own `BENTO_OPEN_LIBRARY` leaves for Firefox's Library |
 | `welcome`                               | `welcome.html`                                       | `BENTO_OPEN_WELCOME` from the sidebar and from the welcome document                                                       | first use (first run only) | Resume step hash, read from the environment at window startup; the import handoff messages through the `BentoWelcomeHandoff` frame script (see below)                                  |
 | `embedded-import`                       | `chrome://browser/content/bento-migration-host.html` | Welcome import step                                                                                                       | first use                  | None: a non-remote chrome page with no handshake, src set on every open (its `BENTO_EMBEDDED_IMPORT_READY` title only gates the onboarding handoff)                                    |
 | `panel-navigator-tooltip`               | `panel-navigator-tooltip.html`                       | Hover or focus on a panel navigator button                                                                                | first hover                | Label payload through the `BentoPanelNavigatorTooltip` frame script (`content.postMessage` into this frame's own window), sent again on readiness                                      |
@@ -376,7 +376,7 @@ Its host `bento-bookmarks-host` is a child of `#browser` like the others, create
 use, at `z-index: 99000`: the lowest of the stack, so the palettes, the menu, the address
 bar, confirm and the tooltip (99994 and up) open above it and never close it.
 `scripts/overlay-manager.test.mjs` fails if a host stacks below it. Source of truth: none
-here; the document's data is `bento-tools`' bookmarks store, which chrome never reads.
+here; the document's data is Firefox's bookmarks (Places) through `bento-tools`, which chrome never reads.
 
 - **Opening.** `BENTO_OPEN_BOOKMARKS_<ts>` from the sidebar shell frame and the command
   palette frame, or `Cmd/Ctrl+Shift+O`. `showBookmarksView` refuses in a private window and
@@ -429,6 +429,13 @@ here; the document's data is `bento-tools`' bookmarks store, which chrome never 
   `Cmd/Ctrl+Shift+O` closes the view and leaves the palette focused. The record of where to
   return is cleared either way, so it cannot go stale. Titles carry a timestamp because chrome
   drops a repeated title.
+- **Leaving for the Library.** `BENTO_OPEN_LIBRARY_<ts>` (`LIBRARY_OPEN_PREFIX`) from the view's
+  menu item. Only the bookmarks frame's title handler routes it, so the sidebar, the palettes and
+  the popup cannot trigger it. `openLibraryFromBookmarksView` hides the view exactly as a
+  `BENTO_CLOSE_BOOKMARKS` does, then calls `window.PlacesCommandHook.showPlacesOrganizer('AllBookmarks')`
+  (Firefox opens the Library window, or selects All Bookmarks in the one that is open and
+  focuses it); a throw is logged and the view stays closed. It does not ask the Bookmarks
+  manager setting: the Library is Firefox's own.
 - **Tab dialogs.** Firefox draws a tab-modal prompt (the Leave/Stay prompt of a tab or
   window close, an auth prompt) and any other tab dialog (print preview) inside the page's
   `.browserSidebarContainer`, which the view hides, so nothing could answer it. Only a dialog
@@ -649,13 +656,13 @@ focused, the frame script's `content.wrappedJSObject.Object` detail is not reach
 ## Bookmark popup and toolbar
 
 The popup (`bookmarks-popup`, `bookmarks-popup.html`) is the save/edit popover of the star and
-`Cmd+D`, and the group, space and overflow menus of the Bookmarks toolbar: one document, one
+`Cmd+D`, and the folder and overflow menus of the Bookmarks toolbar: one document, one
 kind of request. Its host `bento-bookmarks-popup-host` is transparent, covers the whole window
 (a child of the chrome root, like the tooltip's, so the toolbar strip is under it too, which
 makes any click outside the popover land in the document, which closes itself), and sits at
 `z-index: 99993`: above the Bookmarks view (99000), below every other overlay (the lowest is the
 address bar's 99994). `scripts/overlay-manager.test.mjs` fails if that order changes. Source of
-truth: `bento-tools`' Bookmarks store; chrome reads no bookmark. Regular windows with the
+truth: Firefox's bookmarks (Places) through `bento-tools`; chrome reads no bookmark. Regular windows with the
 Bookmarks manager on only: `canCreate` (`isBentoBookmarksActive`) keeps the frame from being
 created in a private window and with the manager off, and every entry point below refuses there.
 The document is not prewarmed: the first open creates it and waits for its
@@ -675,11 +682,15 @@ handles before the shell document or the panel header star acts on the press; a 
 press cancels the waiting open and its click asks again, so one popup appears.
 
 - **Open.** Shell documents write `BENTO_BOOKMARK_POPUP_OPEN:<ts>:<json>`: the sidebar frame
-  (star) and `bento-bookmarks-toolbar-frame` (group, space and overflow buttons). The payload
-  is a `BookmarkPopupRequest` (`edit`, `group`, `spaces`, `overflow`; the shell's
-  `bridge/bookmarkPopup.ts`) with the anchor in the sender frame's CSS pixels and an optional
-  `requestId`. `readBookmarkPopupRequest` keeps a request only if its fields are those of its
-  kind and the anchor numbers are finite. `handleBookmarkPopupOpenTitle` moves the anchor by the
+  (star) and `bento-bookmarks-toolbar-frame` (folder and overflow buttons). The payload
+  is a `BookmarkPopupRequest` (the shell's `bridge/bookmarkPopup.ts`) with the anchor in the
+  sender frame's CSS pixels and an optional `requestId`. The kinds are `edit` (`tabId`, `url`,
+  `title`), `folder` (`guid`: a toolbar folder's menu) and `overflow` (`guids`: the toolbar items
+  that do not fit); `folder` and `overflow` pass through to `ui/bookmarkPopup/open` unchanged,
+  and any other kind (the prototype's `group` and `spaces` among them) is refused.
+  `readBookmarkPopupRequest` keeps a request only if its fields are those of its kind (a GUID is
+  12 base64url characters, `isBookmarkGuid`) and the anchor numbers are finite; only an `edit`
+  can answer a `Cmd+D` request (`requestId`). `handleBookmarkPopupOpenTitle` moves the anchor by the
   sender frame's rect into chrome-window coordinates; `showBookmarkPopup` moves it again by the
   host's rect inside the reveal and sends the document
   `dispatchShellAction({ type: 'ui/bookmarkPopup/open', popupId, request })`, stamped with
@@ -701,8 +712,8 @@ press cancels the waiting open and its click asks again, so one popup appears.
   check runs again in the reveal, which can come after a cold document loads, together with the
   request's own `isCurrent` check (for an edit: the page is still the one it names). A reveal
   that fails either hides the popup and shows nothing.
-- **Which page.** The store saves what bento-tools' `isSavableTabUrl` and the shell's
-  `isSavableUrl` accept: http, https, file and ftp (`isBentoSavableUrlSpec`, kept in step by hand).
+- **Which page.** The manager saves what the shell's `isSavableUrl` accepts: http, https and file
+  (`isBentoSavableUrlSpec`, kept in step by hand; bento-tools' create check refuses `ftp:`).
   Chrome opens nothing for any other page (`about:`, `data:`, `moz-extension:`, `view-source:`,
   `blob:`...) from any of its entry points: the `Cmd+D` request, its fallback and the panel header
   star. An `edit` from the sidebar is acted on only if its tab id is the selected tab's
@@ -811,9 +822,9 @@ Pitfalls:
 - Never trust the sidebar's `edit` snapshot for identity: compare its tab id and URL with
   chrome's selected tab, in the open and again in the reveal. The row can answer one tab switch
   late.
-- Chrome's savable-page test is the Bento store's allowlist, not Firefox's bookmarkable test:
-  `about:config`, `data:` and `moz-extension:` pages pass Places' rules but the store refuses
-  them, and the popup would wait forever for a save that never lands.
+- Chrome's savable-page test is the manager's allowlist, not Firefox's bookmarkable test:
+  `about:config`, `data:`, `moz-extension:` and `ftp:` pages pass Places' rules but the manager
+  does not offer them, and the popup would wait forever for a save that never lands.
 - The `skipintoolbarset` attribute on the toolbar host keeps CustomizableUI from treating it as a
   placement; do not give it an id that is a widget id.
 

@@ -296,7 +296,7 @@
       gDialogBox: ['isOpen'], 'FrameLoader.prototype': ['requestTabStateFlush()'],
       gURLBar: ['view', 'untrimmedValue', 'value'],
       'gURLBar.view': ['close()'], '': ['OpenBrowserWindow()'], 'Element.prototype': ['moveBefore()'],
-      PlacesUIUtils: ['lastContextMenuTriggerNode'], PlacesCommandHook: ['bookmarkPage()'],
+      PlacesUIUtils: ['lastContextMenuTriggerNode'], PlacesCommandHook: ['bookmarkPage()', 'showPlacesOrganizer()'],
     },
     // ids Bento shadows on the instance: looked up on the prototype
     proto: ['MozTabbrowserTab.splitview', 'gBrowser.tabpanels.splitViewPanels'],
@@ -324,6 +324,8 @@
       'resource://gre/modules/AddonManager.sys.mjs': 'AddonManager',
       'resource://gre/modules/ExtensionPermissions.sys.mjs': 'ExtensionPermissions',
       'resource://gre/modules/Timer.sys.mjs': 'setTimeout',
+      'resource://gre/modules/PlacesUtils.sys.mjs': 'PlacesUtils',
+      'resource://gre/modules/ExtensionUtils.sys.mjs': 'ExtensionError',
       'chrome://devtools-startup/content/DevToolsShim.sys.mjs': 'DevToolsShim',
     },
     // members that need more than the owner path
@@ -2925,6 +2927,19 @@
     else showBookmarksView();
   }
 
+  // BENTO_OPEN_LIBRARY_<ts>, from the view's own menu: the view closes the way a
+  // BENTO_CLOSE_BOOKMARKS closes it, then Firefox's Library opens on All Bookmarks (a separate
+  // window; a Library that is already open is selected and focused). The Library is Firefox's
+  // and stays available with the manager off, so the setting is not asked.
+  function openLibraryFromBookmarksView() {
+    hideBookmarksView();
+    try {
+      window.PlacesCommandHook.showPlacesOrganizer('AllBookmarks');
+    } catch (err) {
+      console.warn('[bento-shell-mount] showPlacesOrganizer failed:', err);
+    }
+  }
+
   // Ends the focus record. With `restore` (the view was shown, and no dialog is taking the focus)
   // the focus goes back: to the selected tab when it changed (a tab opened from the view is what
   // the user came for), else to the element that had it before (the sidebar, usually). An overlay
@@ -3116,8 +3131,16 @@
     return { left: anchor.left + dx, top: anchor.top + dy, width: anchor.width, height: anchor.height };
   }
 
+  // A Places GUID: 12 characters of base64url (PlacesUtils.isValidGuid).
+  const BOOKMARK_GUID_PATTERN = /^[A-Za-z0-9_-]{12}$/;
+  function isBookmarkGuid(value) {
+    return typeof value === 'string' && BOOKMARK_GUID_PATTERN.test(value);
+  }
+
   // The payload of BENTO_BOOKMARK_POPUP_OPEN (extensions/bento-shell/src/bridge/bookmarkPopup.ts)
-  // as { request, requestId }, or null for anything that is not one. Only the fields of the
+  // as { request, requestId }, or null for anything that is not one. The kinds are 'edit' (the
+  // save/edit popover of a page), 'folder' (the menu of a Bookmarks toolbar folder) and 'overflow'
+  // (the toolbar items that do not fit); any other kind is refused. Only the fields of the
   // request's kind are kept. The anchor is still the sender frame's.
   function readBookmarkPopupRequest(payload) {
     if (!payload || typeof payload !== 'object') return null;
@@ -3132,15 +3155,11 @@
       ) {
         request = { kind: 'edit', tabId: payload.tabId, url: payload.url, title: payload.title, anchor };
       }
-    } else if (payload.kind === 'group') {
-      if (typeof payload.groupId === 'string' && payload.groupId) {
-        request = { kind: 'group', groupId: payload.groupId, anchor };
-      }
-    } else if (payload.kind === 'spaces') {
-      request = { kind: 'spaces', anchor };
+    } else if (payload.kind === 'folder') {
+      if (isBookmarkGuid(payload.guid)) request = { kind: 'folder', guid: payload.guid, anchor };
     } else if (payload.kind === 'overflow') {
-      if (Array.isArray(payload.groupIds) && payload.groupIds.every((id) => typeof id === 'string')) {
-        request = { kind: 'overflow', groupIds: [...payload.groupIds], anchor };
+      if (Array.isArray(payload.guids) && payload.guids.every(isBookmarkGuid)) {
+        request = { kind: 'overflow', guids: [...payload.guids], anchor };
       }
     }
     if (!request) return null;
@@ -3152,12 +3171,12 @@
     return `bp_${Date.now().toString(36)}_${bookmarkPopupIdSeq}`;
   }
 
-  // Whether Bento's store would save a page at this (normalized) spec: web and file pages, not
-  // Firefox's own pages or a privileged scheme. The same allowlist as bento-tools'
-  // isSavableTabUrl and the shell's isSavableUrl (http, https, file, ftp), kept in step by hand:
-  // chrome must not open the full-window popup for a page the store would refuse.
+  // Whether the Bookmarks manager would save a page at this (normalized) spec: web and file pages,
+  // not Firefox's own pages or a privileged scheme. The same allowlist as the shell's
+  // isSavableUrl (http, https, file), kept in step by hand: chrome must not open the full-window
+  // popup for a page that bento-tools would refuse to bookmark (its create check refuses ftp).
   function isBentoSavableUrlSpec(spec) {
-    return /^(?:https?|file|ftp):/.test(spec);
+    return /^(?:https?|file):/.test(spec);
   }
 
   // Whether the selected tab is still the page an edit request names: its WebExtension id and
@@ -5177,8 +5196,11 @@
   const SETTINGS_BACK_TO_PALETTE_PREFIX = 'BENTO_SETTINGS_BACK_TO_PALETTE';
   const FIREFOX_SEARCH_SETTINGS_OPEN_PREFIX = 'BENTO_OPEN_FIREFOX_SEARCH_SETTINGS';
   // The Bookmarks view: opened by the sidebar and the command palette, closed by its own document.
+  // BENTO_OPEN_LIBRARY is the view's menu item that leaves for Firefox's Library (import, export and
+  // backups live there); only the view's own frame is heard.
   const BOOKMARKS_OPEN_PREFIX = 'BENTO_OPEN_BOOKMARKS';
   const BOOKMARKS_CLOSE_PREFIX = 'BENTO_CLOSE_BOOKMARKS';
+  const LIBRARY_OPEN_PREFIX = 'BENTO_OPEN_LIBRARY';
   // The bookmark popup (showBookmarkPopup): opened by the sidebar and the Bookmarks toolbar,
   // closed by its own document. BENTO_BOOKMARKED_TABS is the sidebar's list of bookmarked tabs.
   const BOOKMARK_POPUP_OPEN_PREFIX = 'BENTO_BOOKMARK_POPUP_OPEN:';
@@ -19140,6 +19162,7 @@
         'bento-bookmarks-frame',
         (title) => {
           if (title.startsWith(BOOKMARKS_CLOSE_PREFIX)) hideBookmarksView();
+          else if (title.startsWith(LIBRARY_OPEN_PREFIX)) openLibraryFromBookmarksView();
         },
       ],
       [

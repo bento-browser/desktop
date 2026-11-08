@@ -139,9 +139,10 @@ test('the mount probe ids equal the registry entries marked R', () => {
 });
 
 test('the shipped probe section stays compact', () => {
-  // 10000 until the AddonManager and ExtensionPermissions module probes (uBlock Origin's grant) took it to 10145.
+  // 10000 until the AddonManager and ExtensionPermissions module probes (uBlock Origin's grant) took it to 10145,
+  // and the PlacesUtils and ExtensionUtils module probes and showPlacesOrganizer (bento-places, the Library) to 10310.
   assert.ok(
-    extractSection(readMount()).length < 10200,
+    extractSection(readMount()).length < 10400,
     'keep use and locator text in the registry',
   );
 });
