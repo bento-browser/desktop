@@ -246,7 +246,7 @@ export function usePinnedTiles(): TabSnapshot[] {
 export function useCommands(query: string): BentoCommand[] {
   const data = usePaletteData();
   const isPrivate = usePrivateWindow();
-  const bookmarksEnabled = useSettingsStore((s) => s.current?.bookmarksEnabled ?? true);
+  const bookmarksEnabled = useSettingsStore((s) => s.current?.bookmarksEnabled ?? false);
   const searching = query.trim() !== '';
   return useMemo(
     () => buildCommands({ ...data, isPrivate, bookmarksEnabled, searching }),

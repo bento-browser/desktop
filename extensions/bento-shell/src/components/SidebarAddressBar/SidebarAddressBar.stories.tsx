@@ -18,25 +18,27 @@ import { useSettingsStore } from '../../state/settings';
 const PAGE_URL = 'https://example.com/docs/sidebar-address-bar';
 
 /** Bento's bookmark manager is in charge of the star (a regular window, the Settings switch on),
- * and its store holds the sample links plus, when `saved`, this page. */
+ * and its mirror holds the sample bookmarks plus, when `saved`, this page. */
 function seedManager({ saved }: { saved: boolean }) {
-  useSettingsStore.getState().apply(DEFAULT_FIXTURE);
+  useSettingsStore.getState().apply({ ...DEFAULT_FIXTURE, bookmarksEnabled: true });
+  const toolbar = SAMPLE_SNAPSHOT.roots.toolbar;
   useBookmarksStore.getState().apply({
     ...SAMPLE_SNAPSHOT,
-    items: saved
+    nodes: saved
       ? [
-          ...SAMPLE_SNAPSHOT.items,
+          ...SAMPLE_SNAPSHOT.nodes,
           {
-            id: 'item-this-page',
-            groupId: 'group-apps',
-            order: 99,
-            createdAt: 1_700_000_100_000,
-            kind: 'link',
-            url: PAGE_URL,
+            guid: 'this-page___',
+            parentGuid: toolbar,
+            index: SAMPLE_SNAPSHOT.nodes.filter((node) => node.parentGuid === toolbar).length,
+            type: 'bookmark',
             title: 'Sidebar address bar',
+            url: PAGE_URL,
+            dateAdded: 1_700_000_100_000,
+            lastModified: 1_700_000_100_000,
           },
         ]
-      : SAMPLE_SNAPSHOT.items,
+      : SAMPLE_SNAPSHOT.nodes,
   });
 }
 

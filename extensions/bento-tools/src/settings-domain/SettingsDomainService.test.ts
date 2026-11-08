@@ -333,23 +333,23 @@ describe('SettingsDomainService', () => {
       const caller = await overlay(h);
       const listener = vi.fn();
       h.service.onSettingsChange(listener);
-      expect(h.settings.snapshot().bookmarksEnabled).toBe(true);
-      await run(h, 'settings/update', { changes: { bookmarksEnabled: false } }, caller);
       expect(h.settings.snapshot().bookmarksEnabled).toBe(false);
+      await run(h, 'settings/update', { changes: { bookmarksEnabled: true } }, caller);
+      expect(h.settings.snapshot().bookmarksEnabled).toBe(true);
       expect(listener).toHaveBeenLastCalledWith(
-        expect.objectContaining({ bookmarksEnabled: false }),
+        expect.objectContaining({ bookmarksEnabled: true }),
         1,
       );
       await run(
         h,
         'settings/update',
-        { changes: { bookmarksEnabled: true } },
+        { changes: { bookmarksEnabled: false } },
         { ...caller, isPrivate: true },
       );
-      expect(h.settings.snapshot().bookmarksEnabled).toBe(true);
+      expect(h.settings.snapshot().bookmarksEnabled).toBe(false);
       await expect(
         run(h, 'snapshot/get', { domains: ['settings'] }, caller),
-      ).resolves.toMatchObject({ settings: { bookmarksEnabled: true } });
+      ).resolves.toMatchObject({ settings: { bookmarksEnabled: false } });
       await expect(
         codeOf(run(h, 'settings/update', { changes: { bookmarksEnabled: 'off' } }, caller)),
       ).resolves.toBe('invalid_payload');

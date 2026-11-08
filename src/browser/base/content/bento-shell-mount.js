@@ -2790,8 +2790,8 @@
   let bookmarksViewSelectedBrowser = null;
 
   // Whether the Bookmarks manager is on in Settings. BENTO_PANELS carries it; until the first one
-  // arrives the window assumes the setting's default (on).
-  let currentBookmarksEnabled = true;
+  // arrives the window assumes the setting's default (off).
+  let currentBookmarksEnabled = false;
 
   // The overlays whose hosts stack above the view: all of them but the view and the tooltip, whose
   // host stays laid out and never takes the focus. scripts/overlay-surfaces.test.mjs keeps this

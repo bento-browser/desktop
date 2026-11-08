@@ -18,11 +18,11 @@ describe('Settings copy', () => {
     );
   });
 
-  it('describes only switches of the catalog, and the Bookmarks manager says its shortcut and what Off keeps', () => {
+  it('describes only switches of the catalog, and the Bookmarks manager says whose bookmarks it shows and what it replaces', () => {
     for (const key of Object.keys(copy.TOGGLE_DESCRIPTIONS))
       expect(BOOLEAN_SPECS).toHaveProperty(key);
-    expect(copy.TOGGLE_DESCRIPTIONS.bookmarksEnabled).toContain('Cmd/Ctrl+Shift+O');
-    expect(copy.TOGGLE_DESCRIPTIONS.bookmarksEnabled).toContain('keeps your saved bookmarks');
+    expect(copy.TOGGLE_DESCRIPTIONS.bookmarksEnabled).toContain('your Firefox bookmarks');
+    expect(copy.TOGGLE_DESCRIPTIONS.bookmarksEnabled).toContain('Cmd+Shift+O');
   });
 
   it('has a line for each option of each choice, and no other', () => {

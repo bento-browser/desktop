@@ -88,27 +88,27 @@ describe('SettingsStore durable commits', () => {
     });
     const store = new SettingsStore();
     await store.init();
-    expect(store.snapshot().bookmarksEnabled).toBe(true);
-    expect(DEFAULT_SETTINGS.bookmarksEnabled).toBe(true);
+    expect(store.snapshot().bookmarksEnabled).toBe(false);
+    expect(DEFAULT_SETTINGS.bookmarksEnabled).toBe(false);
 
     const seen: boolean[] = [];
     store.onChange((settings) => seen.push(settings.bookmarksEnabled));
-    await store.update({ bookmarksEnabled: false });
-    expect(seen).toEqual([false]);
+    await store.update({ bookmarksEnabled: true });
+    expect(seen).toEqual([true]);
     expect(storage).toEqual({
-      'bento.settings': { version: 2, overrides: { bookmarksEnabled: false } },
+      'bento.settings': { version: 2, overrides: { bookmarksEnabled: true } },
     });
 
     const reloaded = new SettingsStore();
     await reloaded.init();
-    expect(reloaded.snapshot().bookmarksEnabled).toBe(false);
+    expect(reloaded.snapshot().bookmarksEnabled).toBe(true);
     expect(reloaded.hasOverride('bookmarksEnabled')).toBe(true);
 
-    await reloaded.update({ bookmarksEnabled: true });
-    expect(storage).toEqual({ 'bento.settings': { version: 2, overrides: {} } });
     await reloaded.update({ bookmarksEnabled: false });
+    expect(storage).toEqual({ 'bento.settings': { version: 2, overrides: {} } });
+    await reloaded.update({ bookmarksEnabled: true });
     await reloaded.reset();
-    expect(reloaded.snapshot().bookmarksEnabled).toBe(true);
+    expect(reloaded.snapshot().bookmarksEnabled).toBe(false);
   });
 
   it('accepts only booleans for the Bookmarks manager in stored patches and editable requests', () => {

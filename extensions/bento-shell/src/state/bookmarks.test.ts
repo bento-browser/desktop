@@ -1,17 +1,208 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { PlacesNode } from '@shared/protocol';
 
 import { SAMPLE_SNAPSHOT } from './__fixtures__/bookmarks';
-import { useBookmarksStore } from './bookmarks';
+import {
+  bookmarkedTabIds,
+  bookmarksForUrl,
+  childrenOf,
+  newPlacesGuid,
+  pathOf,
+  urlKey,
+  useBookmarksStore,
+} from './bookmarks';
 
-describe('bookmarks mirror', () => {
-  beforeEach(() => useBookmarksStore.setState({ snapshot: null }));
+const state = () => useBookmarksStore.getState();
+const { toolbar, menu } = SAMPLE_SNAPSHOT.roots;
+const titles = (nodes: PlacesNode[]) => nodes.map((node) => node.title);
+const node = (title: string) => SAMPLE_SNAPSHOT.nodes.find((entry) => entry.title === title)!;
 
-  it('holds nothing until tools sends a snapshot, then holds the latest one', () => {
-    expect(useBookmarksStore.getState().snapshot).toBeNull();
-    useBookmarksStore.getState().apply(SAMPLE_SNAPSHOT);
-    expect(useBookmarksStore.getState().snapshot).toBe(SAMPLE_SNAPSHOT);
-    const next = { ...SAMPLE_SNAPSHOT, lastSpaceId: 'space-work' };
-    useBookmarksStore.getState().apply(next);
-    expect(useBookmarksStore.getState().snapshot?.lastSpaceId).toBe('space-work');
+beforeEach(() => {
+  useBookmarksStore.setState({
+    snapshot: null,
+    nodes: new Map(),
+    children: new Map(),
+    byUrl: new Map(),
+    tags: [],
+    favicons: new Map(),
+  });
+});
+
+describe('bookmarks mirror: apply', () => {
+  it('holds nothing until tools sends a snapshot, then indexes it', () => {
+    expect(state().snapshot).toBeNull();
+    state().apply(SAMPLE_SNAPSHOT);
+    expect(state().snapshot).toBe(SAMPLE_SNAPSHOT);
+    expect(state().nodes.size).toBe(SAMPLE_SNAPSHOT.nodes.length);
+    expect(state().tags).toBe(SAMPLE_SNAPSHOT.tags);
+    expect(titles(childrenOf(state(), toolbar))).toEqual([
+      'Bento',
+      'Climbing',
+      '',
+      'Hacker News',
+      'MDN Web Docs',
+    ]);
+    // The root's own children are the four roots; nothing lists the root as a child.
+    expect(childrenOf(state(), SAMPLE_SNAPSHOT.roots.root)).toHaveLength(4);
+    expect(state().children.has('root________')).toBe(true);
+  });
+
+  it('sorts children by index whatever the order of the nodes', () => {
+    state().apply({ ...SAMPLE_SNAPSHOT, nodes: [...SAMPLE_SNAPSHOT.nodes].reverse() });
+    expect(titles(childrenOf(state(), menu))).toEqual(['Reading', 'Recipes', 'Wikipedia']);
+  });
+
+  it('replaces the tree on a new snapshot and keeps the favicons', () => {
+    state().apply(SAMPLE_SNAPSHOT);
+    state().applyFavicons([{ url: 'https://aeon.co/', dataUrl: 'data:image/png;base64,AA' }]);
+    state().apply({ ...SAMPLE_SNAPSHOT, nodes: SAMPLE_SNAPSHOT.nodes.slice(0, 5) });
+    expect(state().nodes.size).toBe(5);
+    expect(state().favicons.get('https://aeon.co/')).toBe('data:image/png;base64,AA');
+  });
+});
+
+describe('bookmarks mirror: applyChange', () => {
+  beforeEach(() => state().apply(SAMPLE_SNAPSHOT));
+
+  it('ignores a delta that arrives before the first snapshot', () => {
+    useBookmarksStore.setState({ snapshot: null });
+    state().applyChange({ viewMode: 'list' });
+    expect(state().snapshot).toBeNull();
+  });
+
+  it('upserts a new node into its folder at its index, shifting the siblings it names', () => {
+    const wikipedia = node('Wikipedia');
+    const added: PlacesNode = { ...wikipedia, guid: 'newnewnewnew', title: 'Added', index: 1 };
+    state().applyChange({
+      upserts: [added, { ...node('Recipes'), index: 2 }, { ...wikipedia, index: 3 }],
+    });
+    expect(titles(childrenOf(state(), menu))).toEqual(['Reading', 'Added', 'Recipes', 'Wikipedia']);
+  });
+
+  it('updates a node in place and rebuilds its URL entry', () => {
+    const aeon = node('Aeon');
+    state().applyChange({ upserts: [{ ...aeon, url: 'https://aeon.co/essays', title: 'Essays' }] });
+    expect(bookmarksForUrl(state(), 'https://aeon.co/')).toEqual([]);
+    expect(titles(bookmarksForUrl(state(), 'https://aeon.co/essays'))).toEqual(['Essays']);
+    expect(titles(childrenOf(state(), node('Reading').guid))).toEqual([
+      'Essays',
+      'The Verge',
+      'Quanta Magazine',
+    ]);
+  });
+
+  it('moves a node across folders', () => {
+    const aeon = node('Aeon');
+    const reading = node('Reading');
+    const recipes = node('Recipes');
+    state().applyChange({
+      upserts: [
+        { ...aeon, parentGuid: recipes.guid, index: 0 },
+        { ...node('Serious Eats'), index: 1 },
+        { ...node('Smitten Kitchen'), index: 2 },
+        { ...node('The Verge'), index: 0 },
+        { ...node('Quanta Magazine'), index: 1 },
+      ],
+    });
+    expect(titles(childrenOf(state(), recipes.guid))).toEqual([
+      'Aeon',
+      'Serious Eats',
+      'Smitten Kitchen',
+    ]);
+    expect(titles(childrenOf(state(), reading.guid))).toEqual(['The Verge', 'Quanta Magazine']);
+    expect(state().nodes.get(aeon.guid)?.parentGuid).toBe(recipes.guid);
+  });
+
+  it('removes a folder with everything below it', () => {
+    const bento = node('Bento');
+    const below = SAMPLE_SNAPSHOT.nodes.filter((entry) => entry.title === 'Refero');
+    state().applyChange({ removed: [bento.guid] });
+    expect(state().nodes.has(bento.guid)).toBe(false);
+    expect(state().nodes.has(node('Design').guid)).toBe(false);
+    expect(state().nodes.has(below[0]!.guid)).toBe(false);
+    expect(state().children.has(bento.guid)).toBe(false);
+    expect(bookmarksForUrl(state(), 'https://refero.design/')).toEqual([]);
+    expect(titles(childrenOf(state(), toolbar))).not.toContain('Bento');
+    expect(state().snapshot?.nodes.some((entry) => entry.guid === bento.guid)).toBe(false);
+  });
+
+  it('puts back a node removed in the same change', () => {
+    const aeon = node('Aeon');
+    state().applyChange({ removed: [aeon.guid], upserts: [aeon] });
+    expect(state().nodes.get(aeon.guid)).toBe(aeon);
+    expect(titles(childrenOf(state(), node('Reading').guid))[0]).toBe('Aeon');
+  });
+
+  it('applies tags, the default folder and the view mode, and keeps the snapshot current', () => {
+    state().applyChange({
+      tags: [{ name: 'only', count: 1 }],
+      defaultFolderGuid: menu,
+      viewMode: 'list',
+    });
+    expect(state().tags).toEqual([{ name: 'only', count: 1 }]);
+    expect(state().snapshot).toMatchObject({
+      defaultFolderGuid: menu,
+      viewMode: 'list',
+      tags: [{ name: 'only', count: 1 }],
+    });
+    expect(state().nodes.size).toBe(SAMPLE_SNAPSHOT.nodes.length);
+  });
+});
+
+describe('bookmarks mirror: selectors', () => {
+  beforeEach(() => state().apply(SAMPLE_SNAPSHOT));
+
+  it('returns the same array while nothing in it changed', () => {
+    const first = childrenOf(state(), toolbar);
+    expect(childrenOf(state(), toolbar)).toBe(first);
+    // An edit elsewhere leaves the folder's list alone; an edit inside it makes a new one.
+    state().applyChange({ upserts: [{ ...node('Aeon'), title: 'Aeon magazine' }] });
+    expect(childrenOf(state(), toolbar)).toBe(first);
+    state().applyChange({ upserts: [{ ...node('Hacker News'), title: 'HN' }] });
+    expect(childrenOf(state(), toolbar)).not.toBe(first);
+    expect(childrenOf(state(), 'unknown_guid')).toBe(childrenOf(state(), 'another_guid'));
+  });
+
+  it('gives the path from the top root down to the node, without the invisible root', () => {
+    expect(titles(pathOf(state(), node('Refero').guid))).toEqual([
+      'Bookmarks Toolbar',
+      'Bento',
+      'Design',
+      'Refero',
+    ]);
+    expect(pathOf(state(), SAMPLE_SNAPSHOT.roots.root)).toEqual([]);
+    expect(pathOf(state(), 'unknown_guid')).toEqual([]);
+    expect(pathOf(state(), toolbar)).toBe(pathOf(state(), toolbar));
+  });
+
+  it('finds every bookmark of a page by its canonical URL', () => {
+    const twin = { ...node('Aeon'), guid: 'twintwintwin', parentGuid: menu, index: 3 };
+    state().applyChange({ upserts: [twin] });
+    expect(bookmarksForUrl(state(), 'https://AEON.co/').map((entry) => entry.guid)).toEqual([
+      node('Aeon').guid,
+      twin.guid,
+    ]);
+    expect(bookmarksForUrl(state(), 'not a url')).toEqual([]);
+    expect(bookmarksForUrl(state(), null)).toEqual([]);
+    expect(urlKey('https://EXAMPLE.com')).toBe('https://example.com/');
+    expect(urlKey('https://example.com/a#x')).not.toBe(urlKey('https://example.com/a'));
+    expect(urlKey('')).toBeNull();
+  });
+
+  it('lists the tabs whose page is bookmarked, for one window when asked', () => {
+    const tabs = [
+      { id: 9, windowId: 1, url: 'https://aeon.co/' },
+      { id: 3, windowId: 1, url: 'https://news.ycombinator.com/' },
+      { id: 4, windowId: 2, url: 'https://aeon.co/' },
+      { id: 5, windowId: 1, url: 'https://unsaved.example/' },
+      { id: 6, windowId: 1 },
+    ];
+    expect(bookmarkedTabIds(state(), tabs)).toEqual([3, 4, 9]);
+    expect(bookmarkedTabIds(state(), tabs, 1)).toEqual([3, 9]);
+  });
+
+  it('makes a 12-character base64url GUID', () => {
+    expect(newPlacesGuid()).toMatch(/^[A-Za-z0-9_-]{12}$/);
+    expect(newPlacesGuid()).not.toBe(newPlacesGuid());
   });
 });

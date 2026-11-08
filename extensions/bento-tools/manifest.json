@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Bento Tools",
   "short_name": "bento-tools",
-  "version": "0.1.19",
+  "version": "0.1.20",
   "description": "Bento Browser background tools — tab/keyboard/persistence logic.",
   "hidden": true,
   "browser_specific_settings": {
@@ -38,6 +38,14 @@
         "scopes": ["addon_parent"],
         "script": "experiments/bento-tab-state/api.js",
         "paths": [["bentoTabState"]]
+      }
+    },
+    "bentoPlaces": {
+      "schema": "experiments/bento-places/schema.json",
+      "parent": {
+        "scopes": ["addon_parent"],
+        "script": "experiments/bento-places/api.js",
+        "paths": [["bentoPlaces"]]
       }
     }
   },

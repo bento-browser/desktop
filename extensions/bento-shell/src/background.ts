@@ -115,6 +115,8 @@ const WORKSPACE_BOUND_EVENTS = new Set<Event['type']>([
   'tabFolders/changed',
   // The Bookmarks manager is for regular windows only.
   'bookmarks/snapshot',
+  'bookmarks/changed',
+  'bookmarks/favicons',
 ]);
 
 /** Private-window documents that said hello, by hub document id. */

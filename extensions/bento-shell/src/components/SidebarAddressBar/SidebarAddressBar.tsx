@@ -14,9 +14,9 @@ import {
   useSidebarAddressBridge,
   type SidebarAddressScope,
 } from '../../bridge/useSidebarAddress';
-import { isSavableUrl, urlKey } from '../../bookmarks/links';
-import { useBookmarkManagerOn, useLinkKeys } from '../../bookmarks/useBookmarkManager';
-import { useBookmarksStore } from '../../state/bookmarks';
+import { useBookmarkManagerOn } from '../../bookmarks/useBookmarkManager';
+import { isSavableUrl } from '../../bookmarks/useOpenTabs';
+import { urlKey, useBookmarksStore } from '../../state/bookmarks';
 import { useSidebarAddressStore, type SidebarAddressSnapshot } from '../../state/sidebarAddress';
 import { BentoIcon } from '../primitives';
 import './SidebarAddressBar.css';
@@ -144,13 +144,15 @@ export function SidebarAddressBar() {
     });
   }, [openRequest]);
 
-  // A regular window with the manager on saves to Bento's store: the star fills from the mirror
-  // of it and opens the save popover. A private window and the opt-out keep Firefox's Places
-  // toggle below. App.tsx reports the saved tabs to chrome for the panel header star.
+  // A regular window with the manager on uses Bento's save popover: the star fills when the
+  // bookmarks mirror has the page, and opens the popover. A private window and the opt-out keep
+  // Firefox's Places toggle below. App.tsx reports the bookmarked tabs to chrome for the panel
+  // header star.
   const managerOn = useBookmarkManagerOn();
-  const linkKeys = useLinkKeys(useBookmarksStore((s) => s.snapshot));
   const pageKey = urlKey(snapshot?.url);
-  const bentoFilled = managerOn && pageKey !== null && linkKeys.has(pageKey);
+  const bentoFilled = useBookmarksStore(
+    (s) => managerOn && pageKey !== null && s.byUrl.has(pageKey),
+  );
   const bentoSavable =
     managerOn && snapshot !== null && snapshot.tabId !== null && isSavableUrl(snapshot.url);
   const bookmarkPopupOpen = useOpenBookmarkPopupKey() === 'edit';

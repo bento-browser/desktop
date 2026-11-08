@@ -31,8 +31,6 @@ import type { PanelRestoreLocation } from '../panels/PanelLayout';
 import { livePanelIds } from '../panels/PanelPromotion';
 import type { TabFolderStore } from '../tabFolders/TabFolderStore';
 import type { SavedPanelsStore } from '../saved-panels/SavedPanelsStore';
-import type { BookmarksStore } from '../bookmarks/BookmarksStore';
-import { handleBookmarksAction, isBookmarksAction } from '../bookmarks/bookmarksActions';
 import type { SettingsDomainService } from '../settings-domain/SettingsDomainService';
 import {
   clearDevtoolsPanelMarker,
@@ -1166,7 +1164,7 @@ export interface HandlerContext {
   pinnedPanels: PinnedPanelsStore;
   tabFolders: TabFolderStore;
   savedPanels: SavedPanelsStore;
-  bookmarks: BookmarksStore;
+  // bookmarks: the Places store lands in src/places/ and joins the context here.
   send: (event: Event) => void;
   /** Broadcast cross-document UI events to every connected shell document.
    * Falls back to `send` in tests and non-background callers. */
@@ -1251,7 +1249,8 @@ const PRIVATE_WINDOW_REFUSED_PREFIXES = [
   'externalMerge/',
   'tabFolder/',
   'pinnedPanel/',
-  // The Bookmarks manager is stored and, like the saved panels, shared with the regular windows.
+  // The Bookmarks manager reads and writes Firefox's bookmarks, which, like the saved panels, are
+  // shared with the regular windows.
   'bookmarks/',
 ] as const;
 const PRIVATE_WINDOW_REFUSED_TYPES = new Set<Action['type']>([
@@ -1333,6 +1332,18 @@ function crossesPrivateBoundary(action: Action, ctx: HandlerContext): boolean {
   }
 }
 
+type BookmarksAction = Extract<Action, { type: `bookmarks/${string}` }>;
+
+/** The `bookmarks/` shell actions. They arrive here only after the private-window check. */
+function isBookmarksAction(action: Action): action is BookmarksAction {
+  return action.type.startsWith('bookmarks/');
+}
+
+// bookmarks: the Places store lands in src/places/ and replaces this stub.
+function handleBookmarksAction(action: BookmarksAction): void {
+  console.warn('bento-tools: bookmarks action not wired yet', action.type);
+}
+
 export function handle(wireAction: WireAction, ctx: HandlerContext): void {
   // Strip the routing envelope so the rest of the handler sees a clean
   // Action (existing exhaustive switch keeps working unchanged). The
@@ -1345,11 +1356,7 @@ export function handle(wireAction: WireAction, ctx: HandlerContext): void {
     return;
   }
   if (isBookmarksAction(action)) {
-    handleBookmarksAction(action, {
-      bookmarks: ctx.bookmarks,
-      reply: (event) => replyToSource(ctx, event),
-      run: (next) => handle(next, ctx),
-    });
+    handleBookmarksAction(action);
     return;
   }
   switch (action.type) {

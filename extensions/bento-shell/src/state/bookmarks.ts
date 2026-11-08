@@ -1,20 +1,284 @@
-// Downstream mirror of bento-tools' BookmarksStore (§4.2 mirror pattern). Tools is the only
-// writer: the Bookmarks view dispatches `bookmarks/*` actions, tools applies them and broadcasts the
-// whole state as `bookmarks/snapshot`, and the bridge hands that to `apply`. There is no other
-// setter on purpose. A direct edit here would put the view ahead of what tools stores.
+// Downstream mirror of Firefox's bookmark tree (Places), as bento-tools reads it (§4.2 mirror
+// pattern). Tools is the only writer: the Bookmarks view dispatches `bookmarks/*` actions, tools
+// writes to Places, and the bridge hands the answers to the setters below: `apply` for a full
+// `bookmarks/snapshot`, `applyChange` for a live `bookmarks/changed` delta, `applyFavicons` for
+// `bookmarks/favicons`. There is no other setter on purpose. A direct edit here would put the view
+// ahead of what Firefox stores.
 //
 // The snapshot is null until the first one arrives. Tools sends it to the documents of regular
 // windows only, so a private window's mirror stays null.
+//
+// `nodes`, `children`, `byUrl` and `tags` are the data; `snapshot` carries the rest (`status`,
+// `roots`, `defaultFolderGuid`, `savedPanelsFolderGuid`, `viewMode`) and is kept current, nodes and
+// tags included, so it can be read like a full snapshot. Maps and arrays are replaced, never edited
+// in place, so a selector that returns one stays stable between changes.
 
 import { create } from 'zustand';
-import type { BookmarksSnapshot } from '@shared/protocol';
+import type {
+  BookmarkFavicon,
+  BookmarksChange,
+  BookmarksSnapshot,
+  PlacesNode,
+  PlacesTag,
+} from '@shared/protocol';
 
-interface BookmarksState {
-  snapshot: BookmarksSnapshot | null;
-  apply: (snapshot: BookmarksSnapshot) => void;
+export interface BookmarksData {
+  nodes: ReadonlyMap<string, PlacesNode>;
+  /** Child GUIDs of each folder (and of the root), sorted by `index`. */
+  children: ReadonlyMap<string, readonly string[]>;
+  /** GUIDs of the bookmarks at each `urlKey`. */
+  byUrl: ReadonlyMap<string, readonly string[]>;
 }
+
+interface BookmarksState extends BookmarksData {
+  snapshot: BookmarksSnapshot | null;
+  nodes: Map<string, PlacesNode>;
+  children: Map<string, string[]>;
+  byUrl: Map<string, string[]>;
+  tags: PlacesTag[];
+  /** Page URL to a data URI, or null when Firefox has no icon for it. */
+  favicons: Map<string, string | null>;
+  apply: (snapshot: BookmarksSnapshot) => void;
+  applyChange: (change: BookmarksChange) => void;
+  applyFavicons: (entries: readonly BookmarkFavicon[]) => void;
+}
+
+/**
+ * The key "this page is already bookmarked" compares on: the URL in its canonical form (a web
+ * address gets a lowercased host and an explicit path). Null for text that is not a URL.
+ */
+export function urlKey(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).href;
+  } catch {
+    return null;
+  }
+}
+
+/** A client-side Places GUID: 9 random bytes as base64url, which is 12 characters. A create or a
+ * save can carry one so the view can act on the new node before tools answers. */
+export function newPlacesGuid(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(9));
+  return btoa(String.fromCharCode(...bytes))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_');
+}
+
+// --- Building and editing the indexes ---------------------------------------------------------
+
+type Indexes = Pick<BookmarksState, 'nodes' | 'children' | 'byUrl'>;
+
+const indexOf = (nodes: ReadonlyMap<string, PlacesNode>) => (a: string, b: string) =>
+  (nodes.get(a)?.index ?? 0) - (nodes.get(b)?.index ?? 0);
+
+function bookmarkKey(node: PlacesNode): string | null {
+  return node.type === 'bookmark' ? urlKey(node.url) : null;
+}
+
+function addUrl(byUrl: Map<string, string[]>, node: PlacesNode): void {
+  const key = bookmarkKey(node);
+  if (key !== null) byUrl.set(key, [...(byUrl.get(key) ?? []), node.guid]);
+}
+
+function dropUrl(byUrl: Map<string, string[]>, node: PlacesNode): void {
+  const key = bookmarkKey(node);
+  if (key === null) return;
+  const rest = (byUrl.get(key) ?? []).filter((guid) => guid !== node.guid);
+  if (rest.length) byUrl.set(key, rest);
+  else byUrl.delete(key);
+}
+
+function build(list: readonly PlacesNode[]): Indexes {
+  const nodes = new Map(list.map((node) => [node.guid, node]));
+  const children = new Map<string, string[]>();
+  const byUrl = new Map<string, string[]>();
+  for (const node of nodes.values()) {
+    if (node.parentGuid !== null) {
+      const siblings = children.get(node.parentGuid);
+      if (siblings) siblings.push(node.guid);
+      else children.set(node.parentGuid, [node.guid]);
+    }
+    addUrl(byUrl, node);
+  }
+  for (const siblings of children.values()) siblings.sort(indexOf(nodes));
+  return { nodes, children, byUrl };
+}
+
+/** Removes `guid` and everything below it. The caller unlinks `guid` from its own parent. */
+function dropSubtree(data: Indexes, guid: string): void {
+  const pending = [guid];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const node = data.nodes.get(next);
+    if (node) dropUrl(data.byUrl, node);
+    pending.push(...(data.children.get(next) ?? []));
+    data.nodes.delete(next);
+    data.children.delete(next);
+  }
+}
+
+/** A copy of the indexes with the change applied: removals first, so a node removed and put back
+ * in the same change ends up present, then upserts. Touched folders are re-sorted by index. */
+function edit(current: Indexes, change: BookmarksChange): Indexes {
+  const data: Indexes = {
+    nodes: new Map(current.nodes),
+    children: new Map(current.children),
+    byUrl: new Map(current.byUrl),
+  };
+  const unlink = (parentGuid: string, guid: string) => {
+    const siblings = data.children.get(parentGuid);
+    if (siblings)
+      data.children.set(
+        parentGuid,
+        siblings.filter((entry) => entry !== guid),
+      );
+  };
+
+  for (const guid of change.removed ?? []) {
+    const node = data.nodes.get(guid);
+    if (node?.parentGuid) unlink(node.parentGuid, guid);
+    dropSubtree(data, guid);
+  }
+
+  const touched = new Set<string>();
+  for (const node of change.upserts ?? []) {
+    const previous = data.nodes.get(node.guid);
+    if (previous) {
+      dropUrl(data.byUrl, previous);
+      if (previous.parentGuid && previous.parentGuid !== node.parentGuid) {
+        unlink(previous.parentGuid, node.guid);
+      }
+    }
+    data.nodes.set(node.guid, node);
+    addUrl(data.byUrl, node);
+    if (node.parentGuid !== null) {
+      const siblings = data.children.get(node.parentGuid) ?? [];
+      if (!siblings.includes(node.guid))
+        data.children.set(node.parentGuid, [...siblings, node.guid]);
+      touched.add(node.parentGuid);
+    }
+  }
+  const byIndex = indexOf(data.nodes);
+  for (const parentGuid of touched) {
+    data.children.set(parentGuid, [...(data.children.get(parentGuid) ?? [])].sort(byIndex));
+  }
+  return data;
+}
+
+// --- The store ----------------------------------------------------------------------------------
+
+const EMPTY: Indexes = { nodes: new Map(), children: new Map(), byUrl: new Map() };
 
 export const useBookmarksStore = create<BookmarksState>((set) => ({
   snapshot: null,
-  apply: (snapshot) => set({ snapshot }),
+  ...EMPTY,
+  tags: [],
+  favicons: new Map(),
+  apply: (snapshot) => set({ snapshot, ...build(snapshot.nodes), tags: snapshot.tags }),
+  applyChange: (change) =>
+    set((state) => {
+      // A delta can only follow the snapshot it patches.
+      if (!state.snapshot) return state;
+      const edited = change.upserts?.length || change.removed?.length ? edit(state, change) : null;
+      const tags = change.tags ?? state.tags;
+      return {
+        ...edited,
+        tags,
+        snapshot: {
+          ...state.snapshot,
+          nodes: edited ? [...edited.nodes.values()] : state.snapshot.nodes,
+          tags,
+          defaultFolderGuid: change.defaultFolderGuid ?? state.snapshot.defaultFolderGuid,
+          viewMode: change.viewMode ?? state.snapshot.viewMode,
+        },
+      };
+    }),
+  applyFavicons: (entries) =>
+    set((state) => {
+      if (!entries.length) return state;
+      const favicons = new Map(state.favicons);
+      for (const { url, dataUrl } of entries) favicons.set(url, dataUrl);
+      return { favicons };
+    }),
 }));
+
+// --- Selectors ----------------------------------------------------------------------------------
+
+const NO_NODES: PlacesNode[] = [];
+
+/** A selector that builds an array hands back the previous one when nothing in it changed, so
+ * `useBookmarksStore((state) => childrenOf(state, guid))` does not loop or re-render. */
+function stable<K extends object>(cache: WeakMap<K, PlacesNode[]>, key: K, next: PlacesNode[]) {
+  const previous = cache.get(key);
+  if (previous?.length === next.length && previous.every((node, i) => node === next[i])) {
+    return previous;
+  }
+  cache.set(key, next);
+  return next;
+}
+
+const resolve = (nodes: ReadonlyMap<string, PlacesNode>, guids: readonly string[]) =>
+  guids.flatMap((guid) => nodes.get(guid) ?? []);
+
+const childrenCache = new WeakMap<readonly string[], PlacesNode[]>();
+
+/** The children of a folder in index order; empty for a bookmark or an unknown GUID. */
+export function childrenOf(state: BookmarksData, guid: string): PlacesNode[] {
+  const guids = state.children.get(guid);
+  return guids ? stable(childrenCache, guids, resolve(state.nodes, guids)) : NO_NODES;
+}
+
+const pathCache = new WeakMap<ReadonlyMap<string, PlacesNode>, Map<string, PlacesNode[]>>();
+
+/** The folders from the top root (Bookmarks Toolbar, Menu, Other or Mobile) down to the node, the
+ * node last. The invisible `root________` is left out, and an unknown GUID has no path. */
+export function pathOf(state: BookmarksData, guid: string): PlacesNode[] {
+  const path: PlacesNode[] = [];
+  for (let node = state.nodes.get(guid); node && node.parentGuid !== null;) {
+    path.unshift(node);
+    if (path.length > state.nodes.size) return NO_NODES; // a cycle: the data is broken
+    node = state.nodes.get(node.parentGuid);
+  }
+  let byGuid = pathCache.get(state.nodes);
+  if (!byGuid) pathCache.set(state.nodes, (byGuid = new Map()));
+  const previous = byGuid.get(guid);
+  if (previous?.length === path.length && previous.every((node, i) => node === path[i])) {
+    return previous;
+  }
+  byGuid.set(guid, path);
+  return path;
+}
+
+const byUrlCache = new WeakMap<readonly string[], PlacesNode[]>();
+
+/** Every bookmark of a page, whichever folder it is in. */
+export function bookmarksForUrl(
+  state: BookmarksData,
+  url: string | null | undefined,
+): PlacesNode[] {
+  const key = urlKey(url);
+  const guids = key === null ? undefined : state.byUrl.get(key);
+  return guids ? stable(byUrlCache, guids, resolve(state.nodes, guids)) : NO_NODES;
+}
+
+/** The tab shape the bookmarked-tabs signal reads. */
+interface TabForUrl {
+  id: number;
+  windowId: number;
+  url?: string;
+}
+
+/** The ids of the tabs whose page is bookmarked, ascending; only this window's when it is given. */
+export function bookmarkedTabIds(
+  state: Pick<BookmarksData, 'byUrl'>,
+  tabs: Iterable<TabForUrl>,
+  windowId: number | null = null,
+): number[] {
+  const ids: number[] = [];
+  for (const tab of tabs) {
+    if (windowId !== null && tab.windowId !== windowId) continue;
+    const key = urlKey(tab.url);
+    if (key !== null && state.byUrl.has(key)) ids.push(tab.id);
+  }
+  return ids.sort((a, b) => a - b);
+}

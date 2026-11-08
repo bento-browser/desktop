@@ -82,16 +82,16 @@ beforeEach(() => {
 });
 
 describe('the Open Bookmarks command', () => {
-  it('shows while the Bookmarks manager is on, also before settings have arrived', () => {
-    expect(hookIds()).toContain('nav:bookmarks');
-    state.settings = null;
+  it('shows while the Bookmarks manager is on', () => {
+    state.settings = { ...DEFAULT_FIXTURE, bookmarksEnabled: true };
     expect(hookIds()).toContain('nav:bookmarks');
   });
 
-  it('is hidden while the Bookmarks manager is off, and in a private window', () => {
-    state.settings = { ...DEFAULT_FIXTURE, bookmarksEnabled: false };
+  it('is hidden while the Bookmarks manager is off or before settings have arrived, and in a private window', () => {
     expect(hookIds()).not.toContain('nav:bookmarks');
-    state.settings = { ...DEFAULT_FIXTURE };
+    state.settings = null;
+    expect(hookIds()).not.toContain('nav:bookmarks');
+    state.settings = { ...DEFAULT_FIXTURE, bookmarksEnabled: true };
     state.isPrivate = true;
     expect(hookIds()).not.toContain('nav:bookmarks');
   });

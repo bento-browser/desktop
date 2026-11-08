@@ -577,6 +577,12 @@ function ensureConnection(): void {
       case 'bookmarks/snapshot':
         useBookmarksStore.getState().apply(event.snapshot);
         return;
+      case 'bookmarks/changed':
+        useBookmarksStore.getState().applyChange(event.change);
+        return;
+      case 'bookmarks/favicons':
+        useBookmarksStore.getState().applyFavicons(event.entries);
+        return;
       case 'externalMerge/sources':
         useExternalMergeStore.getState().applySources(event, state.windowId);
         return;
