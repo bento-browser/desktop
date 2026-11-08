@@ -1,18 +1,13 @@
-// What each menu of the Bookmarks view offers, as data. A row's "More actions", a column's "...",
-// a space's "...", an open tab's "Save" and the right-click menu (contextMenuModel.ts) all build their
-// items here, so an action means the same thing wherever it is offered: one list per kind of
-// element, one handler behind each entry. `MenuEntries.tsx` draws a list with the public Mux
-// `Menu` parts. Pure: nothing here touches the DOM or React.
+// What each menu of the Bookmarks view offers, as data. The right-click menu of a bookmark, a
+// folder, a separator, a selection, the background, the folder tree and an open tab, and the
+// header's Sort and New menus, build their items here, so an action means the same thing
+// wherever it is offered. `EntryList.tsx` draws a list with the public Mux `Menu` parts. Pure:
+// nothing here touches the DOM or React.
 
-import {
-  BOOKMARK_COLORS,
-  type BookmarkColor,
-  type BookmarkGroup,
-  type BookmarkItem,
-} from '@shared/protocol';
+import type { PlacesNode } from '@shared/protocol';
 
-import type { SpaceSummary } from './model';
-import type { BookmarksAction, EditHandler, GroupChoice, OpenTab } from './types';
+import { isPlaceQuery, isRootGuid, type FolderChoice } from './model';
+import type { OpenTab, Roots, SortMode } from './types';
 
 export type MenuEntry =
   | {
@@ -22,314 +17,224 @@ export type MenuEntry =
       /** Missing on a disabled entry. */
       onAction?: () => void;
       disabled?: boolean;
-      /** A colour dot before the label. */
-      swatch?: BookmarkColor;
-      /** A tick after the label: the current colour. */
+      /** A tick after the label: the current choice. */
       checked?: boolean;
+      /** How far a folder is indented in an outline of folders. */
+      depth?: number;
     }
   | { type: 'separator'; id: string }
   | { type: 'submenu'; id: string; label: string; entries: readonly MenuEntry[] };
 
-const COLOR_LABELS: Record<BookmarkColor, string> = {
-  gray: 'Gray',
-  red: 'Red',
-  orange: 'Orange',
-  yellow: 'Yellow',
-  green: 'Green',
-  blue: 'Blue',
-  purple: 'Purple',
-};
+export type CreateKind = 'bookmark' | 'folder' | 'separator';
+
+/** What the entries call. The view and the inspector use the same ones. */
+export interface MenuHandlers {
+  open: (guids: readonly string[], where: 'panel' | 'tab') => void;
+  openAll: (parentGuid: string) => void;
+  copyUrl: (url: string) => void;
+  /** Selects the bookmarks and puts the focus in the inspector's tag field. */
+  editTags: (guids: readonly string[]) => void;
+  rename: (guid: string) => void;
+  moveTo: (guids: readonly string[], parentGuid: string) => void;
+  remove: (guids: readonly string[]) => void;
+  create: (kind: CreateKind, parentGuid: string) => void;
+  sortFolder: (guid: string) => void;
+  removeTag: (guids: readonly string[], tag: string) => void;
+  saveTab: (tab: OpenTab, parentGuid: string) => void;
+}
+
+export interface MenuContext {
+  roots: Roots;
+  /** The folders a move of these nodes may target (see `folderChoices`). */
+  choices: (moving: readonly PlacesNode[]) => FolderChoice[];
+  /** The tag whose virtual folder is shown, if any. */
+  tag: string | null;
+}
 
 const separator = (id: string): MenuEntry => ({ type: 'separator', id });
 
-const colourEntry = (color: BookmarkColor, onColor: (color: BookmarkColor) => void): MenuEntry => ({
-  type: 'submenu',
-  id: 'colour',
-  label: 'Colour',
-  entries: BOOKMARK_COLORS.map((entry) => ({
-    type: 'action',
-    id: `colour:${entry}`,
-    label: COLOR_LABELS[entry],
-    swatch: entry,
-    checked: entry === color,
-    onAction: () => onColor(entry),
-  })),
-});
-
-/** A submenu of the space's groups, each with its colour dot, then (when `onNewGroup` is given) a
- * "New group" item. With nothing to pick the entry is disabled instead of opening an empty list. */
-function groupPicker(
+const action = (
   id: string,
   label: string,
-  groups: readonly GroupChoice[],
-  onPick: (groupId: string) => void,
-  onNewGroup?: () => void,
+  onAction: (() => void) | undefined,
+  disabled = false,
+): MenuEntry => ({ type: 'action', id, label, ...(disabled ? { disabled } : { onAction }) });
+
+/** "Move to…": a submenu with every folder as an indented outline. A folder the nodes already
+ * all sit in is disabled. */
+function moveTo(
+  nodes: readonly PlacesNode[],
+  { choices }: MenuContext,
+  h: MenuHandlers,
 ): MenuEntry {
-  if (groups.length === 0 && !onNewGroup) return { type: 'action', id, label, disabled: true };
-  const entries: MenuEntry[] = groups.map((group) => ({
-    type: 'action',
-    id: `group:${group.id}`,
-    label: group.name,
-    swatch: group.color,
-    onAction: () => onPick(group.id),
-  }));
-  if (onNewGroup) {
-    if (groups.length > 0) entries.push(separator('group:separator'));
-    entries.push({ type: 'action', id: 'group:new', label: 'New group', onAction: onNewGroup });
-  }
-  return { type: 'submenu', id, label, entries };
+  const guids = nodes.map((node) => node.guid);
+  const entries = choices(nodes).map((choice): MenuEntry => {
+    const here = nodes.every((node) => node.parentGuid === choice.guid);
+    return {
+      type: 'action',
+      id: `move:${choice.guid}`,
+      label: choice.title,
+      depth: choice.depth,
+      ...(here ? { disabled: true } : { onAction: () => h.moveTo(guids, choice.guid) }),
+    };
+  });
+  return { type: 'submenu', id: 'move', label: 'Move to…', entries };
 }
 
-// ---- A link, note or to-do ----------------------------------------------------------------
-
-/** What an item row's menus call. The row receives the same ones as props. */
-export interface ItemHandlers {
-  send: (action: BookmarksAction) => void;
-  onEdit: EditHandler;
-  /** Opens the link and leaves the view. */
-  onOpen: (id: string, where: 'panel' | 'tab') => void;
-  onCopy: (text: string) => void;
-  /** Deletes the item and offers the undo. */
-  onDelete: (item: BookmarkItem) => void;
-  /** Moves the item into `groupId` before `beforeId` (the end when null). */
-  onMove: (id: string, groupId: string, beforeId: string | null) => void;
-}
-
-/** Where an item can go: the space's groups and the neighbour slots (see `neighbourMoves`). */
-export interface ItemSlots {
-  groups: readonly GroupChoice[];
-  /** The `beforeId` of "Move up" (the item above). Undefined: the row is first. */
-  moveUpBefore: string | undefined;
-  /** The `beforeId` of "Move down" (null: the end). Undefined: the row is last. */
-  moveDownBefore: string | null | undefined;
-}
-
-export function itemEntries(
-  item: BookmarkItem,
-  { groups, moveUpBefore, moveDownBefore }: ItemSlots,
-  { send, onEdit, onOpen, onCopy, onDelete, onMove }: ItemHandlers,
+function bookmarkEntries(
+  node: PlacesNode,
+  ctx: MenuContext,
+  h: MenuHandlers,
 ): MenuEntry[] {
-  const entries: MenuEntry[] = [];
-  if (item.kind === 'link') {
+  const remove = action('delete', 'Delete', () => h.remove([node.guid]));
+  if (isPlaceQuery(node)) return [moveTo([node], ctx, h), separator('end'), remove];
+  const entries: MenuEntry[] = [
+    action('open-panel', 'Open in panel', () => h.open([node.guid], 'panel')),
+    action('open-tab', 'Open in tab', () => h.open([node.guid], 'tab')),
+    action('copy-url', 'Copy URL', () => h.copyUrl(node.url ?? '')),
+    action('edit-tags', 'Edit tags', () => h.editTags([node.guid])),
+    moveTo([node], ctx, h),
+  ];
+  if (ctx.tag) {
     entries.push(
-      {
-        type: 'action',
-        id: 'open-panel',
-        label: 'Open in panel',
-        onAction: () => onOpen(item.id, 'panel'),
-      },
-      {
-        type: 'action',
-        id: 'open-tab',
-        label: 'Open in new tab',
-        onAction: () => onOpen(item.id, 'tab'),
-      },
-      { type: 'action', id: 'copy-link', label: 'Copy link', onAction: () => onCopy(item.url) },
+      action('remove-tag', `Remove tag “${ctx.tag}”`, () =>
+        h.removeTag([node.guid], ctx.tag!),
+      ),
     );
   }
-  entries.push({
-    type: 'action',
-    id: 'edit',
-    label: 'Edit',
-    onAction: () => onEdit({ kind: 'item', id: item.id }),
-  });
-  if (item.kind === 'todo') {
-    entries.push({
-      type: 'action',
-      id: 'done',
-      label: item.done ? 'Mark not done' : 'Mark done',
-      onAction: () => send({ type: 'bookmarks/item/update', id: item.id, done: !item.done }),
-    });
-  }
-  entries.push(
-    {
-      type: 'submenu',
-      id: 'move',
-      label: 'Move',
-      entries: [
-        groupPicker(
-          'move-group',
-          'Move to group',
-          groups.filter((group) => group.id !== item.groupId),
-          (groupId) => onMove(item.id, groupId, null),
+  return [...entries, separator('end'), remove];
+}
+
+function folderEntries(node: PlacesNode, ctx: MenuContext, h: MenuHandlers): MenuEntry[] {
+  const entries: MenuEntry[] = [
+    action('open-all', 'Open all in panels', () => h.openAll(node.guid)),
+    action('new-bookmark', 'New bookmark', () => h.create('bookmark', node.guid)),
+    action('new-folder', 'New folder', () => h.create('folder', node.guid)),
+    action('new-separator', 'New separator', () => h.create('separator', node.guid)),
+    action('sort', 'Sort by name', () => h.sortFolder(node.guid)),
+  ];
+  if (isRootGuid(ctx.roots, node.guid)) return entries;
+  return [
+    ...entries,
+    action('rename', 'Rename', () => h.rename(node.guid)),
+    moveTo([node], ctx, h),
+    separator('end'),
+    action('delete', 'Delete', () => h.remove([node.guid])),
+  ];
+}
+
+function selectionEntries(
+  nodes: readonly PlacesNode[],
+  ctx: MenuContext,
+  h: MenuHandlers,
+): MenuEntry[] {
+  const guids = nodes.map((node) => node.guid);
+  const bookmarks = nodes.filter((node) => node.type === 'bookmark' && !isPlaceQuery(node));
+  const entries: MenuEntry[] = [];
+  if (bookmarks.length > 0) {
+    entries.push(
+      action('open-panel', 'Open in panels', () =>
+        h.open(
+          bookmarks.map((node) => node.guid),
+          'panel',
         ),
-        {
-          type: 'action',
-          id: 'move-up',
-          label: 'Move up',
-          disabled: moveUpBefore === undefined,
-          onAction:
-            moveUpBefore === undefined
-              ? undefined
-              : () => onMove(item.id, item.groupId, moveUpBefore),
-        },
-        {
-          type: 'action',
-          id: 'move-down',
-          label: 'Move down',
-          disabled: moveDownBefore === undefined,
-          onAction:
-            moveDownBefore === undefined
-              ? undefined
-              : () => onMove(item.id, item.groupId, moveDownBefore),
-        },
-      ],
-    },
-    separator('separator'),
-    { type: 'action', id: 'delete', label: 'Delete', onAction: () => onDelete(item) },
+      ),
+      action('edit-tags', 'Add tag…', () =>
+        h.editTags(bookmarks.map((node) => node.guid)),
+      ),
+    );
+  }
+  entries.push(moveTo(nodes, ctx, h));
+  if (ctx.tag) {
+    entries.push(
+      action('remove-tag', `Remove tag “${ctx.tag}”`, () => h.removeTag(guids, ctx.tag!)),
+    );
+  }
+  return [...entries, separator('end'), action('delete', 'Delete', () => h.remove(guids))];
+}
+
+/** The right-click menu of one or more nodes. */
+export function nodeEntries(
+  nodes: readonly PlacesNode[],
+  ctx: MenuContext,
+  h: MenuHandlers,
+): MenuEntry[] {
+  const [node] = nodes;
+  if (!node) return [];
+  if (nodes.length > 1) return selectionEntries(nodes, ctx, h);
+  switch (node.type) {
+    case 'bookmark':
+      return bookmarkEntries(node, ctx, h);
+    case 'folder':
+      return folderEntries(node, ctx, h);
+    case 'separator':
+      return [action('delete', 'Delete', () => h.remove([node.guid]))];
+  }
+}
+
+/** New items for a folder: the header's New menu and the right-click menu of the background. */
+export function createEntries(parentGuid: string | null, h: MenuHandlers): MenuEntry[] {
+  const make = (kind: CreateKind, label: string) =>
+    action(`new-${kind}`, label, parentGuid ? () => h.create(kind, parentGuid) : undefined, !parentGuid);
+  return [make('bookmark', 'Bookmark'), make('folder', 'Folder'), make('separator', 'Separator')];
+}
+
+const SORTS: ReadonlyArray<[SortMode, string]> = [
+  ['manual', 'Manual'],
+  ['name', 'Name'],
+  ['date', 'Date added'],
+];
+
+/** The Sort menu: a view-only ordering, with the current one ticked. */
+export function sortEntries(current: SortMode, onSort: (mode: SortMode) => void): MenuEntry[] {
+  return SORTS.map(
+    ([mode, label]): MenuEntry => ({
+      type: 'action',
+      id: `sort:${mode}`,
+      label,
+      checked: mode === current,
+      onAction: () => onSort(mode),
+    }),
   );
-  return entries;
 }
 
-// ---- A group (column) ---------------------------------------------------------------------
-
-export interface GroupHandlers {
-  send: (action: BookmarksAction) => void;
-  onEdit: EditHandler;
-  onMoveGroup: (id: string, beforeId: string | null) => void;
-  /** Opens every link in a panel and leaves the view. */
-  onOpenAll: (links: BookmarkItem[]) => void;
-  onDeleteGroup: (group: BookmarkGroup, itemCount: number) => void;
-}
-
-/** Where a column can go: the `beforeId` of "Move left" and "Move right", undefined when it
- * cannot move that way. */
-export interface GroupSlots {
-  moveLeftBefore: string | undefined;
-  moveRightBefore: string | null | undefined;
-}
-
-export function groupEntries(
-  group: BookmarkGroup,
-  items: readonly BookmarkItem[],
-  { moveLeftBefore, moveRightBefore }: GroupSlots,
-  { send, onEdit, onMoveGroup, onOpenAll, onDeleteGroup }: GroupHandlers,
-): MenuEntry[] {
-  const links = items.filter((item) => item.kind === 'link');
-  return [
-    ...(links.length > 0
-      ? [
-          {
-            type: 'action',
-            id: 'open-all',
-            label: `Open all ${links.length} in panels`,
-            onAction: () => onOpenAll(links),
-          } satisfies MenuEntry,
-        ]
-      : []),
-    {
-      type: 'action',
-      id: 'rename',
-      label: 'Rename',
-      onAction: () => onEdit({ kind: 'group', id: group.id }),
-    },
-    colourEntry(group.color, (color) =>
-      send({ type: 'bookmarks/group/update', id: group.id, color }),
-    ),
-    {
-      type: 'action',
-      id: 'move-left',
-      label: 'Move left',
-      disabled: moveLeftBefore === undefined,
-      onAction:
-        moveLeftBefore === undefined ? undefined : () => onMoveGroup(group.id, moveLeftBefore),
-    },
-    {
-      type: 'action',
-      id: 'move-right',
-      label: 'Move right',
-      disabled: moveRightBefore === undefined,
-      onAction:
-        moveRightBefore === undefined ? undefined : () => onMoveGroup(group.id, moveRightBefore),
-    },
-    separator('separator'),
-    {
-      type: 'action',
-      id: 'delete',
-      label: 'Delete group',
-      onAction: () => onDeleteGroup(group, items.length),
-    },
-  ];
-}
-
-// ---- A space ------------------------------------------------------------------------------
-
-export interface SpaceHandlers {
-  send: (action: BookmarksAction) => void;
-  onEdit: EditHandler;
-  /** Asks first (the view's confirmation), then deletes. */
-  onDeleteSpace: (summary: SpaceSummary) => void;
-}
-
-export function spaceEntries(
-  summary: SpaceSummary,
-  { send, onEdit, onDeleteSpace }: SpaceHandlers,
-): MenuEntry[] {
-  const { space } = summary;
-  return [
-    {
-      type: 'action',
-      id: 'rename',
-      label: 'Rename',
-      onAction: () => onEdit({ kind: 'space', id: space.id }),
-    },
-    colourEntry(space.color, (color) =>
-      send({ type: 'bookmarks/space/update', id: space.id, color }),
-    ),
-    separator('separator'),
-    { type: 'action', id: 'delete', label: 'Delete space', onAction: () => onDeleteSpace(summary) },
-  ];
-}
-
-// ---- An open tab and the board ------------------------------------------------------------
-
-/** Saves one tab at the end of `groupId`, or into a new group when null. */
-export type SaveTab = (tab: OpenTab, groupId: string | null) => void;
-
-/** "Save to group": the space's groups, then "New group". */
+/** The right-click menu of an open tab in the drawer: save it into the shown folder, or pick one. */
 export function tabEntries(
   tab: OpenTab,
-  groups: readonly GroupChoice[],
-  onSaveTab: SaveTab,
+  parentGuid: string | null,
+  ctx: MenuContext,
+  h: MenuHandlers,
 ): MenuEntry[] {
-  return [
-    groupPicker(
-      'save-to-group',
-      'Save to group',
-      groups,
-      (groupId) => onSaveTab(tab, groupId),
-      () => onSaveTab(tab, null),
-    ),
+  const entries: MenuEntry[] = [
+    action('save-here', 'Save here', parentGuid ? () => h.saveTab(tab, parentGuid) : undefined, !parentGuid),
   ];
-}
-
-export interface BoardHandlers {
-  onEdit: EditHandler;
-  /** Saves every open tab into a new group. */
-  onSaveAllTabs: () => void;
-}
-
-/** The board's own background: a new group, and the open tabs in one go. */
-export function boardEntries(
-  tabCount: number,
-  { onEdit, onSaveAllTabs }: BoardHandlers,
-): MenuEntry[] {
-  return [
-    {
+  const choices = ctx.choices([]).map(
+    (choice): MenuEntry => ({
       type: 'action',
-      id: 'new-group',
-      label: 'New group',
-      onAction: () => onEdit({ kind: 'add-group' }),
-    },
-    ...(tabCount > 0
-      ? [
-          {
-            type: 'action',
-            id: 'save-all-tabs',
-            label: 'Save all open tabs to new group',
-            onAction: onSaveAllTabs,
-          } satisfies MenuEntry,
-        ]
-      : []),
+      id: `save:${choice.guid}`,
+      label: choice.title,
+      depth: choice.depth,
+      onAction: () => h.saveTab(tab, choice.guid),
+    }),
+  );
+  return [...entries, { type: 'submenu', id: 'save-to', label: 'Save to…', entries: choices }];
+}
+
+export interface FooterHandlers {
+  canSort: boolean;
+  tabsOpen: boolean;
+  onSort: () => void;
+  onToggleTabs: () => void;
+  onOpenLibrary: () => void;
+}
+
+/** The "..." menu under the folder tree: the shown folder's sort, the open tabs drawer and the
+ * Library, where Firefox keeps import, export and backups. */
+export function footerEntries(h: FooterHandlers): MenuEntry[] {
+  return [
+    action('sort-folder', 'Sort folder by name', h.onSort, !h.canSort),
+    { type: 'action', id: 'tabs', label: 'Show open tabs', checked: h.tabsOpen, onAction: h.onToggleTabs },
+    separator('library-separator'),
+    action('library', 'Import and backup…', h.onOpenLibrary),
   ];
 }

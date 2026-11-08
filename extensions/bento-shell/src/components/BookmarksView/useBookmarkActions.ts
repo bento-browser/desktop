@@ -1,0 +1,188 @@
+// What the view's menus, keys, inspector and drops do: each one is a `bookmarks/*` action handed to
+// `send`. There is no optimistic state, so a rejected action leaves the screen as it was, and what
+// should follow a change (select the folder just created and rename it, scroll to the bookmark
+// just saved) waits for the client GUID it sent to show in the mirror (followups.ts). The mirror
+// is read through a ref, so the handlers stay the same objects between renders.
+
+import { useMemo } from 'react';
+import type { RefObject } from 'react';
+import type { PlacesNode } from '@shared/protocol';
+
+import { newPlacesGuid } from '../../state/bookmarks';
+import { exists, existsAny, type Followup } from './followups';
+import type { MenuHandlers } from './menuEntries';
+import { isPlaceQuery, withTag } from './model';
+import type { InspectorHandlers } from './Inspector';
+import type { UndoToast } from './UndoToasts';
+import { captureForRestore, deletedToast, restoreAction, restoredTops } from './undo';
+import type { BookmarksAction, BookmarksMirror } from './types';
+
+/** What the actions ask of the view: the parts of its state they change. */
+export interface ActionUi {
+  select: (guids: readonly string[]) => void;
+  rename: (guid: string) => void;
+  /** Opens the inspector's new-bookmark form for this folder. */
+  createBookmark: (parentGuid: string) => void;
+  closeCreate: () => void;
+  toast: (toast: Omit<UndoToast, 'id'>) => void;
+  reveal: (guid: string) => void;
+  focusTags: () => void;
+}
+
+export interface ActionDeps {
+  mirrorRef: RefObject<BookmarksMirror>;
+  send: (action: BookmarksAction) => void;
+  onClose: () => void;
+  follow: (ready: Followup['ready'], run: Followup['run']) => void;
+  ui: ActionUi;
+}
+
+export type BookmarkActions = MenuHandlers &
+  InspectorHandlers & {
+    /** Saves open tabs as bookmarks in a folder, at a slot (null appends). */
+    saveTabs: (parentGuid: string, index: number | null, tabIds: readonly number[]) => void;
+  };
+
+const bookmarkOf = (mirror: BookmarksMirror, guid: string): PlacesNode | undefined => {
+  const node = mirror.nodes.get(guid);
+  return node?.type === 'bookmark' && node.url && !isPlaceQuery(node) ? node : undefined;
+};
+
+export function useBookmarkActions({
+  mirrorRef,
+  send,
+  onClose,
+  follow,
+  ui,
+}: ActionDeps): BookmarkActions {
+  return useMemo<BookmarkActions>(() => {
+    const mirror = () => mirrorRef.current;
+
+    const setTags = (url: string, tags: readonly string[]) =>
+      send({ type: 'bookmarks/setTags', url, tags: [...tags] });
+
+    /** Saves open tabs as bookmarks and selects them once they show. */
+    const saveTabs = (parentGuid: string, index: number | null, tabIds: readonly number[]) => {
+      const guids = tabIds.map(() => newPlacesGuid());
+      follow(existsAny(guids), () => {
+        const saved = guids.filter((guid) => mirror().nodes.has(guid));
+        ui.select(saved);
+        if (saved[0]) ui.reveal(saved[0]);
+      });
+      send({ type: 'bookmarks/saveTabs', parentGuid, index, tabIds: [...tabIds], guids });
+    };
+
+    return {
+      open: (guids, where) => {
+        const bookmarks = guids.flatMap((guid) => bookmarkOf(mirror(), guid) ?? []);
+        if (bookmarks.length === 0) return;
+        for (const node of bookmarks) send({ type: 'bookmarks/open', guid: node.guid, where });
+        onClose();
+      },
+      openAll: (parentGuid) => {
+        send({ type: 'bookmarks/openAll', parentGuid, where: 'panel' });
+        onClose();
+      },
+      copyUrl: (url) => {
+        // Needs the Clipboard API's user activation, which the menu item's click or key gives.
+        void navigator.clipboard?.writeText(url).catch(() => {});
+      },
+      editTags: (guids) => {
+        ui.select(guids);
+        ui.focusTags();
+      },
+      rename: ui.rename,
+      moveTo: (guids, parentGuid) =>
+        send({ type: 'bookmarks/move', guids: [...guids], parentGuid, index: null }),
+      remove: (guids) => {
+        // The nodes are gone from the mirror once the removal shows, so copy them first.
+        const captured = captureForRestore(mirror(), guids);
+        if (captured.length === 0) return;
+        const undo = restoreAction(captured);
+        const tops = restoredTops(captured);
+        send({ type: 'bookmarks/remove', guids: tops });
+        ui.toast({
+          ...deletedToast(captured),
+          ...(undo
+            ? {
+                onUndo: () => {
+                  follow(exists(tops), () => {
+                    ui.select(tops);
+                    ui.reveal(tops[0]!);
+                  });
+                  send(undo);
+                },
+              }
+            : {}),
+        });
+      },
+      create: (kind, parentGuid) => {
+        if (kind === 'bookmark') {
+          ui.createBookmark(parentGuid);
+          return;
+        }
+        const guid = newPlacesGuid();
+        follow(exists([guid]), () => {
+          ui.select([guid]);
+          ui.reveal(guid);
+          if (kind === 'folder') ui.rename(guid);
+        });
+        send({
+          type: 'bookmarks/create',
+          guid,
+          parentGuid,
+          nodeType: kind,
+          ...(kind === 'folder' ? { title: 'New folder' } : {}),
+        });
+      },
+      sortFolder: (guid) => send({ type: 'bookmarks/sortByName', parentGuid: guid }),
+      removeTag: (guids, tag) => {
+        const lower = tag.toLowerCase();
+        const done = new Set<string>();
+        for (const guid of guids) {
+          const node = mirror().nodes.get(guid);
+          if (node?.type !== 'bookmark' || !node.url || done.has(node.url)) continue;
+          done.add(node.url);
+          setTags(
+            node.url,
+            (node.tags ?? []).filter((entry) => entry.toLowerCase() !== lower),
+          );
+        }
+      },
+      saveTab: (tab, parentGuid) => saveTabs(parentGuid, null, [tab.id]),
+      saveTabs,
+
+      update: (guid, fields) => send({ type: 'bookmarks/update', guid, ...fields }),
+      setTags,
+      setKeyword: (url, keyword) => send({ type: 'bookmarks/setKeyword', url, keyword }),
+      addTag: (nodes, tag) => {
+        // Tags belong to the address: one change per address, whichever bookmark carries it.
+        const done = new Set<string>();
+        for (const node of nodes) {
+          if (!node.url || done.has(node.url)) continue;
+          done.add(node.url);
+          const next = withTag(node.tags ?? [], tag);
+          if (next) setTags(node.url, next);
+        }
+      },
+      createBookmark: ({ parentGuid, title, url, tags }) => {
+        const guid = newPlacesGuid();
+        follow(exists([guid]), () => {
+          ui.select([guid]);
+          ui.reveal(guid);
+        });
+        send({
+          type: 'bookmarks/create',
+          guid,
+          parentGuid,
+          nodeType: 'bookmark',
+          title,
+          url,
+          ...(tags.length > 0 ? { tags: [...tags] } : {}),
+        });
+        ui.closeCreate();
+      },
+      cancelCreate: ui.closeCreate,
+    };
+  }, [mirrorRef, send, onClose, follow, ui]);
+}

@@ -1,299 +1,209 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { BookmarkGroup, BookmarkItem } from '@shared/protocol';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  boardEntries,
-  groupEntries,
-  itemEntries,
-  spaceEntries,
+  createEntries,
+  footerEntries,
+  nodeEntries,
+  sortEntries,
   tabEntries,
-  type GroupHandlers,
-  type ItemHandlers,
+  type MenuContext,
   type MenuEntry,
-  type SpaceHandlers,
+  type MenuHandlers,
 } from './menuEntries';
-import type { GroupChoice, OpenTab } from './types';
+import { folderChoices, moveExclusions } from './model';
+import { ROOTS, byTitle, sampleMirror } from './testData';
+import type { BookmarksMirror, OpenTab } from './types';
 
-const ids = (entries: readonly MenuEntry[]) => entries.map((entry) => entry.id);
-const find = (entries: readonly MenuEntry[], id: string) =>
-  entries.find((entry) => entry.id === id);
-const submenu = (entries: readonly MenuEntry[], id: string) => {
-  const entry = find(entries, id);
-  if (entry?.type !== 'submenu') throw new Error(`${id} is not a submenu`);
-  return entry.entries;
-};
-const run = (entries: readonly MenuEntry[], id: string) => {
-  const entry = find(entries, id);
-  if (entry?.type !== 'action') throw new Error(`${id} is not an action`);
-  entry.onAction?.();
+let mirror: BookmarksMirror;
+const h: MenuHandlers = {
+  open: vi.fn(),
+  openAll: vi.fn(),
+  copyUrl: vi.fn(),
+  editTags: vi.fn(),
+  rename: vi.fn(),
+  moveTo: vi.fn(),
+  remove: vi.fn(),
+  create: vi.fn(),
+  sortFolder: vi.fn(),
+  removeTag: vi.fn(),
+  saveTab: vi.fn(),
 };
 
-const link: BookmarkItem = {
-  id: 'i-link',
-  groupId: 'g1',
-  order: 0,
-  createdAt: 0,
-  kind: 'link',
-  url: 'https://example.com/a',
-  title: 'Example',
-};
-const note: BookmarkItem = {
-  id: 'i-note',
-  groupId: 'g1',
-  order: 1,
-  createdAt: 0,
-  kind: 'note',
-  text: 'hi',
-};
-const todo: BookmarkItem = {
-  id: 'i-todo',
-  groupId: 'g1',
-  order: 2,
-  createdAt: 0,
-  kind: 'todo',
-  text: 'Call',
-  done: false,
-};
-const groups: GroupChoice[] = [
-  { id: 'g1', name: 'One', color: 'red' },
-  { id: 'g2', name: 'Two', color: 'blue' },
-];
-const slots = { groups, moveUpBefore: 'i-before', moveDownBefore: null } as const;
+beforeEach(() => {
+  mirror = sampleMirror();
+  vi.clearAllMocks();
+});
 
-function handlers() {
-  return {
-    send: vi.fn(),
-    onEdit: vi.fn(),
-    onOpen: vi.fn(),
-    onCopy: vi.fn(),
-    onDelete: vi.fn(),
-    onMove: vi.fn(),
-  } satisfies ItemHandlers;
+const ctx = (tag: string | null = null): MenuContext => ({
+  roots: ROOTS,
+  choices: (moving) =>
+    folderChoices(mirror, ROOTS, moveExclusions(mirror, moving.map((node) => node.guid))),
+  tag,
+});
+
+const labels = (entries: readonly MenuEntry[]) =>
+  entries.map((entry) => (entry.type === 'separator' ? '---' : entry.label));
+
+function run(entries: readonly MenuEntry[], id: string) {
+  const entry = entries.find((candidate) => candidate.id === id);
+  if (entry?.type !== 'action' || !entry.onAction) throw new Error(`No enabled action ${id}`);
+  entry.onAction();
 }
 
-describe('an item row menu', () => {
-  it('offers a link Open in panel, Open in new tab, Copy link, Edit, Move and Delete', () => {
-    expect(ids(itemEntries(link, slots, handlers()))).toEqual([
-      'open-panel',
-      'open-tab',
-      'copy-link',
-      'edit',
-      'move',
-      'separator',
-      'delete',
+describe('the right-click menu of a node', () => {
+  it('offers a bookmark its open, copy, tag, move and delete actions', () => {
+    const node = byTitle('Hacker News');
+    const entries = nodeEntries([node], ctx(), h);
+    expect(labels(entries)).toEqual([
+      'Open in panel',
+      'Open in tab',
+      'Copy URL',
+      'Edit tags',
+      'Move to…',
+      '---',
+      'Delete',
     ]);
-  });
-
-  it('offers a note only Edit, Move and Delete', () => {
-    expect(ids(itemEntries(note, slots, handlers()))).toEqual([
-      'edit',
-      'move',
-      'separator',
-      'delete',
-    ]);
-  });
-
-  it('offers a to-do Mark done, or Mark not done once it is ticked', () => {
-    const open = itemEntries(todo, slots, handlers());
-    expect(ids(open)).toEqual(['edit', 'done', 'move', 'separator', 'delete']);
-    expect(find(open, 'done')).toMatchObject({ label: 'Mark done' });
-    const ticked = itemEntries({ ...todo, done: true }, slots, handlers());
-    expect(find(ticked, 'done')).toMatchObject({ label: 'Mark not done' });
-  });
-
-  it('sends each choice to its handler', () => {
-    const on = handlers();
-    const entries = itemEntries(link, slots, on);
-    run(entries, 'open-panel');
     run(entries, 'open-tab');
-    run(entries, 'copy-link');
-    run(entries, 'edit');
+    expect(h.open).toHaveBeenCalledWith([node.guid], 'tab');
+    run(entries, 'copy-url');
+    expect(h.copyUrl).toHaveBeenCalledWith('https://news.ycombinator.com/');
     run(entries, 'delete');
-    expect(on.onOpen.mock.calls).toEqual([
-      ['i-link', 'panel'],
-      ['i-link', 'tab'],
+    expect(h.remove).toHaveBeenCalledWith([node.guid]);
+  });
+
+  it('offers a folder the actions on what is in it, then rename, move and delete', () => {
+    const bento = byTitle('Bento');
+    const entries = nodeEntries([bento], ctx(), h);
+    expect(labels(entries)).toEqual([
+      'Open all in panels',
+      'New bookmark',
+      'New folder',
+      'New separator',
+      'Sort by name',
+      'Rename',
+      'Move to…',
+      '---',
+      'Delete',
     ]);
-    expect(on.onCopy).toHaveBeenCalledWith('https://example.com/a');
-    expect(on.onEdit).toHaveBeenCalledWith({ kind: 'item', id: 'i-link' });
-    expect(on.onDelete).toHaveBeenCalledWith(link);
-
-    const todoOn = handlers();
-    run(itemEntries(todo, slots, todoOn), 'done');
-    expect(todoOn.send).toHaveBeenCalledWith({
-      type: 'bookmarks/item/update',
-      id: 'i-todo',
-      done: true,
-    });
-  });
-
-  it('puts Move to group (the other groups), Move up and Move down in the Move submenu', () => {
-    const on = handlers();
-    const move = submenu(itemEntries(link, slots, on), 'move');
-    expect(ids(move)).toEqual(['move-group', 'move-up', 'move-down']);
-    expect(ids(submenu(move, 'move-group'))).toEqual(['group:g2']);
-    run(submenu(move, 'move-group'), 'group:g2');
-    run(move, 'move-up');
-    run(move, 'move-down');
-    expect(on.onMove.mock.calls).toEqual([
-      ['i-link', 'g2', null],
-      ['i-link', 'g1', 'i-before'],
-      ['i-link', 'g1', null],
-    ]);
-  });
-
-  it('disables a move that is not possible, and Move to group with no other group', () => {
-    const edge = itemEntries(
-      link,
-      { groups: [groups[0]!], moveUpBefore: undefined, moveDownBefore: undefined },
-      handlers(),
-    );
-    const move = submenu(edge, 'move');
-    expect(find(move, 'move-group')).toMatchObject({ type: 'action', disabled: true });
-    expect(find(move, 'move-up')).toMatchObject({ disabled: true, onAction: undefined });
-    expect(find(move, 'move-down')).toMatchObject({ disabled: true, onAction: undefined });
-  });
-});
-
-describe('a group menu', () => {
-  const group: BookmarkGroup = { id: 'g1', spaceId: 's', order: 0, name: 'One', color: 'green' };
-  const on = (): GroupHandlers => ({
-    send: vi.fn(),
-    onEdit: vi.fn(),
-    onMoveGroup: vi.fn(),
-    onOpenAll: vi.fn(),
-    onDeleteGroup: vi.fn(),
-  });
-
-  it('offers Open all (counting the links), Rename, Colour, Move left, Move right and Delete group', () => {
-    const entries = groupEntries(
-      group,
-      [link, note, todo],
-      { moveLeftBefore: 'a', moveRightBefore: null },
-      on(),
-    );
-    expect(ids(entries)).toEqual([
-      'open-all',
-      'rename',
-      'colour',
-      'move-left',
-      'move-right',
-      'separator',
-      'delete',
-    ]);
-    expect(find(entries, 'open-all')).toMatchObject({ label: 'Open all 1 in panels' });
-    expect(find(entries, 'delete')).toMatchObject({ label: 'Delete group' });
-  });
-
-  it('leaves out Open all when the group has no links', () => {
-    const entries = groupEntries(
-      group,
-      [note],
-      { moveLeftBefore: undefined, moveRightBefore: undefined },
-      on(),
-    );
-    expect(ids(entries)).not.toContain('open-all');
-    expect(find(entries, 'move-left')).toMatchObject({ disabled: true });
-    expect(find(entries, 'move-right')).toMatchObject({ disabled: true });
-  });
-
-  it('sends each choice to its handler', () => {
-    const handlersOf = on();
-    const entries = groupEntries(
-      group,
-      [link, note],
-      { moveLeftBefore: 'a', moveRightBefore: null },
-      handlersOf,
-    );
-    run(entries, 'open-all');
+    run(entries, 'new-folder');
+    expect(h.create).toHaveBeenCalledWith('folder', bento.guid);
     run(entries, 'rename');
-    run(entries, 'move-left');
-    run(entries, 'move-right');
-    run(entries, 'delete');
-    run(submenu(entries, 'colour'), 'colour:purple');
-    expect(handlersOf.onOpenAll).toHaveBeenCalledWith([link]);
-    expect(handlersOf.onEdit).toHaveBeenCalledWith({ kind: 'group', id: 'g1' });
-    expect(vi.mocked(handlersOf.onMoveGroup).mock.calls).toEqual([
-      ['g1', 'a'],
-      ['g1', null],
-    ]);
-    expect(handlersOf.onDeleteGroup).toHaveBeenCalledWith(group, 2);
-    expect(handlersOf.send).toHaveBeenCalledWith({
-      type: 'bookmarks/group/update',
-      id: 'g1',
-      color: 'purple',
-    });
+    expect(h.rename).toHaveBeenCalledWith(bento.guid);
   });
 
-  it('ticks the current colour in the Colour submenu', () => {
-    const colours = submenu(
-      groupEntries(group, [], { moveLeftBefore: undefined, moveRightBefore: undefined }, on()),
-      'colour',
-    );
-    expect(colours).toHaveLength(7);
-    expect(
-      colours.filter((entry) => entry.type === 'action' && entry.checked).map((entry) => entry.id),
-    ).toEqual(['colour:green']);
-  });
-});
-
-describe('a space menu', () => {
-  const summary = {
-    space: { id: 's1', name: 'Trip', color: 'red' as const, order: 0 },
-    groupCount: 0,
-    linkCount: 0,
-  };
-  const on = (): SpaceHandlers => ({ send: vi.fn(), onEdit: vi.fn(), onDeleteSpace: vi.fn() });
-
-  it('offers Rename, Colour and Delete space, and no column or link actions', () => {
-    const handlersOf = on();
-    const entries = spaceEntries(summary, handlersOf);
-    expect(ids(entries)).toEqual(['rename', 'colour', 'separator', 'delete']);
-    expect(find(entries, 'delete')).toMatchObject({ label: 'Delete space' });
-    run(entries, 'rename');
-    run(entries, 'delete');
-    run(submenu(entries, 'colour'), 'colour:blue');
-    expect(handlersOf.onEdit).toHaveBeenCalledWith({ kind: 'space', id: 's1' });
-    expect(handlersOf.onDeleteSpace).toHaveBeenCalledWith(summary);
-    expect(handlersOf.send).toHaveBeenCalledWith({
-      type: 'bookmarks/space/update',
-      id: 's1',
-      color: 'blue',
-    });
-  });
-});
-
-describe('an open tab menu', () => {
-  const tab: OpenTab = { id: 7, title: 'Moon', url: 'https://moon.example/' };
-
-  it('offers Save to group with every group, then New group', () => {
-    const save = vi.fn();
-    const entries = tabEntries(tab, groups, save);
-    expect(ids(entries)).toEqual(['save-to-group']);
-    const picker = submenu(entries, 'save-to-group');
-    expect(ids(picker)).toEqual(['group:g1', 'group:g2', 'group:separator', 'group:new']);
-    run(picker, 'group:g2');
-    run(picker, 'group:new');
-    expect(save.mock.calls).toEqual([
-      [tab, 'g2'],
-      [tab, null],
+  it('leaves out rename, move and delete for a root', () => {
+    const root = mirror.nodes.get(ROOTS.toolbar)!;
+    expect(labels(nodeEntries([root], ctx(), h))).toEqual([
+      'Open all in panels',
+      'New bookmark',
+      'New folder',
+      'New separator',
+      'Sort by name',
     ]);
   });
 
-  it('still offers New group in a space with no group', () => {
-    const picker = submenu(tabEntries(tab, [], vi.fn()), 'save-to-group');
-    expect(ids(picker)).toEqual(['group:new']);
+  it('offers a separator only Delete', () => {
+    const separator = mirror.nodes.get(mirror.children.get(ROOTS.toolbar)![2]!)!;
+    expect(separator.type).toBe('separator');
+    expect(labels(nodeEntries([separator], ctx(), h))).toEqual(['Delete']);
+  });
+
+  it('offers a query bookmark only Move and Delete', () => {
+    const query = byTitle('Recently bookmarked');
+    expect(labels(nodeEntries([query], ctx(), h))).toEqual(['Move to…', '---', 'Delete']);
+  });
+
+  it('offers a selection what works on all of it', () => {
+    const nodes = [byTitle('Hacker News'), byTitle('MDN Web Docs'), byTitle('Bento')];
+    const entries = nodeEntries(nodes, ctx(), h);
+    expect(labels(entries)).toEqual([
+      'Open in panels',
+      'Add tag…',
+      'Move to…',
+      '---',
+      'Delete',
+    ]);
+    run(entries, 'open-panel');
+    expect(h.open).toHaveBeenCalledWith([nodes[0]!.guid, nodes[1]!.guid], 'panel');
+    run(entries, 'delete');
+    expect(h.remove).toHaveBeenCalledWith(nodes.map((node) => node.guid));
+  });
+
+  it('adds Remove tag in a tag folder', () => {
+    const entries = nodeEntries([byTitle('Refero')], ctx('design'), h);
+    expect(labels(entries)).toContain('Remove tag “design”');
+    run(entries, 'remove-tag');
+    expect(h.removeTag).toHaveBeenCalledWith([byTitle('Refero').guid], 'design');
   });
 });
 
-describe('the board menu', () => {
-  it('offers New group, and Save all open tabs only while tabs are open', () => {
-    const on = { onEdit: vi.fn(), onSaveAllTabs: vi.fn() };
-    const withTabs = boardEntries(3, on);
-    expect(ids(withTabs)).toEqual(['new-group', 'save-all-tabs']);
-    run(withTabs, 'new-group');
-    run(withTabs, 'save-all-tabs');
-    expect(on.onEdit).toHaveBeenCalledWith({ kind: 'add-group' });
-    expect(on.onSaveAllTabs).toHaveBeenCalledTimes(1);
-    expect(ids(boardEntries(0, on))).toEqual(['new-group']);
+describe('Move to', () => {
+  it('lists the folders as an outline, disabling the one the node is in, and moves on pick', () => {
+    const node = byTitle('Hacker News');
+    const entries = nodeEntries([node], ctx(), h);
+    const move = entries.find((entry) => entry.id === 'move');
+    if (move?.type !== 'submenu') throw new Error('Move to is a submenu');
+    const toolbar = move.entries.find((entry) => entry.id === `move:${ROOTS.toolbar}`);
+    expect(toolbar).toMatchObject({ disabled: true });
+    const climbing = move.entries.find((entry) => entry.id === `move:${byTitle('Climbing').guid}`);
+    expect(climbing).toMatchObject({ depth: 1 });
+    run(move.entries, `move:${byTitle('Climbing').guid}`);
+    expect(h.moveTo).toHaveBeenCalledWith([node.guid], byTitle('Climbing').guid);
+  });
+
+  it('does not offer a folder itself or what is in it', () => {
+    const bento = byTitle('Bento');
+    const move = nodeEntries([bento], ctx(), h).find((entry) => entry.id === 'move');
+    if (move?.type !== 'submenu') throw new Error('Move to is a submenu');
+    const ids = move.entries.map((entry) => entry.id);
+    expect(ids).not.toContain(`move:${bento.guid}`);
+    expect(ids).not.toContain(`move:${byTitle('Design').guid}`);
+  });
+});
+
+describe('New, Sort and the footer menu', () => {
+  it('creates in the shown folder, and is disabled where nothing can be created', () => {
+    const entries = createEntries(ROOTS.toolbar, h);
+    expect(labels(entries)).toEqual(['Bookmark', 'Folder', 'Separator']);
+    run(entries, 'new-separator');
+    expect(h.create).toHaveBeenCalledWith('separator', ROOTS.toolbar);
+    expect(createEntries(null, h).every((entry) => entry.type === 'action' && entry.disabled)).toBe(true);
+  });
+
+  it('ticks the current sort', () => {
+    const onSort = vi.fn();
+    const entries = sortEntries('name', onSort);
+    expect(entries.map((entry) => entry.type === 'action' && entry.checked)).toEqual([false, true, false]);
+    run(entries, 'sort:date');
+    expect(onSort).toHaveBeenCalledWith('date');
+  });
+
+  it('puts Sort folder by name, Show open tabs and the Library in the footer', () => {
+    const handlers = { canSort: true, tabsOpen: true, onSort: vi.fn(), onToggleTabs: vi.fn(), onOpenLibrary: vi.fn() };
+    const entries = footerEntries(handlers);
+    expect(labels(entries)).toEqual(['Sort folder by name', 'Show open tabs', '---', 'Import and backup…']);
+    expect(entries[1]).toMatchObject({ checked: true });
+    run(entries, 'library');
+    expect(handlers.onOpenLibrary).toHaveBeenCalled();
+    expect(footerEntries({ ...handlers, canSort: false })[0]).toMatchObject({ disabled: true });
+  });
+});
+
+describe('the menu of an open tab', () => {
+  const tab: OpenTab = { id: 7, title: 'Etch', url: 'https://etch.app/' };
+
+  it('saves into the shown folder, or a folder picked from the list', () => {
+    const entries = tabEntries(tab, ROOTS.toolbar, ctx(), h);
+    expect(labels(entries)).toEqual(['Save here', 'Save to…']);
+    run(entries, 'save-here');
+    expect(h.saveTab).toHaveBeenCalledWith(tab, ROOTS.toolbar);
+    const saveTo = entries[1];
+    if (saveTo?.type !== 'submenu') throw new Error('Save to is a submenu');
+    run(saveTo.entries, `save:${byTitle('Climbing').guid}`);
+    expect(h.saveTab).toHaveBeenLastCalledWith(tab, byTitle('Climbing').guid);
+  });
+
+  it('cannot save here while a tag or a search is shown', () => {
+    expect(tabEntries(tab, null, ctx(), h)[0]).toMatchObject({ disabled: true });
   });
 });

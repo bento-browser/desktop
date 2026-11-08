@@ -1,21 +1,24 @@
 /* Layer-2 component: BookmarksView.
  *
- * The Bookmarks manager as a full-window view. .bento-bookmarks is the size container; its frame
- * is a grid of the spaces column, the main area and, while it is open, the open tabs drawer. Below
- * the container breakpoint (75rem, 1200px at the 16px root; a container query cannot read a token)
- * the spaces column folds to colour dots and the drawer overlays the boards.
+ * The Bookmarks manager as a full-window view on Firefox's bookmarks. .bento-bookmarks is the size
+ * container; under the header strip its frame is a grid of the folder tree, the content, the
+ * inspector and, while it is open, the open tabs drawer. Below the container breakpoint (68.75rem,
+ * 1100px at the 16px root; a container query cannot read a token) the inspector and the drawer
+ * lift out of the grid and overlay the content, and the Info toggle opens the inspector.
  *
- * Mux controls (Button, IconButton, Input, Checkbox) paint through rules that are not all in a
- * layer, so the overrides for them sit unlayered below, scoped by a Bento class and the Mux class.
- * Layout, surfaces and motion are in bento.components. The page paints --bento-brand-bg (neutral-5)
- * itself (bookmarks.html marks the document), so the view reads as one surface with the toolbar
- * strip above it. Hover states use the state role, the drawer its reveal and dismiss roles, and the
- * reorder settle the reveal role (data-bm-flipping, set by flip.ts).
+ * Mux controls (Button, IconButton, Input, SearchField, ToggleButton) paint through rules that are
+ * not all in a layer, so the overrides for them sit unlayered below, scoped by a Bento class and
+ * the Mux class. Layout, surfaces and motion are in bento.components. The page paints
+ * --bento-brand-bg (neutral-5) itself (bookmarks.html marks the document), so the view reads as one
+ * surface with the toolbar strip above it. Hover states use the state role, the drawer and the
+ * inspector their reveal and dismiss roles, and the reorder settle the reveal role
+ * (data-bm-flipping, set by flip.ts).
  *
- * Fills: the page (and the drawer, where it overlays the boards) and the floating layers (menus,
- * the drag ghost, toasts) are opaque. Every other neutral fill sits on that surface and is a
- * translucent colour-mix tint, from --bento-surface-hover and --bento-surface-active or one of the
- * --bento-bookmarks-*-fill tokens, so a row, field or button never paints a solid patch on it. */
+ * Fills: the page (and the panels that overlay the content when the window is narrow) and the
+ * floating layers (menus, the drag ghost, toasts) are opaque. Every other neutral fill sits on that
+ * surface and is a translucent tint, from --bento-surface-hover and --bento-surface-active or one
+ * of the --bento-bookmarks-*-fill tokens, so a tile, row, field or button never paints a solid
+ * patch on it. */
 
 /* The view surface is the brand background (neutral-5); chrome paints the strip above it the same. */
 html[data-bento-document='bookmarks'],
@@ -28,20 +31,38 @@ html[data-bento-document='bookmarks'] #root {
   .bento-bookmarks {
     container: bento-bookmarks / inline-size;
     position: relative;
+    display: flex;
     box-sizing: border-box;
     height: 100%;
     width: 100%;
+    flex-direction: column;
     overflow: hidden;
     background-color: var(--bento-brand-bg);
     color: var(--muxui-semantic-content-default);
     font-family: var(--bento-font-system);
-    /* Mux fields (the search field, the editors) fill with --muxui-field-bg. */
+    /* Mux fields (the search field, the inspector's fields) fill with --muxui-field-bg. */
     --muxui-field-bg: var(--bento-bookmarks-field-fill);
+
+    /* The view's own layout sizes: the folder tree and inspector columns, the header strip, a
+       grid tile (its least width and height, and its icon), the list's columns, the room a tag is
+       typed in, the chevron box of a tree row, and how far a read-only query bookmark dims. The
+       drawer (--bento-bookmarks-drawer-width), the 16px favicon and the row height are shared
+       tokens in bento-tokens.css. */
+    --bento-bookmarks-tree-width: 15rem;
+    --bento-bookmarks-inspector-width: 18rem;
+    --bento-bookmarks-bar-height: 3rem;
+    --bento-bookmarks-tile-min-width: 12rem;
+    --bento-bookmarks-tile-min-height: 5.25rem;
+    --bento-bookmarks-tile-icon-size: 2rem;
+    --bento-bookmarks-list-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+    --bento-bookmarks-tag-input-min: 5rem;
+    --bento-bookmarks-chevron-size: 0.875rem;
+    --bento-bookmarks-readonly-opacity: 0.6;
   }
 
   .bento-bookmarks--unavailable {
-    display: grid;
-    place-items: center;
+    align-items: center;
+    justify-content: center;
   }
 
   .bento-bookmarks[data-bm-dragging] {
@@ -49,162 +70,152 @@ html[data-bento-document='bookmarks'] #root {
     user-select: none;
   }
 
-  /* While something is dragged, no row or space takes a hover, and no action shows. */
-  .bento-bookmarks[data-bm-dragging] .bento-bookmarks__row:hover,
-  .bento-bookmarks[data-bm-dragging] .bento-bookmarks__space:hover {
+  /* While something is dragged, no node or row takes a hover. */
+  .bento-bookmarks[data-bm-dragging] .bento-bookmarks__node:hover,
+  .bento-bookmarks[data-bm-dragging] .bento-bookmarks__tree-row:hover,
+  .bento-bookmarks[data-bm-dragging] .bento-bookmarks__tab:hover {
     background-color: transparent;
-  }
-
-  .bento-bookmarks[data-bm-dragging] .bento-bookmarks__row-actions,
-  .bento-bookmarks[data-bm-dragging] .bento-bookmarks__more {
-    opacity: 0;
-    pointer-events: none;
   }
 
   .bento-bookmarks__frame {
     display: grid;
-    grid-template-columns: var(--bento-bookmarks-spaces-width) minmax(0, 1fr);
-    height: 100%;
+    min-height: 0;
+    flex: 1 1 auto;
+    grid-template-columns:
+      var(--bento-bookmarks-tree-width) minmax(0, 1fr)
+      var(--bento-bookmarks-inspector-width);
   }
 
   .bento-bookmarks__frame[data-drawer='open'] {
     grid-template-columns:
-      var(--bento-bookmarks-spaces-width) minmax(0, 1fr)
-      var(--bento-bookmarks-drawer-width);
+      var(--bento-bookmarks-tree-width) minmax(0, 1fr)
+      var(--bento-bookmarks-inspector-width) var(--bento-bookmarks-drawer-width);
   }
 
-  /* ---- Spaces ------------------------------------------------------------------------- */
+  /* ---- Header ------------------------------------------------------------------------- */
 
-  .bento-bookmarks__spaces {
+  .bento-bookmarks__header {
     display: flex;
-    min-height: 0;
-    flex-direction: column;
-    gap: var(--muxui-semantic-layout-tight-gap);
-    padding: var(--muxui-semantic-layout-inset-small);
-    border-inline-end: var(--bento-border-hairline) solid var(--muxui-semantic-border-default);
-  }
-
-  .bento-bookmarks__spaces-head {
-    display: flex;
-    padding-block-end: var(--muxui-semantic-layout-inset-tight);
-  }
-
-  .bento-bookmarks__space-list {
-    display: flex;
-    min-height: 0;
-    flex-direction: column;
-    gap: var(--muxui-semantic-layout-dense-gap);
-    margin: 0;
-    padding: 0;
-    overflow-y: auto;
-    list-style: none;
-  }
-
-  .bento-bookmarks__space {
-    position: relative;
-    display: flex;
+    flex: none;
+    box-sizing: border-box;
+    height: var(--bento-bookmarks-bar-height);
     align-items: center;
-    border-radius: var(--muxui-semantic-shape-option-radius);
-    transition: background-color var(--muxui-semantic-motion-state-transition);
+    gap: var(--muxui-semantic-layout-inset-small);
+    padding-inline: var(--muxui-semantic-layout-inset-medium);
+    border-block-end: var(--bento-border-hairline) solid var(--muxui-semantic-border-default);
   }
 
-  .bento-bookmarks__space:hover,
-  .bento-bookmarks__space:focus-within {
-    background-color: var(--bento-surface-hover);
-  }
-
-  .bento-bookmarks__space[data-selected] {
-    background-color: var(--bento-surface-active);
-  }
-
-  .bento-bookmarks__space-main {
+  .bento-bookmarks__crumbs {
     display: flex;
     min-width: 0;
     flex: 1 1 auto;
     align-items: center;
-    gap: var(--muxui-semantic-layout-control-content-gap);
+    gap: var(--muxui-semantic-layout-dense-gap);
+    overflow: hidden;
   }
 
-  .bento-bookmarks__spaces-foot {
-    padding-block-start: var(--muxui-semantic-layout-inset-tight);
+  .bento-bookmarks__crumb {
+    display: inline-flex;
+    min-width: 0;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: var(--muxui-semantic-layout-dense-gap);
   }
 
-  .bento-bookmarks__dot {
+  .bento-bookmarks__crumb:last-of-type {
+    flex: 0 100 auto;
+  }
+
+  .bento-bookmarks__crumb-separator {
+    padding-inline: var(--muxui-semantic-layout-dense-gap);
+  }
+
+  .bento-bookmarks__summary {
     flex: none;
-    width: var(--bento-bookmarks-dot-size);
-    height: var(--bento-bookmarks-dot-size);
-    border-radius: var(--muxui-semantic-shape-pill-radius);
-    background-color: var(--bento-bm-color, var(--bento-bookmark-color-gray));
-  }
-
-  .bento-bookmarks__dot[data-bm-color='gray'] {
-    --bento-bm-color: var(--bento-bookmark-color-gray);
-  }
-  .bento-bookmarks__dot[data-bm-color='red'] {
-    --bento-bm-color: var(--bento-bookmark-color-red);
-  }
-  .bento-bookmarks__dot[data-bm-color='orange'] {
-    --bento-bm-color: var(--bento-bookmark-color-orange);
-  }
-  .bento-bookmarks__dot[data-bm-color='yellow'] {
-    --bento-bm-color: var(--bento-bookmark-color-yellow);
-  }
-  .bento-bookmarks__dot[data-bm-color='green'] {
-    --bento-bm-color: var(--bento-bookmark-color-green);
-  }
-  .bento-bookmarks__dot[data-bm-color='blue'] {
-    --bento-bm-color: var(--bento-bookmark-color-blue);
-  }
-  .bento-bookmarks__dot[data-bm-color='purple'] {
-    --bento-bm-color: var(--bento-bookmark-color-purple);
-  }
-
-  .bento-bookmarks__count {
-    flex: none;
-    margin-inline-start: auto;
+    margin-inline-start: var(--muxui-semantic-layout-inset-tight);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
-  /* The "..." triggers appear on hover or focus, and stay while their menu is open. */
+  .bento-bookmarks__search {
+    flex: 0 1 var(--bento-bookmarks-search-width);
+    min-width: 0;
+  }
+
+  .bento-bookmarks__header .muxui-toggle-button-group {
+    flex: none;
+  }
+
+  .bento-bookmarks__info-toggle {
+    display: none;
+    flex: none;
+  }
+
+  /* A menu's trigger, drawn like a quiet button: Sort, New, the folder picker and the "..." under
+     the tree. The trigger is the public Menu.Trigger, a native button, so it is styled here. */
+  .bento-bookmarks__menu-button,
   .bento-bookmarks__more {
     display: inline-flex;
     flex: none;
     align-items: center;
     justify-content: center;
     box-sizing: border-box;
-    width: var(--muxui-control-size-sm);
-    height: var(--muxui-control-size-sm);
-    padding: 0;
-    border: 0;
-    border-radius: var(--muxui-semantic-shape-option-radius);
+    gap: var(--muxui-semantic-layout-dense-gap);
+    min-block-size: var(--muxui-control-size-sm);
+    margin: 0;
+    padding-inline: var(--muxui-semantic-layout-inset-small);
+    border: var(--bento-border-hairline) solid var(--muxui-semantic-border-default);
+    border-radius: var(--muxui-semantic-control-radius);
     background-color: transparent;
-    color: var(--muxui-semantic-content-muted);
+    color: var(--muxui-semantic-content-default);
+    font: inherit;
+    font-size: var(--muxui-semantic-typography-small-size);
+    white-space: nowrap;
     cursor: pointer;
-    opacity: 0;
-    transition:
-      opacity var(--muxui-semantic-motion-state-transition),
-      background-color var(--muxui-semantic-motion-state-transition);
+    transition: background-color var(--muxui-semantic-motion-state-transition);
   }
 
-  .bento-bookmarks__space:hover .bento-bookmarks__more,
-  .bento-bookmarks__column-head:hover .bento-bookmarks__more,
-  .bento-bookmarks__more:focus-visible,
-  .bento-bookmarks__more[data-muxui-state-open],
-  .bento-bookmarks__more[aria-expanded='true'] {
-    opacity: 1;
-  }
-
+  .bento-bookmarks__menu-button:hover,
   .bento-bookmarks__more:hover {
+    background-color: var(--bento-surface-hover);
+  }
+
+  .bento-bookmarks__menu-button:active,
+  .bento-bookmarks__menu-button[aria-expanded='true'],
+  .bento-bookmarks__menu-button[data-muxui-state-open],
+  .bento-bookmarks__more:active,
+  .bento-bookmarks__more[aria-expanded='true'],
+  .bento-bookmarks__more[data-muxui-state-open] {
     background-color: var(--bento-surface-active);
   }
 
-  .bento-bookmarks__more:focus-visible {
-    outline: var(--bento-focus-ring-width) solid var(--bento-workspace-accent);
+  .bento-bookmarks__menu-button[disabled] {
+    opacity: var(--bento-bookmarks-readonly-opacity);
+    cursor: default;
   }
 
-  .bento-bookmarks__menu-colour {
+  .bento-bookmarks__menu-button--primary {
+    border-color: var(--muxui-semantic-border-strong);
+  }
+
+  .bento-bookmarks__menu-button--small {
+    min-block-size: 0;
+    border-color: transparent;
+    padding-block: var(--muxui-semantic-layout-dense-gap);
+  }
+
+  /* The "..." under the tree is square. */
+  .bento-bookmarks__more {
+    width: var(--muxui-control-size-sm);
+    padding-inline: 0;
+    border-color: transparent;
+    color: var(--muxui-semantic-content-muted);
+  }
+
+  .bento-bookmarks__menu-label {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: var(--muxui-semantic-layout-control-content-gap);
   }
 
@@ -216,7 +227,103 @@ html[data-bento-document='bookmarks'] #root {
     pointer-events: none;
   }
 
-  /* ---- Main: header, boards, results, empty ------------------------------------------- */
+  /* ---- Folder tree and tags ------------------------------------------------------------ */
+
+  .bento-bookmarks__side {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+    border-inline-end: var(--bento-border-hairline) solid var(--muxui-semantic-border-default);
+  }
+
+  .bento-bookmarks__tree {
+    display: flex;
+    min-height: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+    padding: var(--muxui-semantic-layout-inset-small);
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .bento-bookmarks__tree-row {
+    display: flex;
+    flex: none;
+    box-sizing: border-box;
+    align-items: center;
+    gap: var(--muxui-semantic-layout-control-content-gap);
+    min-height: var(--bento-bookmarks-row-min-height);
+    padding-inline-end: var(--muxui-semantic-layout-inset-tight);
+    border-radius: var(--muxui-semantic-shape-option-radius);
+    color: var(--muxui-semantic-content-default);
+    cursor: default;
+    outline: none;
+    user-select: none;
+    transition: background-color var(--muxui-semantic-motion-state-transition);
+  }
+
+  .bento-bookmarks__tree-row:hover {
+    background-color: var(--bento-surface-hover);
+  }
+
+  .bento-bookmarks__tree-row[data-selected] {
+    background-color: var(--bento-surface-active);
+  }
+
+  .bento-bookmarks__tree-row:focus-visible {
+    outline: var(--bento-focus-ring-width) solid var(--bento-workspace-accent);
+    outline-offset: calc(var(--bento-focus-ring-width) * -1);
+  }
+
+  .bento-bookmarks__tree-title {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .bento-bookmarks__tree-heading {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--muxui-semantic-layout-control-content-gap);
+    min-height: var(--bento-bookmarks-row-min-height);
+    margin-block-start: var(--muxui-semantic-layout-inset-small);
+    padding-inline: var(--muxui-semantic-layout-inset-tight);
+    border-block-start: var(--bento-border-hairline) solid var(--muxui-semantic-border-default);
+  }
+
+  .bento-bookmarks__chevron {
+    display: inline-grid;
+    flex: none;
+    width: var(--bento-bookmarks-chevron-size);
+    height: var(--bento-bookmarks-chevron-size);
+    place-items: center;
+    color: var(--muxui-semantic-content-muted);
+    transition: transform var(--muxui-semantic-motion-state-transition);
+  }
+
+  .bento-bookmarks__chevron[data-open] {
+    transform: rotate(90deg);
+  }
+
+  .bento-bookmarks__chevron[data-empty] {
+    visibility: hidden;
+  }
+
+  .bento-bookmarks__count {
+    flex: none;
+    margin-inline-start: auto;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .bento-bookmarks__side-foot {
+    display: flex;
+    flex: none;
+    align-items: center;
+    padding: var(--muxui-semantic-layout-inset-tight) var(--muxui-semantic-layout-inset-small);
+    border-block-start: var(--bento-border-hairline) solid var(--muxui-semantic-border-default);
+  }
+
+  /* ---- Content ------------------------------------------------------------------------- */
 
   .bento-bookmarks__main {
     display: flex;
@@ -225,213 +332,180 @@ html[data-bento-document='bookmarks'] #root {
     flex-direction: column;
   }
 
-  .bento-bookmarks__header {
-    display: flex;
-    flex: none;
-    box-sizing: border-box;
-    height: var(--bento-bookmarks-header-height);
-    align-items: center;
-    gap: var(--muxui-semantic-layout-inset-medium);
-    padding-inline: var(--muxui-semantic-layout-inset-medium);
-    border-block-end: var(--bento-border-hairline) solid var(--muxui-semantic-border-default);
-  }
-
-  .bento-bookmarks__title {
-    display: flex;
-    min-width: 0;
-    flex: 1 1 auto;
-    align-items: baseline;
-    gap: var(--muxui-semantic-layout-control-content-gap);
-  }
-
-  .bento-bookmarks__meta {
-    flex: none;
-    white-space: nowrap;
-  }
-
-  .bento-bookmarks__search {
-    flex: 0 1 var(--bento-bookmarks-search-width);
-    min-width: 0;
-  }
-
-  .bento-bookmarks__drawer-toggle {
-    flex: none;
-  }
-
-  .bento-bookmarks__drawer-toggle .bento-bookmarks__count {
-    margin-inline-start: var(--muxui-semantic-layout-dense-gap);
-  }
-
-  .bento-bookmarks__boards {
+  .bento-bookmarks__content {
     display: flex;
     min-height: 0;
     flex: 1 1 auto;
-    align-items: stretch;
-    overflow-x: auto;
-    overflow-y: hidden;
-  }
-
-  .bento-bookmarks__column {
-    display: flex;
-    min-height: 0;
-    flex: none;
     flex-direction: column;
-    box-sizing: border-box;
-    width: var(--bento-bookmarks-column-width);
-    padding-inline: var(--muxui-semantic-layout-inset-tight);
-    border-inline-end: var(--bento-border-hairline) solid var(--muxui-semantic-border-default);
   }
 
-  .bento-bookmarks__column[data-dragging] {
-    opacity: var(--bento-bookmarks-dragging-opacity);
-  }
-
-  .bento-bookmarks__column--add {
-    width: auto;
-    min-width: var(--bento-bookmarks-column-width);
-    border-inline-end: 0;
-  }
-
-  .bento-bookmarks__column-head {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: var(--muxui-semantic-layout-control-content-gap);
-    min-height: var(--muxui-control-size-md);
-    padding-inline: var(--muxui-semantic-layout-inset-tight);
-    cursor: grab;
-    touch-action: none;
-  }
-
-  .bento-bookmarks__column--add .bento-bookmarks__column-head {
-    cursor: default;
-  }
-
-  .bento-bookmarks__column-name {
-    min-width: 0;
-    flex: 0 1 auto;
-  }
-
-  .bento-bookmarks__rename {
-    min-width: 0;
-    flex: 1 1 auto;
-  }
-
-  /* Only as tall as its rows, so the "+" below sits right under the last one; a long list shrinks
-     to the column and scrolls, keeping the "+" in view. */
-  .bento-bookmarks__list {
-    display: flex;
-    min-height: var(--bento-bookmarks-row-min-height);
-    flex: 0 1 auto;
-    flex-direction: column;
-    overflow-y: auto;
-    overflow-x: hidden;
-  }
-
-  .bento-bookmarks__column-foot {
-    flex: none;
-    padding-block: var(--muxui-semantic-layout-inset-tight);
-  }
-
-  /* The column's "+": a full-width tint that shows while the column is hovered or holds the
-     focus. It keeps its space while hidden so the column does not jump. */
-  .bento-bookmarks__add-item.muxui-button {
-    --muxui-button-background: var(--bento-surface-hover);
-    --muxui-button-background-hover: var(--bento-surface-active);
-    --muxui-button-background-pressed: var(--bento-surface-active);
-    width: 100%;
-    color: var(--muxui-semantic-content-muted);
-    opacity: 0;
-    transition:
-      opacity var(--muxui-semantic-motion-state-transition),
-      background-color var(--muxui-semantic-motion-state-transition);
-  }
-
-  .bento-bookmarks__column:hover .bento-bookmarks__add-item.muxui-button,
-  .bento-bookmarks__column:focus-within .bento-bookmarks__add-item.muxui-button {
-    opacity: 1;
-  }
-
-  /* ---- Rows -------------------------------------------------------------------------- */
-
-  .bento-bookmarks__row {
+  .bento-bookmarks__nodes {
     position: relative;
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: var(--muxui-semantic-layout-control-content-gap);
-    min-height: var(--bento-bookmarks-row-min-height);
-    border-radius: var(--muxui-semantic-shape-option-radius);
-    cursor: grab;
-    touch-action: none;
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow-x: hidden;
+    overflow-y: auto;
+    outline: none;
+    scrollbar-gutter: stable;
     transition: background-color var(--muxui-semantic-motion-state-transition);
   }
 
-  .bento-bookmarks__row:hover,
-  .bento-bookmarks__row:focus-within {
+  .bento-bookmarks__nodes[data-layout='grid'] {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(var(--bento-bookmarks-tile-min-width), 1fr));
+    grid-auto-rows: min-content;
+    align-content: start;
+    gap: var(--muxui-semantic-layout-dense-gap);
+    padding: var(--muxui-semantic-layout-inset-medium);
+  }
+
+  .bento-bookmarks__nodes[data-layout='list'] {
+    display: flex;
+    flex-direction: column;
+    padding: var(--muxui-semantic-layout-inset-tight) var(--muxui-semantic-layout-inset-small);
+  }
+
+  /* A drop with no line to show (into an empty folder, or a tab onto a sorted one) lights up the
+     whole content. */
+  .bento-bookmarks__nodes[data-bm-drop-active] {
     background-color: var(--bento-surface-hover);
   }
 
-  .bento-bookmarks__row[data-dragging] {
+  .bento-bookmarks__nodes:has(> .bento-bookmarks__empty-note) {
+    align-content: center;
+    justify-content: center;
+  }
+
+  .bento-bookmarks__empty-note {
+    display: flex;
+    grid-column: 1 / -1;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--muxui-semantic-layout-inset-small);
+    padding: var(--muxui-semantic-layout-inset-xlarge);
+    text-align: center;
+  }
+
+  .bento-bookmarks__empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--muxui-semantic-layout-inset-small);
+  }
+
+  .bento-bookmarks__list-head,
+  .bento-bookmarks__node[data-layout='list'] {
+    display: grid;
+    box-sizing: border-box;
+    grid-template-columns: var(--bento-bookmarks-list-columns);
+    align-items: center;
+    gap: var(--muxui-semantic-layout-inset-small);
+    padding-inline: var(--muxui-semantic-layout-inset-medium);
+  }
+
+  .bento-bookmarks__list-head {
+    flex: none;
+    min-height: var(--bento-bookmarks-row-min-height);
+    padding-inline-end: calc(var(--muxui-semantic-layout-inset-medium) + var(--muxui-semantic-layout-inset-small));
+    border-block-end: var(--bento-border-hairline) solid var(--muxui-semantic-border-default);
+  }
+
+  /* ---- Tiles, rows, separators ---------------------------------------------------------- */
+
+  .bento-bookmarks__node {
+    position: relative;
+    min-width: 0;
+    border-radius: var(--muxui-semantic-shape-option-radius);
+    cursor: default;
+    user-select: none;
+    transition: background-color var(--muxui-semantic-motion-state-transition);
+  }
+
+  .bento-bookmarks__node[data-layout='grid'] {
+    display: flex;
+    box-sizing: border-box;
+    align-items: flex-start;
+    gap: var(--muxui-semantic-layout-control-content-gap);
+    min-height: var(--bento-bookmarks-tile-min-height);
+    padding: var(--muxui-semantic-layout-inset-small) var(--muxui-semantic-layout-inset-medium);
+  }
+
+  .bento-bookmarks__node[data-layout='list'] {
+    min-height: var(--bento-bookmarks-row-min-height);
+  }
+
+  .bento-bookmarks__node:hover {
+    background-color: var(--bento-surface-hover);
+  }
+
+  .bento-bookmarks__node[data-selected] {
+    background-color: var(--bento-surface-active);
+  }
+
+  .bento-bookmarks__nodes:focus-visible .bento-bookmarks__node[data-cursor] {
+    outline: var(--bento-focus-ring-width) solid var(--bento-workspace-accent);
+    outline-offset: calc(var(--bento-focus-ring-width) * -1);
+  }
+
+  .bento-bookmarks__node[data-dragging] {
     opacity: var(--bento-bookmarks-dragging-opacity);
   }
 
-  .bento-bookmarks__row[data-editing] {
-    cursor: default;
-    background-color: transparent;
+  .bento-bookmarks__node[data-readonly] > :not(.bento-bookmarks__editor) {
+    opacity: var(--bento-bookmarks-readonly-opacity);
   }
 
-  .bento-bookmarks__row[data-kind='todo'] {
-    padding-inline: var(--muxui-semantic-layout-inset-tight);
+  /* The folder a drag would drop into, in the content and in the tree. */
+  .bento-bookmarks__node[data-bm-drop-target],
+  .bento-bookmarks__tree-row[data-bm-drop-target] {
+    background-color: var(--bento-surface-active);
+    outline: var(--bento-focus-ring-width) solid var(--bento-workspace-accent);
+    outline-offset: calc(var(--bento-focus-ring-width) * -1);
   }
 
-  .bento-bookmarks__row[data-done] .bento-bookmarks__todo-text {
-    color: var(--muxui-semantic-content-muted);
-    text-decoration: line-through;
-  }
-
-  .bento-bookmarks__row[data-kind='note']::before {
-    content: '';
-    position: absolute;
-    inset-block: var(--muxui-semantic-layout-dense-gap);
-    inset-inline-start: 0;
-    width: var(--bento-focus-ring-width);
-    border-radius: var(--muxui-semantic-shape-pill-radius);
-    background-color: var(--bento-bookmarks-note-bar-fill);
-  }
-
-  .bento-bookmarks__row-text {
+  .bento-bookmarks__node-text {
     display: flex;
     min-width: 0;
     flex: 1 1 auto;
     flex-direction: column;
-    align-items: flex-start;
+    gap: var(--muxui-semantic-layout-dense-gap);
   }
 
-  .bento-bookmarks__row-text > * {
+  .bento-bookmarks__node-title {
     max-width: 100%;
   }
 
-  /* The text box fills the row, so the mask (a percentage of this box) fades only the row's end
-     and a short note is not masked from its own right edge. */
-  .bento-bookmarks__note-text {
+  .bento-bookmarks__cell {
     min-width: 0;
-    flex: 1 1 auto;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    text-align: start;
   }
 
-  .bento-bookmarks__todo-text {
-    min-width: 0;
-    flex: 1 1 auto;
-    overflow-wrap: anywhere;
+  .bento-bookmarks__cell--name {
+    display: flex;
+    align-items: center;
+    gap: var(--muxui-semantic-layout-control-content-gap);
   }
 
-  .bento-bookmarks__todo-box {
-    display: inline-flex;
-    flex: none;
+  /* A separator is a hairline across the folder: the full width of the grid, a row in the list. */
+  .bento-bookmarks__node[data-kind='separator'] {
+    display: flex;
+    min-height: 0;
+    align-items: center;
+    padding-block: var(--muxui-semantic-layout-inset-tight);
   }
+
+  .bento-bookmarks__nodes[data-layout='grid'] > .bento-bookmarks__node[data-kind='separator'] {
+    grid-column: 1 / -1;
+    min-height: 0;
+  }
+
+  .bento-bookmarks__separator {
+    display: block;
+    height: var(--bento-border-hairline);
+    flex: 1 1 auto;
+    background-color: var(--muxui-semantic-border-strong);
+  }
+
+  /* ---- Icons ---------------------------------------------------------------------------- */
 
   .bento-bookmarks__favicon {
     display: block;
@@ -443,6 +517,12 @@ html[data-bento-document='bookmarks'] #root {
     user-select: none;
   }
 
+  .bento-bookmarks__favicon[data-size='lg'] {
+    width: var(--bento-bookmarks-tile-icon-size);
+    height: var(--bento-bookmarks-tile-icon-size);
+    border-radius: var(--muxui-semantic-shape-option-radius);
+  }
+
   .bento-bookmarks__favicon--fallback {
     display: inline-flex;
     align-items: center;
@@ -450,74 +530,11 @@ html[data-bento-document='bookmarks'] #root {
     color: var(--muxui-semantic-content-muted);
   }
 
-  /* The hover action (one "More actions" trigger) sits over the row's right end and paints no
-     background: the text under it is masked out (below) so a long title does not run behind it,
-     and the row's hover surface shows through. Only the end of the row is masked, so the leading
-     text stays readable even for a short note whose menu is focused. A row with an action says
-     so in data-bm-actions (an item, an open tab); a row without one (a search result) has no
-     attribute and no mask. */
-  .bento-bookmarks__row {
-    --bento-bookmarks-actions-fade: var(--muxui-semantic-layout-inset-medium);
-    /* The trigger ends this far from the row's edge, so its focus ring (ring plus offset) is not
-       clipped by the column. */
-    --bento-bookmarks-actions-inset: calc(var(--bento-focus-ring-width) * 2);
-    --bento-bookmarks-actions-offset: calc(
-      var(--bento-control-size-sm) + var(--bento-bookmarks-actions-inset)
-    );
-    --bento-bookmarks-actions-width: calc(
-      var(--bento-bookmarks-actions-offset) + var(--bento-bookmarks-actions-fade)
-    );
+  .bento-bookmarks__favicon--fallback[data-size='lg'] {
+    background-color: var(--bento-surface-hover);
   }
 
-  /* Three layers, from the right: nothing over the trigger, a ramp of the fade's width, and the
-     rest opaque. The sizes and places carry the lengths so the gradients hold no custom property
-     (the fade check reads every gradient stop). Only the alpha matters; 'canvas' is an opaque
-     system colour keyword. The actions show on hover, on focus inside the row and while one of
-     their menus is open, and so does the mask. */
-  .bento-bookmarks__row[data-bm-actions]:not([data-editing]):is(
-      :hover,
-      :focus-within,
-      :has([aria-expanded='true'], [data-muxui-state-open])
-    )
-    :is(.bento-bookmarks__row-text, .bento-bookmarks__note-text, .bento-bookmarks__todo-text) {
-    mask-image: linear-gradient(canvas, canvas), linear-gradient(to left, transparent, canvas);
-    mask-repeat: no-repeat;
-    mask-size:
-      calc(100% - var(--bento-bookmarks-actions-width)) 100%,
-      var(--bento-bookmarks-actions-fade) 100%;
-    mask-position:
-      left top,
-      right var(--bento-bookmarks-actions-offset) top 0;
-  }
-
-  .bento-bookmarks__row-actions {
-    position: absolute;
-    inset-block: 0;
-    inset-inline-end: var(--bento-bookmarks-actions-inset);
-    display: flex;
-    align-items: center;
-    padding-inline-start: var(--muxui-semantic-layout-inset-medium);
-    border-radius: var(--muxui-semantic-shape-option-radius);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity var(--muxui-semantic-motion-state-transition);
-  }
-
-  .bento-bookmarks__row:hover .bento-bookmarks__row-actions,
-  .bento-bookmarks__row:focus-within .bento-bookmarks__row-actions,
-  .bento-bookmarks__row-actions:has([aria-expanded='true'], [data-muxui-state-open]) {
-    opacity: 1;
-    pointer-events: auto;
-  }
-
-  /* The menu trigger in the actions shows with the row's actions. */
-  .bento-bookmarks__row-actions .bento-bookmarks__more {
-    width: var(--bento-control-size-sm);
-    height: var(--bento-control-size-sm);
-    opacity: 1;
-  }
-
-  /* ---- Inline editors ---------------------------------------------------------------- */
+  /* ---- Inline rename ------------------------------------------------------------------- */
 
   .bento-bookmarks__editor {
     display: flex;
@@ -525,24 +542,114 @@ html[data-bento-document='bookmarks'] #root {
     flex: 1 1 auto;
     flex-direction: column;
     gap: var(--muxui-semantic-layout-dense-gap);
-    margin-block: var(--muxui-semantic-layout-dense-gap);
   }
 
-  .bento-bookmarks__link-editor {
-    gap: var(--muxui-semantic-layout-tight-gap);
-    padding: var(--muxui-semantic-layout-inset-tight);
+  /* ---- Inspector ----------------------------------------------------------------------- */
+
+  .bento-bookmarks__inspector {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    box-sizing: border-box;
+    padding: var(--muxui-semantic-layout-inset-medium);
+    border-inline-start: var(--bento-border-hairline) solid var(--muxui-semantic-border-default);
+    overflow-x: hidden;
+    overflow-y: auto;
   }
 
-  .bento-bookmarks__editor-hint {
+  .bento-bookmarks__inspector-head {
+    display: flex;
+    align-items: center;
+    gap: var(--muxui-semantic-layout-control-content-gap);
+  }
+
+  .bento-bookmarks__inspector-title {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+  }
+
+  .bento-bookmarks__inspector-field {
+    width: 100%;
+  }
+
+  .bento-bookmarks__inspector-actions {
+    margin-block-start: var(--muxui-semantic-layout-inset-small);
+  }
+
+  .bento-bookmarks__create {
+    display: flex;
+    flex-direction: column;
+    gap: var(--muxui-semantic-layout-inset-medium);
+  }
+
+  .bento-bookmarks__tags-field,
+  .bento-bookmarks__folder-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--muxui-semantic-layout-dense-gap);
+  }
+
+  .bento-bookmarks__tag-box,
+  .bento-bookmarks__folder-box {
+    display: flex;
+    box-sizing: border-box;
+    min-height: var(--muxui-control-size-sm);
+    align-items: center;
+    gap: var(--muxui-semantic-layout-dense-gap);
+    padding: var(--muxui-semantic-layout-dense-gap) var(--muxui-semantic-layout-inset-tight);
+    border: var(--bento-border-hairline) solid var(--muxui-semantic-border-default);
+    border-radius: var(--muxui-semantic-control-radius);
+    background-color: var(--bento-bookmarks-field-fill);
+  }
+
+  .bento-bookmarks__tag-box {
+    flex-wrap: wrap;
+  }
+
+  .bento-bookmarks__tag-box:focus-within {
+    border-color: var(--bento-workspace-accent);
+  }
+
+  .bento-bookmarks__folder-path {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .bento-bookmarks__token {
+    display: inline-flex;
+    align-items: center;
+    padding-inline-start: var(--muxui-semantic-layout-inset-tight);
+    border-radius: var(--muxui-semantic-shape-radius-xs);
+    background-color: var(--bento-surface-active);
+  }
+
+  .bento-bookmarks__suggestions {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--muxui-semantic-layout-inset-small);
-    padding-inline: var(--muxui-semantic-layout-inset-tight);
-    color: var(--muxui-semantic-content-muted);
-    font-size: var(--muxui-semantic-typography-badge-size);
+    align-items: center;
+    gap: var(--muxui-semantic-layout-dense-gap);
   }
 
-  /* ---- Drawer ------------------------------------------------------------------------ */
+  .bento-bookmarks__meta {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--muxui-semantic-layout-dense-gap) var(--muxui-semantic-layout-inset-medium);
+    margin: 0;
+    font-size: var(--muxui-semantic-typography-small-size);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .bento-bookmarks__meta dt {
+    color: var(--muxui-semantic-content-muted);
+  }
+
+  .bento-bookmarks__meta dd {
+    margin: 0;
+  }
+
+  /* ---- Open tabs drawer ---------------------------------------------------------------- */
 
   .bento-bookmarks__drawer {
     display: flex;
@@ -551,7 +658,7 @@ html[data-bento-document='bookmarks'] #root {
     flex-direction: column;
     box-sizing: border-box;
     border-inline-start: var(--bento-border-hairline) solid var(--muxui-semantic-border-default);
-    /* Beside the boards it sits on the page and paints nothing; over them (narrow, below) it is
+    /* Beside the content it sits on the page and paints nothing; over it (narrow, below) it is
        opaque. */
     animation: bento-bookmarks-drawer-in var(--muxui-semantic-motion-reveal-transition) both;
   }
@@ -582,22 +689,34 @@ html[data-bento-document='bookmarks'] #root {
     }
   }
 
+  @keyframes bento-bookmarks-inspector-in {
+    from {
+      opacity: 0;
+      transform: translateX(100%);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .bento-bookmarks__drawer,
-    .bento-bookmarks__drawer[data-exiting] {
+    .bento-bookmarks__drawer[data-exiting],
+    .bento-bookmarks__inspector[data-open] {
       animation: none;
     }
   }
 
-  /* The drawer's header is as tall as the main header, so their rules line up. */
+  /* The drawer's header is as tall as the strip above the tree's footer, so the rules line up. */
   .bento-bookmarks__drawer-head {
     display: flex;
     flex: none;
     box-sizing: border-box;
-    height: var(--bento-bookmarks-header-height);
+    min-height: var(--bento-bookmarks-row-min-height);
     align-items: center;
     gap: var(--muxui-semantic-layout-control-content-gap);
-    padding-inline: var(--muxui-semantic-layout-inset-medium);
+    padding: var(--muxui-semantic-layout-inset-tight) var(--muxui-semantic-layout-inset-medium);
     border-block-end: var(--bento-border-hairline) solid var(--muxui-semantic-border-default);
   }
 
@@ -621,7 +740,7 @@ html[data-bento-document='bookmarks'] #root {
   }
 
   .bento-bookmarks__drawer-empty {
-    padding: var(--muxui-semantic-layout-inset-small);
+    padding: var(--muxui-semantic-layout-inset-medium);
   }
 
   .bento-bookmarks__drawer-foot {
@@ -631,118 +750,43 @@ html[data-bento-document='bookmarks'] #root {
   }
 
   .bento-bookmarks__tab {
-    padding-inline: var(--muxui-semantic-layout-inset-tight);
-    padding-block: var(--muxui-semantic-layout-tight-gap);
-  }
-
-  /* ---- Search results ---------------------------------------------------------------- */
-
-  .bento-bookmarks__results {
+    position: relative;
     display: flex;
-    min-height: 0;
-    flex: 1 1 auto;
-    flex-direction: column;
-    gap: var(--muxui-semantic-layout-inset-small);
-    padding: var(--muxui-semantic-layout-inset-small) var(--muxui-semantic-layout-inset-medium);
-    overflow-y: auto;
-  }
-
-  .bento-bookmarks__results--empty {
-    align-items: center;
-    justify-content: center;
-  }
-
-  .bento-bookmarks__result-group {
-    display: flex;
-    max-width: var(--bento-bookmarks-column-width);
-    min-width: 0;
-    flex-direction: column;
-  }
-
-  .bento-bookmarks__results .bento-bookmarks__result-group {
-    width: 100%;
-    max-width: calc(var(--bento-bookmarks-column-width) * 2);
-  }
-
-  .bento-bookmarks__result-head {
-    display: flex;
+    flex: none;
     align-items: center;
     gap: var(--muxui-semantic-layout-control-content-gap);
-    min-height: var(--muxui-control-size-md);
-    padding-inline: var(--muxui-semantic-layout-inset-tight);
-  }
-
-  .bento-bookmarks__results .bento-bookmarks__row {
-    cursor: default;
-  }
-
-  /* ---- Empty space ------------------------------------------------------------------- */
-
-  .bento-bookmarks__empty {
-    display: grid;
-    min-height: 0;
-    flex: 1 1 auto;
-    place-items: center;
-    padding: var(--muxui-semantic-layout-inset-large);
-  }
-
-  .bento-bookmarks__empty-box {
-    display: flex;
-    box-sizing: border-box;
-    width: min(100%, calc(var(--bento-bookmarks-column-width) * 2));
-    flex-direction: column;
-    align-items: center;
-    gap: var(--muxui-semantic-layout-inset-small);
-    padding: var(--muxui-semantic-layout-inset-xlarge);
-    border: var(--bento-border-hairline) dashed var(--muxui-semantic-border-strong);
-    border-radius: var(--muxui-semantic-shape-container-radius);
-    text-align: center;
+    min-height: var(--bento-bookmarks-row-min-height);
+    padding: var(--muxui-semantic-layout-tight-gap) var(--muxui-semantic-layout-inset-tight);
+    border-radius: var(--muxui-semantic-shape-option-radius);
+    cursor: grab;
+    touch-action: none;
     transition: background-color var(--muxui-semantic-motion-state-transition);
   }
 
-  .bento-bookmarks__empty[data-bm-drop-active] .bento-bookmarks__empty-box {
+  .bento-bookmarks__tab:hover,
+  .bento-bookmarks__tab:focus-within {
     background-color: var(--bento-surface-hover);
-    border-color: var(--bento-workspace-accent);
   }
 
-  .bento-bookmarks__empty-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: var(--muxui-semantic-layout-inset-small);
+  .bento-bookmarks__tab[data-dragging] {
+    opacity: var(--bento-bookmarks-dragging-opacity);
   }
 
-  /* The first group's name field takes the place of the "Group" button. */
-  .bento-bookmarks__empty-actions .bento-bookmarks__editor {
+  .bento-bookmarks__tab-action {
+    display: inline-flex;
     flex: none;
-    width: var(--bento-bookmarks-column-width);
-    max-width: 100%;
-    margin-block: 0;
+    opacity: 0;
+    transition: opacity var(--muxui-semantic-motion-state-transition);
   }
 
-  /* The load failure is a notice, not a drop zone: solid border, filling the view. */
-  .bento-bookmarks__failed {
-    height: 100%;
+  .bento-bookmarks__tab:hover .bento-bookmarks__tab-action,
+  .bento-bookmarks__tab:focus-within .bento-bookmarks__tab-action {
+    opacity: 1;
   }
 
-  .bento-bookmarks__empty-box--notice {
-    border-style: solid;
-    border-color: var(--muxui-semantic-border-default);
-  }
+  /* ---- Drag overlays ------------------------------------------------------------------- */
 
-  .bento-bookmarks__empty-import {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--muxui-semantic-layout-inset-small);
-    margin-block-start: var(--muxui-semantic-layout-inset-small);
-    padding-block-start: var(--muxui-semantic-layout-inset-medium);
-    border-block-start: var(--bento-border-hairline) solid var(--muxui-semantic-border-default);
-  }
-
-  /* ---- Drag overlays ----------------------------------------------------------------- */
-
-  /* The insertion line floats over the board and never moves a row. */
+  /* The insertion line floats over the content and never moves a node. */
   .bento-bookmarks__drop-line {
     position: absolute;
     z-index: 3;
@@ -761,7 +805,7 @@ html[data-bento-document='bookmarks'] #root {
     margin-inline-start: calc(var(--bento-focus-ring-width) / -2);
   }
 
-  /* The clone that follows the pointer. */
+  /* The clone that follows the pointer; a count shows when it carries several nodes. */
   .bento-bookmarks__ghost {
     position: absolute;
     z-index: 4;
@@ -778,18 +822,60 @@ html[data-bento-document='bookmarks'] #root {
     pointer-events: none;
   }
 
-  .bento-bookmarks__ghost .bento-bookmarks__row-actions,
-  .bento-bookmarks__ghost .bento-bookmarks__more {
-    display: none;
+  /* The clone keeps the classes of the tile or tab it copies, whose selected and hover tints are
+     translucent: the ghost is opaque whatever state it was copied in. */
+  .bento-bookmarks__ghost.bento-bookmarks__node,
+  .bento-bookmarks__ghost.bento-bookmarks__tab {
+    background-color: var(--muxui-semantic-surface-raised);
   }
 
-  /* ---- Reorder settle ---------------------------------------------------------------- */
+  .bento-bookmarks__ghost[data-bm-count]::after {
+    content: attr(data-bm-count);
+    position: absolute;
+    inset-block-start: var(--muxui-semantic-layout-dense-gap);
+    inset-inline-end: var(--muxui-semantic-layout-dense-gap);
+    padding-inline: var(--muxui-semantic-layout-inset-tight);
+    border-radius: var(--muxui-semantic-shape-pill-radius);
+    background-color: var(--bento-workspace-accent);
+    color: var(--muxui-semantic-content-inverse);
+    font-size: var(--muxui-semantic-typography-badge-size);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---- Reorder settle ------------------------------------------------------------------ */
 
   [data-bm-flipping] {
     transition: transform var(--muxui-semantic-motion-reveal-transition);
   }
 
-  /* ---- Undo toasts ------------------------------------------------------------------- */
+  /* ---- Load failure -------------------------------------------------------------------- */
+
+  .bento-bookmarks__empty {
+    display: grid;
+    min-height: 0;
+    flex: 1 1 auto;
+    place-items: center;
+    padding: var(--muxui-semantic-layout-inset-large);
+  }
+
+  .bento-bookmarks__empty-box {
+    display: flex;
+    box-sizing: border-box;
+    width: min(100%, calc(var(--bento-bookmarks-tile-min-width) * 2));
+    flex-direction: column;
+    align-items: center;
+    gap: var(--muxui-semantic-layout-inset-small);
+    padding: var(--muxui-semantic-layout-inset-xlarge);
+    border: var(--bento-border-hairline) solid var(--muxui-semantic-border-default);
+    border-radius: var(--muxui-semantic-shape-container-radius);
+    text-align: center;
+  }
+
+  .bento-bookmarks__failed {
+    height: 100%;
+  }
+
+  /* ---- Undo toasts --------------------------------------------------------------------- */
 
   .bento-bookmarks__toasts {
     position: absolute;
@@ -860,40 +946,46 @@ html[data-bento-document='bookmarks'] #root {
     }
   }
 
-  /* ---- Narrow windows ---------------------------------------------------------------- */
+  /* ---- Narrow windows ------------------------------------------------------------------ */
 
-  @container bento-bookmarks (max-width: 75rem) {
+  @container bento-bookmarks (max-width: 68.75rem) {
     .bento-bookmarks__frame,
     .bento-bookmarks__frame[data-drawer='open'] {
-      grid-template-columns: var(--bento-bookmarks-spaces-width-compact) minmax(0, 1fr);
+      grid-template-columns: var(--bento-bookmarks-tree-width) minmax(0, 1fr);
     }
 
-    .bento-bookmarks__spaces {
-      align-items: center;
-      padding-inline: var(--muxui-semantic-layout-inset-tight);
+    .bento-bookmarks__info-toggle {
+      display: inline-flex;
     }
 
     .bento-bookmarks__back-label,
-    .bento-bookmarks__add-label,
-    .bento-bookmarks__space-name,
-    .bento-bookmarks__space .bento-bookmarks__count,
-    .bento-bookmarks__space .bento-bookmarks__more {
+    .bento-bookmarks__narrow-hidden {
       display: none;
     }
 
-    .bento-bookmarks__space-list,
-    .bento-bookmarks__space {
-      align-items: center;
-    }
-
+    /* The inspector and the drawer lift out of the grid and cover the content's right edge. */
+    .bento-bookmarks__inspector,
     .bento-bookmarks__drawer {
       position: absolute;
       z-index: 2;
-      inset-block: 0;
+      inset-block: var(--bento-bookmarks-bar-height) 0;
       inset-inline-end: 0;
-      width: var(--bento-bookmarks-drawer-width);
+      width: var(--bento-bookmarks-inspector-width);
       background-color: var(--bento-brand-bg);
       box-shadow: var(--muxui-semantic-elevation-floating);
+    }
+
+    .bento-bookmarks__drawer {
+      width: var(--bento-bookmarks-drawer-width);
+    }
+
+    .bento-bookmarks__inspector {
+      display: none;
+    }
+
+    .bento-bookmarks__inspector[data-open] {
+      display: flex;
+      animation: bento-bookmarks-inspector-in var(--muxui-semantic-motion-reveal-transition) both;
     }
   }
 }
@@ -901,79 +993,44 @@ html[data-bento-document='bookmarks'] #root {
 /* ---- Overrides of Mux controls (unlayered, see the header) ----------------------------- */
 
 .bento-bookmarks__back.muxui-button {
+  flex: none;
   justify-content: flex-start;
-  width: 100%;
-}
-
-@container bento-bookmarks (max-width: 75rem) {
-  .bento-bookmarks__back.muxui-button {
-    justify-content: center;
-    width: auto;
-  }
-
-  .bento-bookmarks__space-main.muxui-button {
-    justify-content: center;
-    flex: none;
-    inline-size: var(--muxui-control-size-md);
-    padding-inline: 0;
-  }
-
-  .bento-bookmarks__space-main.muxui-button .bento-bookmarks__dot {
-    width: calc(var(--bento-bookmarks-dot-size) * 1.5);
-    height: calc(var(--bento-bookmarks-dot-size) * 1.5);
-  }
-}
-
-/* A space or a row: the row paints the hover, so the button inside stays transparent. */
-.bento-bookmarks__space-main.muxui-button,
-.bento-bookmarks__row-main.muxui-button {
-  min-width: 0;
-  flex: 1 1 auto;
-  justify-content: flex-start;
-  background-color: transparent;
-  text-align: start;
-}
-
-.bento-bookmarks__row-main.muxui-button {
-  align-items: center;
-  padding-block: var(--muxui-semantic-layout-tight-gap);
-  padding-inline: var(--muxui-semantic-layout-inset-tight);
-  min-block-size: var(--bento-bookmarks-row-min-height);
-  height: auto;
-  cursor: inherit;
-}
-
-.bento-bookmarks__row-main.muxui-button .muxui-button__label {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: var(--muxui-semantic-layout-control-content-gap);
-}
-
-.bento-bookmarks__space-main.muxui-button .muxui-button__label {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: var(--muxui-semantic-layout-control-content-gap);
-}
-
-.bento-bookmarks__space[data-selected] .bento-bookmarks__space-main.muxui-button {
-  font-weight: var(--muxui-semantic-typography-label-weight);
-}
-
-/* "+ Group", "+ Space" and the like: a quiet ghost button, left aligned. */
-.bento-bookmarks__add.muxui-button {
-  justify-content: flex-start;
-  width: 100%;
-  color: var(--muxui-semantic-content-muted);
 }
 
 /* The search field. In the dark scheme Mux paints its rest state with a solid colour of its own,
    outside --muxui-field-bg, so the fill is set on the input itself. */
 .bento-bookmarks__search .muxui-field-input {
   background-color: var(--bento-bookmarks-field-fill);
+}
+
+/* A suggestion in the tag field is a small chip with a dashed outline: not a tag yet. */
+.bento-bookmarks__suggestions .muxui-button {
+  min-block-size: 0;
+  padding-block: var(--muxui-semantic-layout-dense-gap);
+  padding-inline: var(--muxui-semantic-layout-inset-tight);
+  outline: var(--bento-border-hairline) dashed var(--muxui-semantic-border-strong);
+  outline-offset: calc(var(--bento-border-hairline) * -1);
+}
+
+/* A token's remove button is as tall as the token, not a full control. */
+.bento-bookmarks__token .muxui-icon-button {
+  min-block-size: 0;
+  inline-size: auto;
+  padding: var(--muxui-semantic-layout-dense-gap);
+}
+
+/* The field a tag is typed in has no box of its own: the tag box draws it. */
+.bento-bookmarks__tag-input.muxui-input {
+  box-sizing: border-box;
+  flex: 1 1 var(--bento-bookmarks-tag-input-min);
+  min-width: 0;
+  min-block-size: 0;
+  margin: 0;
+  padding: var(--muxui-semantic-layout-dense-gap);
+  border: 0;
+  background-color: transparent;
+  box-shadow: none;
+  outline: none;
 }
 
 /* Inline fields: the look of the sidebar's rename field, on this surface. */
@@ -997,38 +1054,25 @@ html[data-bento-document='bookmarks'] #root {
   user-select: text;
 }
 
-.bento-bookmarks__field[aria-invalid='true'] {
-  border-color: var(--muxui-semantic-feedback-invalid-border);
-}
-
-/* The unchecked box is a faint tint, not Mux's solid raised neutral (its hover overlay stacks on it). */
-.bento-bookmarks__todo-box {
-  --muxui-component-checkbox-indicator-background: var(--bento-bookmarks-checkbox-fill);
-}
-
-/* The open tabs toggle while on: Mux fills it with solid neutral-80 (neutral-90 under the pointer).
+/* The Info toggle while on: Mux fills it with solid neutral-80 (neutral-90 under the pointer).
    Its text stays Mux's inverse pair, so the tint is as heavy as the solid it replaces. */
-.bento-bookmarks__drawer-toggle.muxui-toggle-button[data-muxui-state-selected] {
+.bento-bookmarks__info-toggle.muxui-toggle-button[data-muxui-state-selected],
+.bento-bookmarks .muxui-toggle-button-group .muxui-toggle-button[data-muxui-state-selected] {
   background-color: var(--bento-bookmarks-toggle-selected-fill);
 }
 
-.bento-bookmarks__drawer-toggle.muxui-toggle-button[data-muxui-state-selected]:hover:not(
+.bento-bookmarks__info-toggle.muxui-toggle-button[data-muxui-state-selected]:hover:not(
     [data-muxui-state-disabled]
-  ) {
+  ),
+.bento-bookmarks
+  .muxui-toggle-button-group
+  .muxui-toggle-button[data-muxui-state-selected]:hover:not([data-muxui-state-disabled]) {
   background-color: var(--bento-bookmarks-toggle-selected-fill-hover);
 }
 
-/* The checkbox has no label of its own (the text is the row's), so it takes no gap for one. */
-.bento-bookmarks__todo-box .muxui-checkbox {
-  display: inline-flex;
-  align-items: center;
-  gap: 0;
-}
-
-.bento-bookmarks__todo-box .muxui-checkbox__label {
-  display: none;
-}
-
-.bento-bookmarks__row[data-kind='note'] .bento-bookmarks__row-main.muxui-button {
-  padding-inline-start: var(--muxui-semantic-layout-inset-small);
+/* "Save all here" and the like: a quiet ghost button, left aligned. */
+.bento-bookmarks__add.muxui-button {
+  justify-content: flex-start;
+  width: 100%;
+  color: var(--muxui-semantic-content-muted);
 }

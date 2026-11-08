@@ -16,14 +16,14 @@ import { createDismissTimer, type DismissTimer } from './dismissTimer';
 export interface UndoToast {
   id: number;
   title: string;
-  /** What was deleted: the row's text. */
+  /** What was deleted: the node's title. */
   label: string;
-  /** `viaKeyboard` is true when the Undo button was activated from the keyboard. */
-  onUndo: (viaKeyboard: boolean) => void;
+  /** Missing when the deletion is too big to put back: the toast then has no Undo. */
+  onUndo?: (viaKeyboard: boolean) => void;
 }
 
 /** How long a toast stays when nothing is on it. */
-export const UNDO_TOAST_MS = 6000;
+export const UNDO_TOAST_MS = 10_000;
 
 function UndoToastItem({ toast, onRemove }: { toast: UndoToast; onRemove: (id: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -79,16 +79,18 @@ function UndoToastItem({ toast, onRemove }: { toast: UndoToast; onRemove: (id: n
           {toast.label}
         </Text>
       </div>
-      <Button
-        variant="ghost"
-        size="sm"
-        onActivate={(event) => {
-          toast.onUndo(event.pointerType === 'keyboard' || event.pointerType === 'virtual');
-          setExiting(true);
-        }}
-      >
-        Undo
-      </Button>
+      {toast.onUndo ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          onActivate={(event) => {
+            toast.onUndo?.(event.pointerType === 'keyboard' || event.pointerType === 'virtual');
+            setExiting(true);
+          }}
+        >
+          Undo
+        </Button>
+      ) : null}
       <IconButton
         variant="ghost"
         size="sm"

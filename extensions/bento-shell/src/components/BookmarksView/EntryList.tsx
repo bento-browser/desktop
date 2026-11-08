@@ -33,16 +33,18 @@ function Entry({ entry }: { entry: MenuEntry }) {
           textValue={entry.label}
           disabled={entry.disabled}
           onAction={entry.onAction}
+          style={
+            entry.depth
+              ? {
+                  paddingInlineStart: `calc(${entry.depth} * var(--muxui-semantic-layout-inset-medium))`,
+                }
+              : undefined
+          }
         >
-          {entry.swatch ? (
-            <span className="bento-bookmarks__menu-colour">
-              <span className="bento-bookmarks__dot" data-bm-color={entry.swatch} />
-              {entry.label}
-              {entry.checked ? <BentoIcon icon={Check} size="sm" /> : null}
-            </span>
-          ) : (
-            entry.label
-          )}
+          <span className="bento-bookmarks__menu-label">
+            {entry.label}
+            {entry.checked ? <BentoIcon icon={Check} size="sm" /> : null}
+          </span>
         </Menu.Item>
       );
   }

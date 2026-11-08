@@ -1,139 +1,231 @@
-import { describe, expect, it } from 'vitest';
-import type { BookmarksSnapshot } from '@shared/protocol';
+import { beforeEach, describe, expect, it } from 'vitest';
 
-import { SAMPLE_SNAPSHOT } from '../../state/__fixtures__/bookmarks';
 import {
-  buildBoard,
-  groupChoices,
-  hostnameOf,
-  parseAddInput,
-  searchBookmarks,
-  stableChoices,
+  ancestorsOf,
+  bookmarksWithTag,
+  breadcrumb,
+  contentItems,
+  countOf,
+  displayTitle,
+  folderChoices,
+  formatDate,
+  isRootGuid,
+  moveExclusions,
+  parseBookmarkUrl,
+  parseTag,
+  resolveFavicon,
+  resolveLocation,
+  searchItems,
+  sortNodes,
+  suggestTags,
+  treeRows,
+  withTag,
 } from './model';
+import { ROOTS, byTitle, sampleMirror } from './testData';
+import type { BookmarksMirror } from './types';
 
-describe('buildBoard', () => {
-  it('shows the last space with its groups, items in order, and counts links per space', () => {
-    const board = buildBoard(SAMPLE_SNAPSHOT);
-    expect(board.current?.id).toBe('space-climbing');
-    expect(board.groups.map(({ group }) => group.name)).toEqual([
-      'Bouldering apps',
-      'Gyms',
-      'Training',
-      'Gear',
+let mirror: BookmarksMirror;
+beforeEach(() => {
+  mirror = sampleMirror();
+});
+
+const titles = (items: { node: { title: string } }[]) => items.map((item) => item.node.title);
+
+describe('the folder tree', () => {
+  it('lists the four roots with their direct item counts, and opens the folders that are expanded', () => {
+    const closed = treeRows(mirror, ROOTS, new Set());
+    expect(closed.map((row) => [row.title, row.count, row.depth])).toEqual([
+      ['Bookmarks Toolbar', 4, 0],
+      ['Bookmarks Menu', 3, 0],
+      ['Other Bookmarks', 4, 0],
+      ['Mobile Bookmarks', 2, 0],
     ]);
-    const apps = board.groups[0]!;
-    expect(apps.items).toHaveLength(8);
-    expect(apps.items.map((item) => item.order)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
-    // Notes and to-dos are rows, but only links count in the meta and the spaces list.
-    expect(board.linkCount).toBe(18);
-    expect(board.spaces.find((entry) => entry.space.id === 'space-trip')).toMatchObject({
-      groupCount: 0,
-      linkCount: 0,
-    });
-  });
-
-  it('falls back to the first space when lastSpaceId names none', () => {
-    const snapshot: BookmarksSnapshot = { ...SAMPLE_SNAPSHOT, lastSpaceId: 'gone' };
-    expect(buildBoard(snapshot).current?.id).toBe('space-personal');
-    expect(buildBoard({ ...snapshot, spaces: [], groups: [], items: [] }).current).toBeNull();
-  });
-});
-
-describe('parseAddInput', () => {
-  it('makes a link from an address with a scheme, titled by its host', () => {
-    expect(parseAddInput('https://www.example.com/a/b?x=1')).toEqual({
-      kind: 'link',
-      url: 'https://www.example.com/a/b?x=1',
-      title: 'example.com',
-    });
-  });
-
-  it('makes a link from a bare domain, with https', () => {
-    expect(parseAddInput('  example.com/path ')).toEqual({
-      kind: 'link',
-      url: 'https://example.com/path',
-      title: 'example.com',
-    });
-    expect(parseAddInput('localhost.dev:8080')).toMatchObject({
-      url: 'https://localhost.dev:8080',
-    });
-  });
-
-  it('makes a to-do from text that starts with "[] "', () => {
-    expect(parseAddInput('[] book a day pass')).toEqual({ kind: 'todo', text: 'book a day pass' });
-    expect(parseAddInput('[]   ')).toBeNull();
-  });
-
-  it('makes a note from anything else, including text with a colon or a space in it', () => {
-    expect(parseAddInput('Compare grading UI')).toEqual({
-      kind: 'note',
-      text: 'Compare grading UI',
-    });
-    expect(parseAddInput('todo: buy chalk')).toMatchObject({ kind: 'note' });
-    expect(parseAddInput('see example.com later')).toMatchObject({ kind: 'note' });
-    expect(parseAddInput('javascript:alert(1)')).toMatchObject({ kind: 'note' });
-    expect(parseAddInput('first\nsecond')).toEqual({ kind: 'note', text: 'first\nsecond' });
-  });
-
-  it('adds nothing for blank text', () => {
-    expect(parseAddInput('   \n ')).toBeNull();
-  });
-});
-
-describe('searchBookmarks', () => {
-  it('finds items of every space, grouped by space and group in order', () => {
-    const hits = searchBookmarks(SAMPLE_SNAPSHOT, 'hub');
-    expect(hits.map(({ space, group }) => `${space.name}/${group.name}`)).toEqual(['Work/Docs']);
-
-    const wide = searchBookmarks(SAMPLE_SNAPSHOT, 'toplogger');
-    expect(wide.map(({ group }) => group.name)).toEqual(['Bouldering apps']);
-    // The link and the to-do both mention it.
-    expect(wide[0]!.items.map((item) => item.kind)).toEqual(['link', 'todo']);
-  });
-
-  it('needs every word, in any order, and ignores case', () => {
-    expect(searchBookmarks(SAMPLE_SNAPSHOT, 'DRAGO scarpa')[0]?.items).toHaveLength(1);
-    expect(searchBookmarks(SAMPLE_SNAPSHOT, 'drago zzz')).toEqual([]);
-  });
-
-  it('matches a link by address as well as title, and a note by its text', () => {
-    expect(searchBookmarks(SAMPLE_SNAPSHOT, 'toplogger.nu')).toHaveLength(1);
-    expect(searchBookmarks(SAMPLE_SNAPSHOT, 'resoling')[0]?.items[0]).toMatchObject({
-      kind: 'note',
-    });
-  });
-
-  it('returns nothing for a blank query', () => {
-    expect(searchBookmarks(SAMPLE_SNAPSHOT, '  ')).toEqual([]);
-  });
-});
-
-describe('hostnameOf', () => {
-  it('drops www and returns the text for a non-URL', () => {
-    expect(hostnameOf('https://www.reddit.com/r/bouldering')).toBe('reddit.com');
-    expect(hostnameOf('not a url')).toBe('not a url');
-  });
-});
-
-describe('group choices for the menus', () => {
-  const choices = groupChoices(buildBoard(SAMPLE_SNAPSHOT).groups);
-
-  it("lists the current space's groups in order with their colour", () => {
-    expect(choices.map((choice) => [choice.name, choice.color])).toEqual([
-      ['Bouldering apps', 'red'],
-      ['Gyms', 'green'],
-      ['Training', 'orange'],
-      ['Gear', 'gray'],
+    const open = treeRows(mirror, ROOTS, new Set([ROOTS.toolbar, byTitle('Bento').guid]));
+    expect(open.map((row) => row.title)).toEqual([
+      'Bookmarks Toolbar',
+      'Bento',
+      'Design',
+      'Climbing',
+      'Bookmarks Menu',
+      'Other Bookmarks',
+      'Mobile Bookmarks',
     ]);
+    expect(open.find((row) => row.title === 'Bento')).toMatchObject({
+      depth: 1,
+      expandable: true,
+      expanded: true,
+      root: false,
+    });
   });
 
-  it('keeps the same list across snapshots that did not change the groups', () => {
-    const again = groupChoices(buildBoard({ ...SAMPLE_SNAPSHOT }).groups);
-    expect(stableChoices(choices, again)).toBe(choices);
-    const renamed = again.map((choice, index) =>
-      index === 1 ? { ...choice, name: 'Gym' } : choice,
+  it('counts a folder as items, not separators', () => {
+    // Toolbar: Bento, Climbing, a separator, Hacker News, MDN.
+    expect(countOf(mirror, ROOTS.toolbar)).toBe(4);
+  });
+
+  it('leaves Mobile Bookmarks out while it is empty', () => {
+    const emptyMobile = {
+      ...mirror,
+      children: new Map(mirror.children).set(ROOTS.mobile, []),
+    };
+    expect(treeRows(emptyMobile, ROOTS, new Set()).map((row) => row.title)).not.toContain(
+      'Mobile Bookmarks',
     );
-    expect(stableChoices(choices, renamed)).toBe(renamed);
-    expect(stableChoices(choices, again.slice(1))).toEqual(again.slice(1));
+  });
+
+  it('knows the folders above a node, for opening the tree down to it', () => {
+    expect(ancestorsOf(mirror, byTitle('Design').guid)).toEqual([ROOTS.toolbar, byTitle('Bento').guid]);
+  });
+});
+
+describe('the content of a location', () => {
+  it('keeps Places order in a folder, separators and folders included', () => {
+    const items = contentItems(mirror, { kind: 'folder', guid: ROOTS.toolbar }, 'manual');
+    expect(items.map((item) => item.node.type)).toEqual([
+      'folder',
+      'folder',
+      'separator',
+      'bookmark',
+      'bookmark',
+    ]);
+    expect(titles(items).filter(Boolean)).toEqual(['Bento', 'Climbing', 'Hacker News', 'MDN Web Docs']);
+  });
+
+  it('sorts by name with folders first and drops separators, or by date newest first', () => {
+    const nodes = mirror.children.get(ROOTS.toolbar)!.map((guid) => mirror.nodes.get(guid)!);
+    expect(titles(sortNodes(nodes, 'name').map((node) => ({ node })))).toEqual([
+      'Bento',
+      'Climbing',
+      'Hacker News',
+      'MDN Web Docs',
+    ]);
+    const byDate = sortNodes(nodes, 'date');
+    expect(byDate.some((node) => node.type === 'separator')).toBe(false);
+    expect(byDate.map((node) => node.dateAdded)).toEqual(
+      [...byDate.map((node) => node.dateAdded)].sort((a, b) => b - a),
+    );
+  });
+
+  it('shows a tag as a virtual folder of its bookmarks by title, ignoring case', () => {
+    expect(bookmarksWithTag(mirror, 'DESIGN').map((node) => node.title)).toEqual([
+      'Motion',
+      'Mux UI on GitHub',
+      'Paper',
+      'Refero',
+    ]);
+    expect(titles(contentItems(mirror, { kind: 'tag', name: 'design' }, 'manual'))).toHaveLength(4);
+  });
+
+  it('falls back to the toolbar for a folder that is gone and a tag nothing has', () => {
+    const toolbar = { kind: 'folder', guid: ROOTS.toolbar } as const;
+    expect(resolveLocation(mirror, ROOTS, { kind: 'folder', guid: 'nothing_here' })).toEqual(toolbar);
+    expect(resolveLocation(mirror, ROOTS, { kind: 'folder', guid: byTitle('Hacker News').guid })).toEqual(
+      toolbar,
+    );
+    expect(resolveLocation(mirror, ROOTS, { kind: 'tag', name: 'zzz' })).toEqual(toolbar);
+    const bento = { kind: 'folder', guid: byTitle('Bento').guid } as const;
+    expect(resolveLocation(mirror, ROOTS, bento)).toEqual(bento);
+  });
+
+  it('makes a breadcrumb from the root down, the current place last and not a link', () => {
+    const crumbs = breadcrumb(mirror, { kind: 'folder', guid: byTitle('Design').guid });
+    expect(crumbs.map((crumb) => crumb.label)).toEqual(['Bookmarks Toolbar', 'Bento', 'Design']);
+    expect(crumbs.map((crumb) => crumb.location === null)).toEqual([false, false, true]);
+    expect(breadcrumb(mirror, { kind: 'tag', name: 'docs' })).toEqual([
+      { label: 'Tag: docs', location: null },
+    ]);
+  });
+});
+
+describe('search', () => {
+  it('matches title, address and tags, title prefixes first, and gives each hit its folders', () => {
+    const hits = searchItems(mirror, ROOTS, 'de');
+    expect(hits[0]!.node.title).toBe('Design');
+    const refero = hits.find((hit) => hit.node.title === 'Refero')!;
+    expect(refero.path!.map((node) => node.title)).toEqual(['Bookmarks Toolbar', 'Bento', 'Design']);
+    // "Mux UI on GitHub" matches only through its tag "design".
+    expect(hits.some((hit) => hit.node.title === 'Mux UI on GitHub')).toBe(true);
+  });
+
+  it('is case-insensitive, skips separators and the roots, and is empty for a blank query', () => {
+    expect(titles(searchItems(mirror, ROOTS, 'MOON'))).toEqual(['Moon Board']);
+    expect(searchItems(mirror, ROOTS, '   ')).toEqual([]);
+    expect(searchItems(mirror, ROOTS, 'bookmarks').every((hit) => !isRootGuid(ROOTS, hit.node.guid))).toBe(
+      true,
+    );
+  });
+});
+
+describe('moving', () => {
+  it('offers every folder as an outline and leaves out a moved folder and what is in it', () => {
+    const all = folderChoices(mirror, ROOTS);
+    expect(all[0]).toEqual({ guid: ROOTS.toolbar, title: 'Bookmarks Toolbar', depth: 0 });
+    expect(all.find((choice) => choice.title === 'Design')).toMatchObject({ depth: 2 });
+    const bento = byTitle('Bento').guid;
+    const some = folderChoices(mirror, ROOTS, moveExclusions(mirror, [bento]));
+    expect(some.map((choice) => choice.title)).not.toContain('Bento');
+    expect(some.map((choice) => choice.title)).not.toContain('Design');
+    expect(some.map((choice) => choice.title)).toContain('Climbing');
+  });
+});
+
+describe('addresses and tags', () => {
+  it('reads a typed address: a web address without a scheme gets https', () => {
+    expect(parseBookmarkUrl('example.com')).toBe('https://example.com/');
+    expect(parseBookmarkUrl(' localhost:3000/app ')).toBe('https://localhost:3000/app');
+    expect(parseBookmarkUrl('http://a.b/c?d=1')).toBe('http://a.b/c?d=1');
+    expect(parseBookmarkUrl('place:sort=12')).toBe('place:sort=12');
+  });
+
+  it('refuses what Bento cannot save', () => {
+    expect(parseBookmarkUrl('')).toBeNull();
+    expect(parseBookmarkUrl('ftp://example.com/')).toBeNull();
+    expect(parseBookmarkUrl('javascript:alert(1)')).toBeNull();
+    expect(parseBookmarkUrl('not a url')).toBeNull();
+  });
+
+  it('takes a tag trimmed, 1 to 100 characters, with no comma, once (tags ignore case)', () => {
+    expect(parseTag('  design ')).toBe('design');
+    expect(parseTag('a,b')).toBeNull();
+    expect(parseTag('')).toBeNull();
+    expect(parseTag('x'.repeat(101))).toBeNull();
+    expect(withTag(['Design'], 'design')).toBeNull();
+    expect(withTag(['Design'], ' docs ')).toEqual(['Design', 'docs']);
+  });
+
+  it('suggests the most used tags the bookmark does not have, narrowed by what was typed', () => {
+    const known = [
+      { name: 'design', count: 4 },
+      { name: 'docs', count: 2 },
+      { name: 'reading', count: 3 },
+    ];
+    expect(suggestTags(known, ['Design'], '').map((tag) => tag.name)).toEqual(['reading', 'docs']);
+    expect(suggestTags(known, [], 'd').map((tag) => tag.name)).toEqual(['design', 'docs']);
+    expect(suggestTags(known, [], '', 1)).toHaveLength(1);
+  });
+});
+
+describe('what a node is called and when it was added', () => {
+  it('shows an untitled folder as Untitled and a bookmark with no title as its address', () => {
+    expect(displayTitle({ ...byTitle('Bento'), title: '' })).toBe('Untitled');
+    expect(displayTitle({ ...byTitle('Hacker News'), title: '' })).toBe(byTitle('Hacker News').url);
+  });
+
+  it('formats a date, with the time when asked', () => {
+    const ms = Date.UTC(2026, 10, 8, 9, 5);
+    expect(formatDate(ms, false, 'en-US')).toMatch(/Nov 8, 2026|Nov 7, 2026/);
+    expect(formatDate(ms, true, 'en-US')).toMatch(/\d{1,2}:\d{2}/);
+    expect(formatDate(0)).toBe('');
+  });
+});
+
+describe('a bookmark icon', () => {
+  it('is Firefox, else the open tab of the same page, else none', () => {
+    const favicons = new Map<string, string | null>([['https://a.test/', 'data:a'], ['https://b.test/', null]]);
+    const tabs = new Map([['https://b.test/', 'data:tab']]);
+    expect(resolveFavicon(favicons, tabs, 'https://a.test/')).toBe('data:a');
+    expect(resolveFavicon(favicons, tabs, 'https://b.test/')).toBe('data:tab');
+    expect(resolveFavicon(favicons, tabs, 'https://c.test/')).toBeNull();
+    expect(resolveFavicon(favicons, tabs, undefined)).toBeNull();
   });
 });
