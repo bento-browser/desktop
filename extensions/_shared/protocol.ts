@@ -673,8 +673,21 @@ export type Action =
   /** Open a bookmark in the sending window's active workspace: `panel` as a new panel at the end
    * of the strip (the `panel/openAt` path), `tab` as a new active tab. */
   | { type: 'bookmarks/open'; guid: string; where: 'panel' | 'tab' }
-  /** Open the direct bookmark children of a folder, in order. Privileged URLs are skipped. */
-  | { type: 'bookmarks/openAll'; parentGuid: string; where: 'panel' | 'tab' }
+  /** Open several bookmarks one after another, in order: the direct bookmark children of
+   * `parentGuid`, or the listed `guids` (exactly one of the two is set). Folders, separators,
+   * unknown GUIDs and privileged URLs are skipped; at most `BOOKMARK_LIMITS.openAll` are opened. */
+  | {
+      type: 'bookmarks/openAll';
+      where: 'panel' | 'tab';
+      parentGuid: string;
+      guids?: undefined;
+    }
+  | {
+      type: 'bookmarks/openAll';
+      where: 'panel' | 'tab';
+      guids: string[];
+      parentGuid?: undefined;
+    }
   /** Save open tabs as bookmarks, in `tabIds` order, into `parentGuid` at `index` (null appends).
    * Private tabs, closed tabs and privileged URLs are skipped. `guids` are client GUIDs matched
    * to `tabIds` by position; a skipped tab leaves its slot unused. */
@@ -762,6 +775,8 @@ export const BOOKMARK_LIMITS = {
   favicons: 64,
   /** Tabs in `bookmarks/saveTabs`. */
   saveTabs: 200,
+  /** Bookmarks one `bookmarks/openAll` opens, and GUIDs in its `guids` form. */
+  openAll: 50,
 } as const;
 
 /** The whole Bookmarks manager state, read from Firefox's Places. */
@@ -1108,7 +1123,7 @@ export type Event =
   /** The Bookmarks manager state. Emitted on shell connect, on `bookmarks/requestSnapshot` and
    * after a full reload, to the documents of regular windows only. */
   | { type: 'bookmarks/snapshot'; snapshot: BookmarksSnapshot }
-  /** A live delta, coalesced per frame, to the documents of regular windows only. */
+  /** A live delta, coalesced per macrotask, to the documents of regular windows only. */
   | { type: 'bookmarks/changed'; change: BookmarksChange }
   /** Favicons for `bookmarks/favicons/request`, and for pages whose icon changed. */
   | { type: 'bookmarks/favicons'; entries: BookmarkFavicon[] }

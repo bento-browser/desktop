@@ -687,6 +687,55 @@ describe('open and openAll', () => {
   });
 });
 
+describe('openGuids', () => {
+  it('opens the listed page bookmarks in that order, one at a time, skipping the rest', async () => {
+    const { store } = await setup({
+      nodes: [
+        ...sampleTree(),
+        node('bookmarkJs01', toolbar, 3, { url: 'javascript:void(0)' }),
+        node('bookmarkChr01', toolbar, 4, { url: 'chrome://browser/content/' }),
+      ],
+      tags: [],
+    });
+    const log: [string, boolean][] = [];
+    let busy = false;
+    const opener = async (url: string, first: boolean) => {
+      expect(busy).toBe(false); // the previous open has finished
+      busy = true;
+      await vi.advanceTimersByTimeAsync(1);
+      busy = false;
+      log.push([url, first]);
+    };
+
+    await store.openGuids(
+      [GAMMA, 'bookmarkJs01', DESIGN, 'unknownGuid1', 'bookmarkChr01', ALPHA, SEPARATOR, BETA],
+      opener,
+    );
+
+    expect(log).toEqual([
+      ['https://gamma.test/', true],
+      ['https://alpha.test/', false],
+      ['https://beta.test/', false],
+    ]);
+  });
+
+  it('opens at most 50', async () => {
+    const kids = Array.from({ length: 60 }, (_, i) =>
+      node(`open${String(i).padStart(8, '0')}`, menu, i, { url: `https://p${i}.test/` }),
+    );
+    const { store } = await setup({ nodes: [...sampleTree(), ...kids], tags: [] });
+    const opened: string[] = [];
+
+    await store.openGuids(
+      kids.map((kid) => kid.guid),
+      (url) => void opened.push(url),
+    );
+
+    expect(opened).toHaveLength(50);
+    expect(opened.at(-1)).toBe('https://p49.test/');
+  });
+});
+
 describe('favicons', () => {
   it('answers cached icons at once and fetches the rest in one batch', async () => {
     const { store, bentoPlaces } = await setup();

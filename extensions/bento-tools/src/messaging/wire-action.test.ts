@@ -512,6 +512,17 @@ describe('parseWireAction: malformed messages', () => {
     // open, saveTabs, favicons and the view mode.
     expect(parse(withFields('bookmarks/open', { where: 'window' }))).toBeNull();
     expect(parse(withFields('bookmarks/openAll', { where: 'window' }))).toBeNull();
+
+    // openAll: a folder or a list of at most 50 GUIDs, exactly one of the two.
+    const list = (guids: unknown) => ({ type: 'bookmarks/openAll', where: 'panel', guids });
+    expect(parse(list([GUID_A, GUID_B]))).not.toBeNull();
+    expect(parse(list(Array.from({ length: 50 }, () => GUID_A)))).not.toBeNull();
+    expect(parse(list(Array.from({ length: 51 }, () => GUID_A)))).toBeNull();
+    expect(parse(list(['bad']))).toBeNull();
+    expect(parse(list(GUID_A))).toBeNull();
+    expect(parse(withFields('bookmarks/openAll', { guids: [GUID_B] }))).toBeNull(); // both
+    expect(parse({ type: 'bookmarks/openAll', where: 'tab' })).toBeNull(); // neither
+    expect(parse(withFields('bookmarks/openAll', { parentGuid: undefined }))).toBeNull();
     expect(parse(withFields('bookmarks/setViewMode', { mode: 'columns' }))).toBeNull();
     expect(parse(withFields('bookmarks/saveTabs', { tabIds: [1, -1] }))).toBeNull();
     expect(parse(withFields('bookmarks/saveTabs', { index: undefined }))).toBeNull();

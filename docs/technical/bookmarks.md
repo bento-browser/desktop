@@ -127,7 +127,7 @@ private-window check; `FaviconCache.ts` and `urls.ts` are small helpers.
 | `setDefaultFolder` | Writes the pref, re-reads it, sends it in the next delta. |
 | `setViewMode` | Updates the mode, sends it in the next delta and writes `storage.local`. |
 | `saveTabs` | Resolves tab ids with `browser.tabs.get`; closed tabs, private tabs and URLs that are not http, https, file or about are skipped. A skipped tab leaves its client GUID unused and does not shift the others, and a repeated tab id counts once. `index + saved` places the run. A GUID that exists or repeats refuses the whole action. |
-| `open`, `openAll` | A bookmark that is not an http, https, file or about page is not opened. `openAll` opens the direct bookmark children, at most 50, one after another so the panels keep their order. |
+| `open`, `openAll` | A bookmark that is not an http, https, file or about page is not opened. `openAll` takes either a `parentGuid` (its direct bookmark children) or a `guids` list (exactly one of the two, checked by `parseWireAction`) and opens them in that order, at most 50, one after another so the panels keep their order. Folders, separators and unknown GUIDs in a list are skipped. The store runs both forms through the same loop (`openAll` and `openGuids`). |
 | `favicons/request` | [Favicons](#favicons). |
 
 ### Deltas and bursts
@@ -167,7 +167,7 @@ its store, and the view asks only for what is not there ([Favicon requests](#fav
 `BOOKMARK_LIMITS` (`_shared/protocol.ts`), enforced by `_shared/wire-action.ts` before any action
 runs, and repeated in the experiment: title 4,096, URL 65,536, tag 100 characters, 64 tags per
 bookmark, keyword 100, 2,000 nodes in `restore`, 500 GUIDs in `move` and `remove`, 64 URLs in
-`favicons/request`, 200 tabs in `saveTabs`. A tag is trimmed, 1 to 100 characters, with no comma; a
+`favicons/request`, 200 tabs in `saveTabs`, 50 GUIDs in `openAll`. A tag is trimmed, 1 to 100 characters, with no comma; a
 keyword is trimmed and lowercased. `create` and `update` accept http, https, file, about,
 moz-extension, data and `place:` URLs; `setTags`, `setKeyword`, `favicons/request` and `restore`
 accept any URL text up to the cap, because Firefox's own bookmarks can point anywhere (`ftp:`,
@@ -795,8 +795,10 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
   the indexes in every shell document that reads bookmarks. Deltas keep the rest of the time cheap.
 - `bookmarks/open` does not wait for earlier opens, and `panel/openAt` reads the insert position
   before it creates the tab, so several concurrent opens can land out of order. Only `openAll`,
-  which opens one panel after another, keeps a folder's order; a multi-selection or a tag opens
-  through one `bookmarks/open` per bookmark.
+  which opens one panel after another, keeps an order. The view therefore sends every open through
+  `bookmarks/openAll { guids, where }` (`useBookmarkActions.ts`), so a multi-selection or a tag opens
+  in selection order, and keeps the first 50 of a longer list because the wire refuses more. A folder
+  uses `{ parentGuid, where }`. The toolbar and popup still send one `bookmarks/open` for one click.
 - `savedPanelsFolderGuid` is in the snapshot and not in deltas; nothing in the view reads it yet.
 - Never read `bento.bookmarks.v1` again. The prototype's data is deliberately discarded.
 - Keep the schemes in step by hand: tools opens and saves http, https, file and about

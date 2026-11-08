@@ -17,6 +17,7 @@
 // is refused (logged, nothing written) and `requestSnapshot` tries again. Writes run one at a time
 // in arrival order, so an action that names a node an earlier one created (a client GUID) finds it.
 
+import { BOOKMARK_LIMITS } from '@shared/protocol';
 import type {
   Action,
   BookmarkFavicon,
@@ -66,7 +67,6 @@ const FAVICON_CACHE_SIZE = 2_000;
 const FAVICON_WIDTH = 32;
 /** The most URLs one `getFavicons` call takes. */
 const FAVICON_BATCH = 64;
-const OPEN_ALL_LIMIT = 50;
 
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
@@ -180,8 +180,8 @@ export class PlacesBookmarksStore {
   // ---- Actions --------------------------------------------------------------------------
   //
   // Every action waits for the load, is refused (logged) while the store is `loadFailed`, and
-  // never rejects. Writes run in arrival order; `open`, `openAll` and `requestFavicons` do not
-  // wait for earlier writes.
+  // never rejects. Writes run in arrival order; `open`, `openAll`, `openGuids` and
+  // `requestFavicons` do not wait for earlier writes.
 
   create(info: Fields<'bookmarks/create'>): Promise<void> {
     return this.#write('create', async () => {
@@ -336,19 +336,30 @@ export class PlacesBookmarksStore {
     });
   }
 
-  /** Opens the direct bookmark children of a folder, in order, through `opener` one at a time.
-   * Bookmarks that are not web, file or about: pages are skipped; at most 50 are opened. */
+  /** Opens the direct bookmark children of a folder, in order, through `opener` one at a time. */
   openAll(parentGuid: string, opener: UrlOpener): Promise<void> {
-    return this.#whenReady('openAll', async () => {
-      const urls = this.#mirror
-        .childrenOf(parentGuid)
-        .flatMap((guid) => {
-          const node = this.#mirror.get(guid);
-          return node?.type === 'bookmark' && isPageUrl(node.url) ? [node.url] : [];
-        })
-        .slice(0, OPEN_ALL_LIMIT);
-      for (const [at, url] of urls.entries()) await opener(url, at === 0);
-    });
+    return this.#whenReady('openAll', () =>
+      this.#openInOrder(this.#mirror.childrenOf(parentGuid), opener),
+    );
+  }
+
+  /** Opens the listed bookmarks in that order, like `openAll`. A GUID that is unknown or not a
+   * page bookmark is skipped. */
+  openGuids(guids: readonly string[], opener: UrlOpener): Promise<void> {
+    return this.#whenReady('openAll', () => this.#openInOrder(guids, opener));
+  }
+
+  /** Opens the page bookmarks among `guids` one at a time, so each panel or tab is in place before
+   * the next is created. Bookmarks that are not web, file or about: pages are skipped; at most
+   * `BOOKMARK_LIMITS.openAll` are opened. */
+  async #openInOrder(guids: readonly string[], opener: UrlOpener): Promise<void> {
+    const urls = guids
+      .flatMap((guid) => {
+        const node = this.#mirror.get(guid);
+        return node?.type === 'bookmark' && isPageUrl(node.url) ? [node.url] : [];
+      })
+      .slice(0, BOOKMARK_LIMITS.openAll);
+    for (const [at, url] of urls.entries()) await opener(url, at === 0);
   }
 
   /**

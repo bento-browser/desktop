@@ -72,6 +72,7 @@ describe('private windows', () => {
     { type: 'bookmarks/requestSnapshot' },
     { type: 'bookmarks/remove', guids: [ALPHA] },
     { type: 'bookmarks/open', guid: GAMMA, where: 'tab' },
+    { type: 'bookmarks/openAll', guids: [GAMMA], where: 'tab' },
     { type: 'bookmarks/saveTabs', parentGuid: DESIGN, index: null, tabIds: [PRIVATE_TAB] },
     { type: 'bookmarks/favicons/request', urls: ['https://alpha.test/'] },
   ];
@@ -82,6 +83,7 @@ describe('private windows', () => {
       vi.spyOn(bookmarks, 'requestSnapshot'),
       vi.spyOn(bookmarks, 'remove'),
       vi.spyOn(bookmarks, 'open'),
+      vi.spyOn(bookmarks, 'openGuids'),
       vi.spyOn(bookmarks, 'saveTabs'),
       vi.spyOn(bookmarks, 'requestFavicons'),
     ];
@@ -151,6 +153,33 @@ describe('a regular window', () => {
     await vi.waitFor(() => expect(roots).toHaveLength(3));
 
     // Tab ids are handed out in the order the opens were issued.
+    expect(roots).toEqual([100, 101, 102]);
+    expect(created.next).toBe(103);
+  });
+
+  it('opens listed bookmarks as panels in the listed order, even when the first is slower to open', async () => {
+    const kids = [
+      node('open00000001', PLACES_ROOTS.menu, 0, { url: 'https://alpha.one.test/' }),
+      node('open00000002', PLACES_ROOTS.menu, 1, { url: 'https://two.test/' }),
+      node('open00000003', PLACES_ROOTS.menu, 2, { url: 'https://three.test/' }),
+    ];
+    const { ctx, roots, created } = await setup(REGULAR_WINDOW, [...sampleTree(), ...kids]);
+
+    handle(
+      {
+        type: 'bookmarks/openAll',
+        guids: ['open00000003', 'open00000001', DESIGN, 'open00000002'],
+        where: 'panel',
+      },
+      ctx,
+    );
+    await vi.waitFor(() => expect(roots).toHaveLength(3));
+
+    expect(vi.mocked(browser.tabs.create).mock.calls.map(([props]) => props.url)).toEqual([
+      'https://three.test/',
+      'https://alpha.one.test/',
+      'https://two.test/',
+    ]);
     expect(roots).toEqual([100, 101, 102]);
     expect(created.next).toBe(103);
   });

@@ -482,8 +482,8 @@ here; the document's data is Firefox's bookmarks (Places) through `bento-tools`,
   accelerator text. A private window keeps the stock key.
 - **Bookmarks manager off.** `BentoSettings.bookmarksEnabled` arrives on every `BENTO_PANELS`
   payload and `handlePanelsTitle` passes it to `applyChromeBookmarksEnabled`, which acts only
-  on a change of `currentBookmarksEnabled` (default `true`, so a window that has not heard from
-  tools yet behaves as before). Off: a view that is open or waiting for its document closes
+  on a change of `currentBookmarksEnabled` (default `false`, so a window that has not heard from
+  tools yet behaves as with the manager off). Off: a view that is open or waiting for its document closes
   through the usual `hideBookmarksView()` (fade, the document's hide, the focus returned unless
   an overlay above the view, such as the Settings palette the switch was flipped in, is on
   screen), and `restoreLibraryKey` removes the listener and the stock attribute and sets the

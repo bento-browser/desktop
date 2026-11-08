@@ -6,7 +6,7 @@
 
 import { useMemo } from 'react';
 import type { RefObject } from 'react';
-import type { PlacesNode } from '@shared/protocol';
+import { BOOKMARK_LIMITS, type PlacesNode } from '@shared/protocol';
 
 import { newPlacesGuid } from '../../state/bookmarks';
 import { exists, existsAny, type Followup } from './followups';
@@ -76,7 +76,13 @@ export function useBookmarkActions({
       open: (guids, where) => {
         const bookmarks = guids.flatMap((guid) => bookmarkOf(mirror(), guid) ?? []);
         if (bookmarks.length === 0) return;
-        for (const node of bookmarks) send({ type: 'bookmarks/open', guid: node.guid, where });
+        // One action, because tools opens its list one after another, so the panels land in
+        // selection order; separate `bookmarks/open` actions would open concurrently.
+        send({
+          type: 'bookmarks/openAll',
+          guids: bookmarks.slice(0, BOOKMARK_LIMITS.openAll).map((node) => node.guid),
+          where,
+        });
         onClose();
       },
       openAll: (parentGuid) => {

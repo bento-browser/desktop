@@ -858,7 +858,8 @@ The view has three regions:
 
 - **Folders and tags.** The left column is the folder tree, starting at the four Firefox folders
   (Mobile Bookmarks appears once it holds something), expanding in place with a count per folder;
-  the view reopens on the folder last shown. Below it, every tag with how many bookmarks carry it;
+  the view reopens on the folder last shown while the window stays open (after a restart it opens
+  on the Bookmarks Toolbar). Below it, every tag with how many bookmarks carry it;
   selecting a tag lists those bookmarks. The column's menu sorts the current folder by name for
   good, shows the open tabs drawer, and opens Firefox's Library for import, export and backups.
 - **Contents.** The selected folder's bookmarks, folders and separators in Firefox's order, as a
@@ -871,7 +872,7 @@ The view has three regions:
   opens it in a new tab; Enter on a folder opens it and Backspace goes up. Items drag to reorder
   within a folder, or onto another folder in the contents or the tree to move; Esc cancels. Right-
   click, the Menu key or Shift+F10 opens Bento's menu: for a bookmark, Open in panel, Open in tab,
-  Copy link, Edit tags, Move to and Delete; for a folder, Open all in panels, New bookmark, New
+  Copy URL, Edit tags, Move to and Delete; for a folder, Open all in panels, New bookmark, New
   folder, New separator, Sort by name, Rename, Move to and Delete (the four Firefox folders cannot
   be renamed, moved or deleted). Deleting removes at once and offers Undo for a few seconds; Undo
   puts the items back where they were, with their tags and keywords. Firefox's saved searches
@@ -880,7 +881,7 @@ The view has three regions:
   saves), Tags (type to add, with suggestions from your existing tags; tags belong to the address,
   so every bookmark of the same page shares them, and the pane says so when that applies), Keyword
   (the shortcut word Firefox's address bar accepts), Folder with Move to, Added and Modified, and
-  Open in panel, Open in tab, Copy link and Delete. A folder shows its name and counts with Sort by
+  Open in panel, Open in tab, Copy URL and Delete. A folder shows its name and counts with Sort by
   name, Open all in panels and Delete; several items show their count with Move to, Add tag, Open
   all in panels and Delete. In a window narrower than about 1,100 px the pane hides behind an Info
   button.

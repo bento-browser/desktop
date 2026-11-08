@@ -547,7 +547,7 @@ export function useFakeBookmarks(
         document.body.dataset.lastOpen = `${action.where}:${action.guid}`;
         return;
       case 'bookmarks/openAll':
-        document.body.dataset.lastOpen = `${action.where}:all:${action.parentGuid}`;
+        document.body.dataset.lastOpen = `${action.where}:all:${action.guids?.join(',') ?? action.parentGuid}`;
         return;
       case 'bookmarks/favicons/request':
         store.applyFavicons(fakeFavicons(action.urls));

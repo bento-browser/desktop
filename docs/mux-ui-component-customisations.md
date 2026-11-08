@@ -832,8 +832,8 @@ instead, and the rules for doing it are in
 
 The Bookmarks view (`components/BookmarksView/`, see [technical/bookmarks.md](technical/bookmarks.md))
 uses Mux `Button`, `IconButton`, `Text`, `SearchField`, `TextField`, `ToggleButton`,
-`ToggleButtonGroup`, `Menu` (Root, Trigger, Popup, List, Item, Submenu, Separator), `Input.Input` and
-`TextArea.TextArea`. Its conventions:
+`ToggleButtonGroup`, `Menu` (Root, Trigger, Popup, List, Item, Submenu, Separator) and
+`Input.Input`. Its conventions:
 
 - **Layout in `bento.components`, Mux overrides unlayered.** Mux paints some control rules
   outside a layer, so the view's overrides for a Mux control (the Back button that left-aligns its

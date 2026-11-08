@@ -67,7 +67,8 @@ export function handleBookmarksAction(
       void bookmarks.open(action.guid, opener(action.where));
       return;
     case 'bookmarks/openAll':
-      void bookmarks.openAll(action.parentGuid, opener(action.where));
+      if (action.guids) void bookmarks.openGuids(action.guids, opener(action.where));
+      else void bookmarks.openAll(action.parentGuid, opener(action.where));
       return;
     case 'bookmarks/saveTabs':
       void bookmarks.saveTabs(action);

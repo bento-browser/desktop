@@ -514,7 +514,7 @@ export function buildCommands({
       kind: 'command',
       actionLabel: 'Open',
       icon: commandIcon(BookmarkIcon),
-      keywords: ['bookmarks', 'links', 'boards', 'saved', 'spaces', 'notes', 'to-dos'],
+      keywords: ['bookmarks', 'folders', 'tags', 'library', 'saved'],
       action: () => openBookmarksView(),
     });
   }

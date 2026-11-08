@@ -321,7 +321,12 @@ const ACTION_FIELDS: { [T in ActionType]: Guards<Omit<ActionOf<T>, 'type'>> } = 
   'bookmarks/setDefaultFolder': { guid },
   'bookmarks/setViewMode': { mode: oneOf('grid', 'list') },
   'bookmarks/open': { guid, where: openWhere },
-  'bookmarks/openAll': { parentGuid: guid, where: openWhere },
+  // Exactly one of parentGuid and guids; parseWireAction checks that.
+  'bookmarks/openAll': {
+    parentGuid: optional(guid),
+    guids: optional(guids(BOOKMARK_LIMITS.openAll)),
+    where: openWhere,
+  },
   'bookmarks/saveTabs': {
     parentGuid: guid,
     index: nullable(nat),
@@ -355,6 +360,13 @@ export function parseWireAction(message: unknown): ParsedWireAction | null {
   const type = action.type;
   if (typeof type !== 'string' || !Object.hasOwn(ACTION_FIELDS, type)) return null;
   const fields: Record<string, Guard<unknown>> = ACTION_FIELDS[type as ActionType];
+  // `bookmarks/openAll` names a folder or a list of bookmarks, never both or neither.
+  if (
+    type === 'bookmarks/openAll' &&
+    (action.parentGuid === undefined) === (action.guids === undefined)
+  ) {
+    return null;
+  }
   const exact =
     Object.keys(action).every((key) => key === 'type' || Object.hasOwn(fields, key)) &&
     Object.entries(fields).every(([key, guard]) => guard(action[key]));
