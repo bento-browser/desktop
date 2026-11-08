@@ -42,22 +42,6 @@ html[data-bento-document='bookmarks'] #root {
     font-family: var(--bento-font-system);
     /* Mux fields (the search field, the inspector's fields) fill with --muxui-field-bg. */
     --muxui-field-bg: var(--bento-bookmarks-field-fill);
-
-    /* The view's own layout sizes: the folder tree and inspector columns, the header strip, a
-       grid tile (its least width and height, and its icon), the list's columns, the room a tag is
-       typed in, the chevron box of a tree row, and how far a read-only query bookmark dims. The
-       drawer (--bento-bookmarks-drawer-width), the 16px favicon and the row height are shared
-       tokens in bento-tokens.css. */
-    --bento-bookmarks-tree-width: 15rem;
-    --bento-bookmarks-inspector-width: 18rem;
-    --bento-bookmarks-bar-height: 3rem;
-    --bento-bookmarks-tile-min-width: 12rem;
-    --bento-bookmarks-tile-min-height: 5.25rem;
-    --bento-bookmarks-tile-icon-size: 2rem;
-    --bento-bookmarks-list-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
-    --bento-bookmarks-tag-input-min: 5rem;
-    --bento-bookmarks-chevron-size: 0.875rem;
-    --bento-bookmarks-readonly-opacity: 0.6;
   }
 
   .bento-bookmarks--unavailable {

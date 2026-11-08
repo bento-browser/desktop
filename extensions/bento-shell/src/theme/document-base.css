@@ -216,19 +216,13 @@ body {
 
   /* extensions/bento-shell/src/components/BookmarksView/BookmarksView.css */
 
-  [data-bento-mode-fade] .bento-bookmarks__more {
+  [data-bento-mode-fade] .bento-bookmarks__chevron {
     transition:
-      opacity var(--muxui-semantic-motion-state-transition),
+      transform var(--muxui-semantic-motion-state-transition),
       var(--bento-mode-fade-colours) !important;
   }
 
-  [data-bento-mode-fade] .bento-bookmarks__add-item.muxui-button {
-    transition:
-      opacity var(--muxui-semantic-motion-state-transition),
-      var(--bento-mode-fade-colours) !important;
-  }
-
-  [data-bento-mode-fade] .bento-bookmarks__row-actions {
+  [data-bento-mode-fade] .bento-bookmarks__tab-action {
     transition:
       opacity var(--muxui-semantic-motion-state-transition),
       var(--bento-mode-fade-colours) !important;

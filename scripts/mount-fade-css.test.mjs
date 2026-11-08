@@ -321,10 +321,10 @@ const MUX_GRADIENT_HANDLED = {
 // Rendered, not carried: a hover or pressed tint for one pointer state. Welcome shows once per profile;
 // the icon picker's tabs only show these edge buttons when their row overflows.
 const MUX_GRADIENT_RESIDUAL = {
-  'toggle-button': 'Welcome only, a selected standalone toggle under the pointer',
+  'toggle-button': 'Welcome and the Bookmarks view (its Grid and List toggle), a selected standalone toggle under the pointer',
   tabs: 'WorkspaceIconPicker only, the tabs__motion-edge overflow buttons under the pointer',
   'color-swatch': 'two-tone swatches take fixed theme metadata colours, which do not depend on the mode',
-  checkbox: 'Bookmarks view only, a hovered or pressed to-do checkbox',
+  'tag-group': 'Bookmark popover only, a removable tag token under the pointer',
 };
 
 test('every Mux gradient tint on a component the shell renders is carried or recorded', () => {
