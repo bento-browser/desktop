@@ -1,606 +1,890 @@
-# Bookmarks view
+# Bookmarks manager
 
 Part of the [technical notes index](../core-functionality-technical.md).
 
-The Bookmarks manager is a full-window view of Bento's own link store (spaces, groups and
-links, notes and to-dos), separate from Firefox's Places bookmarks. This note covers the
-shell document that draws it. The chrome host, the open and close paths, the Esc stack and
-the hidden chrome are in [Bookmarks view](overlay-documents.md#bookmarks-view); the data
-layer is `extensions/bento-tools/src/bookmarks/`.
+The Bookmarks manager is an opt-in view, save popover and toolbar over Firefox's own bookmarks
+(Places). It keeps no store of its own. This note covers the data layer in `bento-tools`, the
+shell mirror, the view document, the save popover and the toolbar. The chrome host, the open and
+close paths, the Esc stack, the hidden chrome and the popup and toolbar hosts are in
+[Bookmarks view](overlay-documents.md#bookmarks-view) and
+[Bookmark popup and toolbar](overlay-documents.md#bookmark-popup-and-toolbar); the Firefox
+surface the experiment depends on is logged in
+[Places Bookmarks](../firefox-core-touchpoints.md#places-bookmarks-bento-places-experiment).
 
 ## Source of truth and data flow
 
-- **Source of truth.** The `bento-tools` bookmarks store (`BookmarksStore.ts`), persisted in
-  the extension's storage. The shell never writes it. `useBookmarksStore`
-  (`extensions/bento-shell/src/state/bookmarks.ts`) is a downstream mirror with one setter,
-  `apply(snapshot)`; the whole snapshot (spaces, groups and items, each sorted by `order`,
-  plus `lastSpaceId`, `firefoxImportOffered` and the load `status`) replaces the previous one.
-- **Snapshot.** Tools broadcasts `bookmarks/snapshot` to the documents of regular windows on
-  shell connect and after every change. The Bookmarks document is created lazily, so it
-  sends `bookmarks/requestSnapshot` once when its port is ready and again on every
-  `bento-bookmarks-show` (it may have missed changes while hidden); it does not rely on the
-  boot replay. `bridge/useToolsPort.ts` applies the event with the `bookmarks/snapshot` case.
-- **Actions.** The UI dispatches `bookmarks/*` actions only (`space/create|update|delete|select`,
-  `group/create|update|delete|move`, `item/create|update|delete|move|open`, `tabs/save`,
-  `import/firefox|dismiss`, `requestSnapshot`). A change shows on screen when the next snapshot
-  arrives; there is no optimistic state, so a rejected action leaves the screen as it was. Every
-  create carries a client id ([Follow-ups](#follow-ups-for-created-items)).
+- **Source of truth.** Places, Firefox's bookmark database. Bookmarks, folders, separators, tags,
+  keywords, dates and the default save folder are Firefox's, so a change made in the Library, the
+  native star panel, Sync, an HTML import or a JSON restore reaches Bento, and a change made in
+  Bento reaches them. `bento-tools` holds a mirror (`PlacesBookmarksStore`, `PlacesMirror`);
+  `useBookmarksStore` (`extensions/bento-shell/src/state/bookmarks.ts`) is a downstream mirror of
+  that. The shell never writes either.
+- **Chrome bridge.** Chrome reads no bookmark for the manager. It carries the setting
+  (`bookmarksEnabled` on `BENTO_PANELS`), the open and close titles, the Library request, the
+  popup request and the bookmarked-tab ids ([Entry points](#entry-points-and-the-library-hand-off),
+  [Saving pages and the bookmarks toolbar](#saving-pages-and-the-bookmarks-toolbar)).
+- **Renderer path.** Places, then the `bentoPlaces` experiment and `browser.bookmarks` in the
+  `bento-tools` background, then `bookmarks/*` events on the shell bus, then the shell mirror, then
+  four documents that read it: the view, the save popover and toolbar menus (`bookmarks-popup`),
+  the toolbar (`bookmarks-toolbar`) and the sidebar (the star and the bookmarked-tab signal).
+- **Persistence path.** None of its own for bookmarks. Places stores them. The only Bento state is
+  the view mode in `storage.local` (`bento.bookmarks.ui.v1`) and the `bookmarksEnabled` setting.
+  The default save folder is the Firefox pref `browser.bookmarks.defaultLocation`.
+- **Manual verification surface.** A built app with the manager on, a Library window beside the Bento
+  window, and the Browser Toolbox for the experiment ([Manual verification](#manual-verification)).
+- **Snapshot and deltas.** Tools sends `bookmarks/snapshot` to the documents of regular windows on
+  shell connect, on `bookmarks/requestSnapshot` and after a full reload, and `bookmarks/changed`
+  deltas after every change in between. Every document that reads bookmarks sends
+  `requestSnapshot` once when its port is ready; the view also sends it on every
+  `bento-bookmarks-show`, because it may have missed changes while hidden and because the request
+  re-reads the default folder ([Deltas and bursts](#deltas-and-bursts)).
+  `bridge/useToolsPort.ts` routes the three events (`bookmarks/snapshot`, `bookmarks/changed`,
+  `bookmarks/favicons`) to the store's three setters.
+- **Actions.** The UI dispatches `bookmarks/*` actions only. There is no optimistic state: a change
+  shows when the mirror reports it, and a rejected action leaves the screen as it was. A create
+  carries a client GUID, so the UI can act on the new node once it shows ([Follow-ups](#follow-ups-for-created-items)).
 - **Open tabs.** The drawer's tabs come from the shell's tabs store, not from tools:
   `useOpenTabs` (`src/bookmarks/useOpenTabs.ts`) lists the active workspace's tabs of the
-  document's own window (panels included, in tab-strip order, `customTitle || title`),
-  skipping schemes the store would refuse (`about:` and the privileged ones; the scheme list
-  is `ALLOWED_URL_SCHEMES` of `@shared/export-schema`, minus `about:`). `tabs/save` carries tab
-  ids; tools resolves the URLs.
-- **Private windows.** Chrome refuses to open the view and tools refuses `bookmarks/*` actions
-  there. The command palette entry is not rendered in a private window, `Cmd/Ctrl+Shift+O`
-  keeps opening Firefox's Library there, and the document shows a "not available" notice if it is ever shown in one.
-- **The opt-out.** The Bookmarks manager can be turned off in Settings
-  ([Turning the manager off](#turning-the-manager-off)). The store, its snapshots and the
-  `bookmarks/*` actions are not affected by it.
+  document's own window (panels included, in tab-strip order, `customTitle || title`), keeping
+  http, https and file pages. `bookmarks/saveTabs` carries tab ids; tools resolves the URLs.
+- **The opt-in.** The manager is off by default ([Turning the manager on](#turning-the-manager-on)).
+  The mirror, its events and the `bookmarks/*` actions do not depend on the setting.
 
 ## Data layer
 
-`BookmarksStore.ts` holds the state and applies every mutation; `Persistence.ts` loads and
-writes `storage.local` key `bento.bookmarks.v1`; `bookmarksActions.ts` routes the `bookmarks/*`
-actions after the protocol handler's private-window check; `fields.ts` applies the field caps.
-The wire validator (`_shared/wire-action.ts`) rejects malformed actions before any of them run.
+### Experiment
 
-### Load, status and action order
+`browser.bentoPlaces` (`extensions/bento-tools/experiments/bento-places/api.js`, `schema.json`,
+typed by `src/places/global.d.ts`) covers what `browser.bookmarks` lacks. Everything it returns is
+plain JSON and a GUID is the id of a node. Errors are `ExtensionError`, because a plain `Error`
+reaches the extension with its message hidden. The schema is cached by the add-on version, so the
+`bento-tools` manifest version was bumped with it (0.1.17); bump it again when the schema changes.
+The file keeps its names inside a function because the experiments of one add-on share a scope.
 
-- The store starts `loading`. `init()` reads storage and settles as `ready` (loaded, or seeded
-  with one empty "Personal" space on first run) or `loadFailed`. It never rejects.
-- Every `bookmarks/*` action goes through `afterInit`: one that arrives while the load is
-  pending is queued and runs, in arrival order, right after the loaded state has been announced.
-  Without that, an action received during startup would build on an empty state and its write
-  would replace the stored data. A direct store call while loading is refused, not queued.
-- `loadFailed` (storage could not be read) means: the snapshot has `status: 'loadFailed'` and
-  empty arrays, every mutation is refused, nothing is written, and no "Personal" space is
-  seeded. `bookmarks/requestSnapshot` calls `init()` again, which retries the read, and replies
-  once it settles; a successful retry announces the loaded state to every window.
-  The UI shows a notice with Retry (a `requestSnapshot`) while `status` is `loadFailed`.
-- Stored data that is present but unusable (no valid space) is treated as first run and replaced
-  by the seeded space.
+| Method | What it does |
+| --- | --- |
+| `getTree()` | `PlacesUtils.promiseBookmarksTree('root________')` flattened to `PlacesNode[]` in one call, plus the default folder GUID. Tags arrive as one comma-separated string and are split, dates convert from microseconds to milliseconds, and the four roots take Firefox's localized titles. The tags root is not part of it. |
+| `fetchTags()` | `[{ name, count }]`. |
+| `insert(info)` | One bookmark, folder or separator, then its tags and keyword. Resolves to the GUID. |
+| `insertTree(nodes)` | Restores a deleted subtree: parents before children, siblings in index order, the original GUIDs, indexes and dates, tags once per URL after every bookmark exists, keywords, and each folder's last modified time put back. At most 2,000 nodes; a cycle is refused. Not atomic. |
+| `remove(guids)` | A folder goes with everything in it. |
+| `moveToFolder(guids, parentGuid, index)` | `index` is the drop slot counted in the target folder before the move, the way the Library drops; `-1` appends. |
+| `reorder(parentGuid, guids)` | Listed children first, in that order, the rest after. |
+| `setTags(url, tags)` | Diffs against `getTagsForURI`, then `untagURI` and `tagURI`. A tag that differs only in case is added again, which renames it. |
+| `setKeyword(url, keyword \| null)` | Manages the plain keywords (no POST data) of the URL and leaves it with exactly one; `null` clears it. A keyword another URL had moves here. |
+| `getDefaultFolder()`, `setDefaultFolder(guid)` | Reads and writes `browser.bookmarks.defaultLocation` with the meaning of `PlacesUIUtils.defaultParentGuid`: empty is the toolbar, `toolbar`, `menu` and `unfiled` name those roots, any other value is a GUID that must exist, else the toolbar. Bento writes a GUID, never the mobile root, the root or the tags root, and only a folder. |
+| `getFavicons(urls, width)` | `getFaviconForPage` per URL, as `{ url, dataUrl \| null }` in order. At most 64 URLs, width 16 or 32; a data URL over 128 KB is dropped. |
+| `onChanged` | `{ kind: 'tags' \| 'keyword' \| 'favicon' \| 'time' \| 'restore', ... }` for what `browser.bookmarks` does not report. The Places listeners and the restore observers exist only while a context listens. |
 
-### Writes
+Tags are per URL. Places stores them as a bookmark per URL under a folder per tag below
+`tags________`, so every bookmark of a URL shares its tags, `bookmark-tags-changed` arrives once per
+bookmark of the URL, and a tag cannot contain a comma. Inputs are checked in the experiment too
+(`isValidGuid`, title length, URL parse, tag rules); the caps repeat `BOOKMARK_LIMITS` because the
+file cannot import `protocol.ts`.
 
-Writes are immediate and serialized: every change calls `Persistence.schedule(data)`, which
-starts a `storage.local.set` unless one is in flight. Changes made during a write replace one
-dirty slot (newest wins) and a single follow-up write carries them, so a burst costs two writes
-and quitting loses nothing beyond the write in flight. A failed write keeps its state dirty
-(unless newer state arrived), logs, and retries after 1 s, doubling to a 30 s ceiling; changes
-made during the backoff wait for that retry, and success resets it. `flush()` skips the wait
-(tests). The stored object is the snapshot without `status`.
+Structure changes (create, remove, move, title, URL) are taken from `browser.bookmarks`, not
+repeated here. The experiment's Places dependencies are registry entries in
+`scripts/firefox-compat-registry.mjs`.
 
-### Field caps
+### Tools store and mirror
 
-One cap per stored field (`BOOKMARK_LIMITS` in `_shared/protocol.ts`, UTF-16 code units):
-names 1,024, link title 4,096, note and to-do text 32,768, favicon URL 262,144, link URL
-`MAX_URL_LENGTH`. Create, update, Firefox import, `tabs/save` and storage load all go through
-`fields.ts`, which trims names and titles, truncates to the cap and trims the end again, so
-normalizing a stored value returns it unchanged: delete + undo (a `item/create` of the old
-fields) reproduces the item. The wire validator rejects longer input on create and update with
-the same constants. Imported and tab-derived text is truncated rather than refused; a favicon
-URL over the cap or with a scheme the wire does not accept (`page-icon:`, `blob:`) is dropped; a
-blank link title falls back to the (capped) URL.
+`PlacesBookmarksStore.ts` owns the status, the writes and the events; `PlacesMirror.ts` owns the
+tree; `placesActions.ts` routes the `bookmarks/*` actions after the protocol handler's
+private-window check; `FaviconCache.ts` and `urls.ts` are small helpers.
 
-### Client ids
+- **Load and status.** The store starts `loading`. `init()` starts listening first, then reads
+  `bentoPlaces.getTree()` and `fetchTags()` together and the view mode from storage, and settles as
+  `ready` or `loadFailed`. It never rejects. Events that arrive during a read mark it stale; the
+  read repeats up to three times, then waits for quiet.
+- **`loadFailed`.** The snapshot has `status: 'loadFailed'` and no data, every action is refused
+  (logged, nothing written), and `bookmarks/requestSnapshot` tries again and replies once it
+  settles. A failed re-read after a successful load keeps the last tree and retries on the next
+  request.
+- **Mirror.** `PlacesMirror` holds the nodes by GUID, each folder's ordered child list and the
+  bookmarks at each URL. It keeps sibling indexes dense (0 to n-1) itself, because Places reports
+  no sibling reindex, and drops a removed folder's descendants itself, because Places reports only
+  the folder. A bookmark created at a URL others already have inherits their tags and keyword; a
+  bookmark whose URL changes loses its own tags and keyword until Places says otherwise. Tag counts
+  are recomputed from the mirror as distinct URLs per tag, ignoring case, first spelling winning.
+- **Snapshot.** `status`, `nodes` (`root________`, the four roots and everything below, never the
+  tags root), `roots`, `tags`, `defaultFolderGuid`, `savedPanelsFolderGuid` (the "Saved panels"
+  folder `SavedPanelsStore` keeps under Other Bookmarks, which shows in the view as an ordinary
+  folder; read at each snapshot and not part of deltas) and `viewMode`.
+- **Writes.** They run one at a time in arrival order, so an action that names a node an earlier one
+  created (a client GUID) finds it. `open`, `openAll` and `favicons/request` wait for the load but
+  not for earlier writes. A failed write is logged and nothing is sent back. The store never
+  special-cases its own writes: the events they cause are how the mirror learns of them.
 
-`space/create`, `group/create` and `item/create` take an optional `id`: a lowercase UUID
-(`crypto.randomUUID()`, validated by the wire guard). The create is refused, with no change and
-no event, when the id already exists among spaces, groups or items (one namespace). Tools
-generates an id when it is absent. A to-do's `done` can be set on create, so undo restores a done
-to-do in one action.
+| Action | Behaviour |
+| --- | --- |
+| `create` | A bookmark, folder or separator at `index` or appended; a client `guid` that exists is refused; `root________` and the tags root hold nothing. |
+| `update` | Title and URL through `browser.bookmarks.update`. Roots and separators are refused, and a folder has no URL. |
+| `move` | `bentoPlaces.moveToFolder`, `index: null` mapped to `-1`. Roots are refused. |
+| `remove` | Prunes nodes that sit inside another listed folder, then `bentoPlaces.remove`. Roots are refused. |
+| `restore` | Refused when any GUID exists (a second Undo cannot make a copy), else `insertTree`. |
+| `setTags`, `setKeyword` | Through the experiment, by URL. |
+| `sortByName` | Folders first, then bookmarks, each by title (a bookmark without one by URL; base sensitivity, numeric), then separators in their existing relative order; one `reorder` of every child, and nothing when the order would not change. |
+| `setDefaultFolder` | Writes the pref, re-reads it, sends it in the next delta. |
+| `setViewMode` | Updates the mode, sends it in the next delta and writes `storage.local`. |
+| `saveTabs` | Resolves tab ids with `browser.tabs.get`; closed tabs, private tabs and URLs that are not http, https, file or about are skipped. A skipped tab leaves its client GUID unused and does not shift the others, and a repeated tab id counts once. `index + saved` places the run. A GUID that exists or repeats refuses the whole action. |
+| `open`, `openAll` | A bookmark that is not an http, https, file or about page is not opened. `openAll` opens the direct bookmark children, at most 50, one after another so the panels keep their order. |
+| `favicons/request` | [Favicons](#favicons). |
 
-### tabs/save placement and ids
+### Deltas and bursts
 
-`bookmarks/tabs/save` saves every savable tab in one change (one renumber, one snapshot).
+- **Events.** `browser.bookmarks.onCreated`, `onRemoved`, `onMoved` and `onChanged` (title and URL
+  arrive one at a time) update the mirror, with local sibling shifting. `bentoPlaces.onChanged`
+  updates tags, keywords and times. Separator nodes arrive from `browser.bookmarks` with the URL
+  `data:`, so the node type comes from `type` first.
+- **Coalescing.** Changes made in one macrotask leave as one `bookmarks/changed`:
+  `{ upserts, removed, tags?, defaultFolderGuid?, viewMode? }`. `upserts` holds the current state of
+  every node that was added, moved, reindexed or edited and still exists; `removed` holds top-level
+  removed nodes only, and the shell removes the subtree. A node removed and put back is in both, so
+  the shell applies `removed` before `upserts`. `tags` is sent only when the counts changed.
+- **Bursts.** More than 50 structure events in 500 ms, or a `restore` `begin`, is not applied event by
+  event. The store drops the pending delta, ignores events (each structure, tag, keyword or time event
+  pushes the quiet timer back) and, after 500 ms of quiet or a restore `success` or `failed`, reads the whole
+  tree again and broadcasts a fresh `bookmarks/snapshot`. An HTML import and a JSON restore bracket
+  themselves with the `bookmarks-restore-*` topics. A Library "Sort by name" arrives as one `onMoved`
+  per child, so it is a burst only for a folder of more than 50 children.
+- **Default folder.** Firefox's native star panel changes `browser.bookmarks.defaultLocation` without
+  an event, so `requestSnapshot` re-reads it and sends a delta when it changed. Apart from a full
+  read and Bento's own `setDefaultFolder`, nothing else refreshes it ([Pitfalls](#pitfalls)).
 
-- `beforeId`: the run goes before that item of the target group, in `tabIds` order; at the end
-  when it is absent, null or not in the group; ignored when `groupId` is null (a new group).
-- `ids`: client ids matched to `tabIds` by index. The link saved from `tabIds[i]` gets
-  `ids[i]`. A tab that is skipped (closed, private, unsavable URL, or a repeat of an earlier
-  `tabIds` entry) leaves its slot unused and does not shift later ones. A tab with no slot
-  (`ids` shorter than `tabIds`) gets a generated id. If any entry of `ids` already exists or
-  repeats, nothing is saved and no "Saved tabs" group is created.
+### Favicons
+
+The shell cannot load `page-icon:` (it loads only in the parent or a privileged about process, and
+the shell documents are `remote="true"` extension frames), so the parent hands over data URLs.
+`FaviconCache` is an in-memory LRU of 2,000 entries (`url` to data URL, or `null` for a page with no
+icon, which is an answer too). `bookmarks/favicons/request` answers cached URLs at once and asks the
+experiment for the rest in batches of at most 64 at 32 px, replying after each batch. `favicon-changed`
+fires for every page; the store evicts a cached URL, and for one the mirror has a bookmark at it
+fetches the icon again and broadcasts it. The shell keeps `favicons` (URL to data URL or `null`) in
+its store, and the view asks only for what is not there ([Favicon requests](#favicon-requests)).
+
+### Limits
+
+`BOOKMARK_LIMITS` (`_shared/protocol.ts`), enforced by `_shared/wire-action.ts` before any action
+runs, and repeated in the experiment: title 4,096, URL 65,536, tag 100 characters, 64 tags per
+bookmark, keyword 100, 2,000 nodes in `restore`, 500 GUIDs in `move` and `remove`, 64 URLs in
+`favicons/request`, 200 tabs in `saveTabs`. A tag is trimmed, 1 to 100 characters, with no comma; a
+keyword is trimmed and lowercased. `create` and `update` accept http, https, file, about,
+moz-extension, data and `place:` URLs; `setTags`, `setKeyword`, `favicons/request` and `restore`
+accept any URL text up to the cap, because Firefox's own bookmarks can point anywhere (`ftp:`,
+bookmarklets).
+
+### Persistence
+
+Bookmarks persist in Places. `storage.local` `bento.bookmarks.ui.v1` holds `{ viewMode }`
+(`grid` or `list`). The prototype's `bento.bookmarks.v1` key (spaces, groups, links, notes and
+to-dos) is removed at every startup, with no migration; that data is gone. The selected folder,
+the sort and the drawer are view state and last as long as the document does.
+
+### Private windows
+
+Firefox's bookmarks are shared with the regular windows, so the manager is regular-only. Tools sends
+the three events to the regular audience, and the shell background withholds them from private
+documents (`WORKSPACE_BOUND_EVENTS`). The protocol handler refuses every `bookmarks/` action from a
+private window (`PRIVATE_WINDOW_REFUSED_PREFIXES`). `bookmarks/saveTabs` is also in `namedTabIds`, so
+a regular window cannot name a private tab. A private window's mirror stays `null`; chrome refuses
+to open the view there, the command palette entry is not rendered, and `Cmd/Ctrl+Shift+O` keeps
+opening Firefox's Library.
 
 ## Document
 
 `bookmarks.html` is the `bookmarks` entry in `vite.config.ts` and `OVERLAY_ENTRIES`
-(`entries.test.ts`); `main.tsx` calls `useOverlayReadySignal('bookmarks')` after its
-visibility subscription is in place. It listens for `bento-bookmarks-show` and
-`bento-bookmarks-hide` (`src/bookmarks/visibility.ts`, below) and closes the view by sending
-`BENTO_CLOSE_BOOKMARKS_<ts>` through `sendChromeTitle` (`src/bookmarks/titles.ts`; a test keeps
-the open and close prefixes equal to the mount script's). The document background is opaque,
-`var(--bento-brand-bg)` (neutral-5), set by a rule keyed on `html[data-bento-document='bookmarks']`
-so it wins over the shared document rule: the view is one surface with the toolbar strip that
-stays visible above it. That page colour and the floating layers (menus, the save popover, the
-confirmation dialog, undo toasts, the drag ghost, and the open tabs drawer while it overlays the
-boards in the narrow layout) are the only opaque neutral fills. Every neutral fill that sits on the
-page, in the view, the save popover's form and the toolbar, is a translucent `color-mix` tint, so
-nothing paints a solid patch on it (the rule and the tokens are under "Bookmarks view" in
+(`entries.test.ts`); `main.tsx` calls `useOverlayReadySignal('bookmarks')` after its visibility
+subscription is in place. It listens for `bento-bookmarks-show` and `bento-bookmarks-hide`
+(`src/bookmarks/visibility.ts`) and closes the view by sending `BENTO_CLOSE_BOOKMARKS_<ts>` through
+`sendChromeTitle` (`src/bookmarks/titles.ts`; a test keeps the open and close prefixes equal to the
+mount script's). The document background is opaque, `var(--bento-brand-bg)` (neutral-5), set by a
+rule keyed on `html[data-bento-document='bookmarks']` so it wins over the shared document rule: the
+view is one surface with the toolbar strip that stays visible above it. Every other neutral fill is
+a translucent `color-mix` tint (the rule and the tokens are under "Bookmarks view" in
 [../mux-ui-component-customisations.md](../mux-ui-component-customisations.md#bookmarks-view)).
+In a private window the document, if ever shown, says "Bookmarks are not available in private
+windows". The size ceiling for the three documents is the overlay target (200 KB gzip cold start):
+`bookmarks`, `bookmarks-popup` and `bookmarks-toolbar` are in that list in
+`scripts/check-size-budgets.mjs`.
 
-The top-left button reads "Back to browser" beside a left chevron and leaves the view. Below the
-narrow-width breakpoint the stylesheet hides the label and the button keeps only the chevron; its
-`aria-label` and `title` stay "Back to browser" at every width.
-
-The component is `components/BookmarksView/`. `BookmarksView.tsx` is presentational: it takes
-the snapshot, the open tabs, `send` and `onClose`, so stories bind `send` to the fake reducer
-in `state/__fixtures__/bookmarks.ts` (`applyFakeAction`, `useFakeBookmarks`).
+The component is `components/BookmarksView/`. `BookmarksView.tsx` is the controller and is
+presentational: it takes the mirror, the open tabs, `send`, `onClose` and `onOpenLibrary`, so stories
+bind `send` to the fake in `state/__fixtures__/bookmarks.ts` (`useFakeBookmarks`) and never import
+`bridge/useToolsPort`.
 
 | File | Role |
 | --- | --- |
-| `model.ts` | Snapshot to board: space summaries, the selected space's groups, search across all spaces, and `parseAddInput` (URL or bare domain becomes a link, `[] text` a to-do, anything else a note). |
-| `drop.ts` | Drop slot from measured boxes (`itemDrop`, `groupDrop`) and the no-op checks. Pure. |
-| `actions.ts` | Builders for the actions that create: client ids (`crypto.randomUUID()`), `tabsSave` (ids and a placed run in one action), `itemRestore` (undo). Pure. |
-| `followups.ts` | What to do once a snapshot holds an id the view sent (`exists`, `itemPlacedAt`, `groupPlacedAt`, `settleFollowups`). Pure. |
-| `focus.ts` | Selectors for the elements the focus returns to, and `neighbourMoves` (the slots of Move up/down/left/right). Pure. |
-| `focusWhenReady.ts` | `useFocusWhenReady`: the editors' replacement for `autoFocus`, which waits out the inert page a closing menu leaves (below). |
-| `clickSuppressor.ts` | Keeps a drag from activating its source, through the release (below). |
-| `dismissTimer.ts` | The undo toast's countdown with separate pointer and focus holds. |
-| `flip.ts` | Records element positions before a snapshot and plays the settle after it. |
-| `useBoardDrag.ts` | Pointer drag for items, open tabs and groups. |
-| `InlineEditor.tsx` | The one inline text field: Enter commits, Shift+Enter breaks a line in a multiline field, Esc cancels, blur commits; `maxLength` caps it at the stored field's limit. |
-| `menuEntries.ts` | What every menu offers, as data: `itemEntries`, `groupEntries`, `spaceEntries`, `tabEntries`, `boardEntries` (below). Pure. |
-| `EntryList.tsx` | Draws a `MenuEntry` list with the public Mux `Menu` parts. |
-| `ItemMenu`, `EntityMenu`, `TabMenu` (in `TabsDrawer.tsx`) | The trigger and popup of the row, column or space, and open-tab menus; their items are `menuEntries.ts` lists. |
-| `contextMenuModel.ts`, `ContextMenu.tsx` | The right-click menu: which element a click or key press is about, whether the native menu stays, and the Mux menu opened at a point (below). `contextMenuModel.ts` is pure. |
-| `AddGroup.tsx` | The "+ Group" button that becomes a name field; used by the board's trailing column and by the empty space. |
-| `LoadFailed.tsx` | The notice for a failed load (below). |
-| `SpacesList`, `BoardColumn`, `ItemRow`, `TabsDrawer`, `SearchResults`, `EmptySpace`, `UndoToasts` | The parts of the screen. |
+| `Header.tsx` | Back to browser, breadcrumb and count, search, Grid and List toggle, Sort and New menus, the Info toggle (narrow window only). |
+| `FolderTree.tsx`, `treeNav.ts` | The folder tree and the tag list as one outline with a single tab stop; `treeNav.ts` is the pure key model. |
+| `Content.tsx`, `NodeItem.tsx`, `Favicon.tsx` | The listbox of tiles or rows. A node is a `div role="option"`; the listbox holds the focus and names the cursor with `aria-activedescendant`. |
+| `Inspector.tsx`, `Fields.tsx`, `CreateBookmark.tsx` | The details pane: one bookmark, one folder, a selection, a tag, or the new-bookmark form. `CommitField` and `TagsField` are its two field kinds. |
+| `TabsDrawer.tsx`, `useDrawerPresence.ts` | The open tabs drawer and the mounting that lets it play its exit. |
+| `FailedView.tsx`, `LoadFailed.tsx` | The notice for a failed load. |
+| `model.ts` | Pure: tree rows, folder choices, location fallback, content order, search, breadcrumb, tags, `parseBookmarkUrl`, favicon fallback, dates. |
+| `selection.ts` | Pure: click, Shift range, Cmd toggle, arrows, grid column count. |
+| `drop.ts` | Pure: drop slot from measured boxes (`contentDrop`), `indexForSlot`, `isMoveNoop`. |
+| `undo.ts` | Pure: the subtree a delete takes (`captureForRestore`), the `bookmarks/restore` action, the toast words. |
+| `followups.ts` | Pure: what to do once the mirror holds a GUID the view sent. |
+| `menuEntries.ts`, `EntryList.tsx`, `EntryMenu.tsx` | What every menu offers, as data; the Mux `Menu` parts that draw it; the trigger. |
+| `contextMenuModel.ts`, `ContextMenu.tsx` | Which element a click or key press is about, and the Mux menu opened at a point. `contextMenuModel.ts` is pure. |
+| `useBookmarkActions.ts` | Turns menu, key, inspector and drop intents into `bookmarks/*` actions and follow-ups. |
+| `useNodeDrag.ts`, `clickSuppressor.ts`, `flip.ts` | Pointer drag, the guard that keeps a drag from activating its source, and the reorder settle. |
+| `useVisibleFavicons.ts` | Requests icons for the nodes that scroll into view. |
+| `InlineEditor.tsx`, `focusWhenReady.ts`, `UndoToasts.tsx`, `dismissTimer.ts`, `focus.ts` | The inline rename, the focus helper for editors a menu opens, the undo toasts and their countdown, element selectors. |
 
-### Transient state
+### Regions
 
-Local to the view: the search text, one `editing` target (a space or group name, an item, an
-add row, "+ Space", "+ Group"), the drawer, one pending confirmation, the undo toasts and the
-waiting follow-ups. A show resets all of it (and puts the focus in the search field only when
-chrome allows, below); a hide also drops an unfinished edit and the toasts. The selected space
-is not local: `bookmarks/space/select` records `lastSpaceId` in tools, and the view shows
-`lastSpaceId`, else the first space.
+- **Header.** "Back to browser" at the left (below the narrow breakpoint only the chevron shows; its
+  `aria-label` and `title` stay "Back to browser"), the breadcrumb of the shown place (each crumb
+  navigates) with its count ("N items", separators not counted, or "N results"), the search field
+  (Cmd/Ctrl+F focuses and selects it), the Grid and List toggle (sends `bookmarks/setViewMode`), the
+  Sort menu and the New menu (Bookmark, Folder, Separator).
+- **Left column.** The four roots in Firefox's order (Mobile Bookmarks only while it holds an item),
+  folders expandable in place with a count each, then the tag list with counts. Selecting a tag
+  shows a virtual folder, "Tag: name", of every bookmark with it. A folder row and a tag row are
+  one outline. The footer "..." menu has Sort folder by name, Show open tabs and Import and
+  backup... ([Library hand-off](#entry-points-and-the-library-hand-off)).
+- **Content.** The shown folder's children in Places order, folders and separators included: tiles
+  (32 px icon, title, host or "N items", tags) or rows (Name, Address, Tags, Added). A separator is a
+  hairline. A `place:` bookmark is dimmed and read-only. An empty folder says "Empty folder" with New
+  bookmark and Show open tabs.
+- **Inspector.** One bookmark: Name, Address, Tags, Keyword, Folder with Move..., Added and Modified,
+  Open in panel, Open in tab, Copy URL and Delete. A line says "Tags apply to every bookmark of
+  this URL" when the URL has several. A folder: Name (not for a root), counts, Sort by name, Open all
+  in panels, Delete (not for a root). A selection: count, Move..., an "Add tag to all" field, Open
+  all in panels, Delete. A tag: its count, Open all in panels and Remove tag from all. Nothing
+  selected: the shown folder's details. `CommitField` changes nothing until Enter or blur, Esc puts
+  the text back, and a value the caller refuses (an address Bento cannot save, an empty folder name)
+  goes back marked invalid. The fields show what the mirror holds, so a refused change leaves the
+  old text. `TagsField` sends `bookmarks/setTags` on every change.
+- **New bookmark form.** New > Bookmark replaces the inspector with Name, Address and Tags and the
+  folder it goes in. Save sends one `bookmarks/create` with the tags and is enabled once
+  `parseBookmarkUrl` accepts the address (no scheme means https; http, https, file, about,
+  moz-extension, data and `place:` are accepted). An empty name becomes the host. New folder creates
+  "New folder" at the end and starts its rename; New separator creates one at the end. New is disabled
+  in a tag or a search.
+- **Open tabs drawer.** Off by default, opened from the tree footer menu or an empty folder. It lists
+  the tabs and panels of this window's active workspace with a Save here button each and "Save all
+  here" for the shown folder; both are disabled when the content cannot take a bookmark (a tag or a
+  search).
+
+### State
+
+Local to the view: the shown location (a folder or a tag), the selection, the search text, the sort
+(Manual, Name, Date added: view-only, sorted views drop separators and cannot reorder), the
+expanded tree folders, one rename, the new-bookmark form, the drawer, the inspector, the undo
+toasts, the right-click menu and the waiting follow-ups. Persistent state is not local: the view
+mode comes from the snapshot and everything else lives in Places. A location that no longer exists
+(a folder deleted elsewhere, a tag nothing carries any more) falls back to the Bookmarks Toolbar
+(`resolveLocation`); the shown folder is expanded in the tree. A show clears the search, rename,
+form, menu, follow-ups and any drag, and puts the focus in the search field when chrome allows; it
+keeps the location, selection, sort, drawer and inspector. A hide also drops the toasts. The
+document stays loaded while hidden, so the location survives until the extension reloads.
 
 ### Show and hide events
 
-Chrome dispatches `bento-bookmarks-show` with `detail: { focus: boolean }`: `focus: false`
-when something above the view (a prompt, another overlay) holds the focus. `showMayFocus`
-reads it (an event with no usable detail, as a story or a test sends, may focus; chrome's frame
-script also sends the event without a detail, and logs why, if it cannot build one), `useVisibilityTokens`
-returns it as `focusOnOpen` together with the show and hide counters, and `BookmarksView` takes
-it as `focusSearchOnOpen`: the show still resets the view, but the search field takes the focus
-only when it is true.
-
-### Load failure
-
-`snapshot.status === 'loadFailed'` renders `LoadFailed` instead of the frame: "Bookmarks couldn't
-load", a Retry button and Back to browser. Tools refuses every change and writes nothing in that
-state, so an editable board would look like it saves and not. Retry sends `bookmarks/requestSnapshot`,
-which makes tools read the storage again; the button reads "Retrying" until the next snapshot,
-which either replaces the notice or is a new failed one. Esc still closes the view.
+Chrome dispatches `bento-bookmarks-show` with `detail: { focus: boolean }`: `focus: false` when
+something above the view (a prompt, another overlay) holds the focus. `showMayFocus` reads it (an
+event with no usable detail, as a story or a test sends, may focus), `useVisibilityTokens` returns
+it as `focusOnOpen` together with the show and hide counters, and `BookmarksView` takes it as
+`focusSearchOnOpen`: the show still resets the view, but the search field takes the focus only when
+it is true.
 
 ### Esc order
 
-The document handles Esc itself (the chrome listener returns for this frame). One press does
-one thing: an open inline editor cancels, else a Mux menu (a "More actions" menu or the right-click
-menu) closes (it consumes its own Esc),
-else a search with text clears (the field's own handler), else a drawer that overlays the board
-(below the narrow-width breakpoint) closes, else the view closes. A drawer docked beside the
-board is left alone.
+The document handles Esc itself (the chrome listener returns for this frame). One press does one
+thing, in this order: an open rename editor cancels, else the new-bookmark form closes, else a
+non-empty search clears, else an inspector that overlays the content (narrow window) closes, else a
+drawer that overlays the content closes, else the view closes. A Mux menu (the right-click menu, a
+Sort, New or Move menu), a field's own Esc (`CommitField` puts the old text back, `TagsField` clears
+its input, the new-bookmark form closes itself, the search field clears itself) and an active drag
+take their Esc first. A panel docked beside the content is left alone.
 
-## Drag and drop
+### Narrow layout
 
-`useBoardDrag.begin` runs from `onPointerDownCapture` on item rows, open-tab rows and group
-headers. React Aria's `usePress` stops `pointerdown` from bubbling, so a bubble-phase handler
-never sees a press that starts on a Mux Button. Nothing happens until the pointer has moved
-4 px; only then does the hook take pointer capture, so a click, a double-click and a press on
-a hover action behave as before. A drag that crosses the threshold arms the click suppressor, which
-`isSuppressed` reads; see "Cancelled drags" below.
+The root is an inline-size container (`bento-bookmarks`). Below `68.75rem` (1,100 px at the 16 px
+root; a container query cannot read a token) the inspector and the drawer lift out of the grid and
+overlay the content's right edge, the Info toggle appears and opens the inspector, and the Back,
+Grid, List and Sort labels hide.
 
-While a drag is active, a `requestAnimationFrame` loop draws everything imperatively: a clone
-of the row follows the pointer, a one-pixel insertion line is placed from the measured column
-boxes (`drop.ts`), and the board autoscrolls near its edges. React renders nothing per move,
-and the line is positioned over the board, so rows never reflow while the pointer moves. The
-move commits on release. Esc, window blur, and a hide cancel without a commit.
+### Search
 
-Targets: an item or tab goes into any column at a slot, or onto the empty-space zone; a group
-goes between columns of the same space. A drop that would leave the order unchanged sends
-nothing (`isItemMoveNoop`, `isGroupMoveNoop`). A tab dropped at a slot is one `tabs/save` with
-`beforeId` and a client id, not a save followed by a move.
+A non-empty query replaces the content with results from all four roots, as rows with a Folder
+column: folders by title, bookmarks by title, address or tag, case-insensitive substring match,
+ranked title prefix, title, address, tag, and in tree order within a rank. The search text is
+deferred (`useDeferredValue`), a search cannot reorder or take a drop into its list, and a move onto
+a tree row still works. Enter or the Down key in the search field moves into the results.
+
+### Favicon requests
+
+`useVisibleFavicons` watches the `[data-bm-url]` nodes with an `IntersectionObserver` (240 px of
+look-ahead) and sends `bookmarks/favicons/request` in batches of at most 50, 60 ms after the first
+unknown URL, once per URL per document. A URL the mirror already answered for (an icon or `null`) is
+not asked again. A bookmark Firefox has no icon for shows the icon of an open tab of the same page
+when there is one, else a globe; a folder shows a folder glyph. `place:` bookmarks request nothing.
+
+### Undo
+
+Delete removes at once and offers "Deleted N" with Undo for 10 s (`UNDO_TOAST_MS`), at most three
+toasts, an older one leaving when a fourth arrives. Before sending `bookmarks/remove` the view copies
+the subtree from the mirror (`captureForRestore`); Undo sends one `bookmarks/restore` with it and
+selects the restored nodes when they show. A deletion over 2,000 nodes has no Undo. A second Undo is
+refused by tools (the GUIDs exist). The toasts are a Bento composite on Mux `Button`, `IconButton`
+and `Text`, not Mux `Toast`, which added about 7 KB gzip to every overlay document's cold start;
+`createDismissTimer` holds for the pointer over a toast and the focus inside it as two separate
+holds.
+
+### Load failure
+
+`snapshot.status === 'loadFailed'` renders `FailedView` instead of the frame: "Bookmarks couldn't
+load", a Retry button and Back to browser. Tools refuses every change in that state, so an editable
+view would look like it saves and not. Retry sends `bookmarks/requestSnapshot`; the button reads
+"Retrying" until the next snapshot, which either replaces the notice or is a new failed one. Esc
+still closes the view and the page's own right-click menu stays out. A `null` snapshot (tools has not
+answered yet) renders an empty busy container.
+
+## Drag and drop and keyboard
+
+### Drag
+
+`useNodeDrag.begin` runs from `onPointerDownCapture` on a node and on a drawer row. Nothing happens
+until the pointer has moved 4 px; only then does the hook take pointer capture, so a click, a
+double-click and a press on a button inside a row behave as before. A press with Shift, Cmd or Ctrl
+selects and never drags, and `data-bm-no-drag` marks parts that do not start one. The source is the
+selected nodes (a press inside a selection keeps it for the drag) or one open tab.
+
+While a drag is active a `requestAnimationFrame` loop draws everything imperatively: a clone of the
+pressed element follows the pointer (with a count for several nodes), a one-pixel insertion line is
+placed from the measured boxes (`drop.ts`), a folder under the pointer is marked
+`data-bm-drop-target`, and the list under the pointer autoscrolls near its top and bottom (48 px,
+14 px per frame). React renders nothing per move and rows never reflow. The move commits on release.
+Esc, `pointercancel`, window blur and a hidden document cancel without a commit.
+
+- **Targets.** A folder tile or row in the content, or a folder row in the tree, takes a drop
+  into it (appended; the middle half of a tile). A slot between nodes takes a drop only in a real
+  folder shown in Manual order; a tab dropped on a folder shown in another order is appended.
+- **Slots.** A slot is Places' own: the position in the folder as it is before the move, counted
+  from the first child, with the dragged nodes still in place. `bookmarks/move` takes it as `index`
+  and Places allows for the removal, so a drop below the node's own place needs no correction.
+  `indexForSlot` sends `null` (append) for a slot at or past the end.
+- **Skipped.** A drop that leaves the order unchanged (`isMoveNoop`), a folder dropped into itself
+  or a descendant, and nodes dropped into the folder they all sit in send nothing.
+- **Tabs.** A tab dropped at a slot is one `bookmarks/saveTabs` with `index` and a client GUID; a
+  tab dropped on a folder appends.
 
 ### Cancelled drags
 
-A Mux `Button` does not activate on the pointer release. React Aria's `usePress` waits for the
-click that follows and calls `onPress` from it; when that click never reaches its capture
-listener, it clicks the button itself 80 ms later. So the click is never swallowed (the earlier
-`stopPropagation` on it made that late click, which opened the link after a drop onto the
-source's own place), and the controls ask the suppressor instead: `ItemRow` checks
-`isSuppressed()` in `onActivate`. `clickSuppressor.ts` is armed when the drag starts, with the
-button still down, and stays armed whatever ends the drag. Esc, a lost window focus and a drop
-all leave it on through the release of that pointer (`pointerup` or `pointercancel` with its id)
-and a `RELEASE_GRACE_MS` (120 ms) after it, which covers the click and the fallback click. A
-new `pointerdown`, the window `blur`, `cancel()` (a show or hide) and unmount end it at once. Each
-gesture has a generation, and the release callback is bound to it: the timer of a drop that is
-still running when the next drag starts (inside the 120 ms) does nothing, so it cannot disarm the
-drag that is going on.
+A Mux `Button` does not activate on the pointer release. React Aria's `usePress` waits for the click
+that follows and calls `onPress` from it; when that click never reaches its capture listener, it
+clicks the button itself 80 ms later. So the click is never swallowed (stopping it made the late
+click open a link after a drop onto the source's own place), and the controls ask the suppressor
+instead: `isSuppressed()` is checked by the node's click and double-click handlers.
+`clickSuppressor.ts` is armed when the drag starts, with the button still down, and stays armed
+whatever ends the drag. Esc, a lost window focus and a drop all leave it on through the release of
+that pointer (`pointerup` or `pointercancel` with its id) and `RELEASE_GRACE_MS` (120 ms) after it,
+which covers the click and the fallback click. A new `pointerdown`, the window `blur`, `cancel()` (a
+show or hide) and unmount end it at once. Each gesture has a generation, so the timer of a drop that
+is still running when the next drag starts does nothing.
 
-Reorder settle: `recordFlip` stores the rects of `[data-bm-flip]` elements (the dragged row's
-start comes from the ghost) before the action goes out, and `playFlip` runs in a layout effect
-when the next snapshot arrives. It sets `data-bm-flipping`, whose transition is the `reveal`
-role on `transform`, and clears it with `afterMotion({ properties: ['transform'] })`. It does
-nothing under reduced motion and ends an unfinished settle before starting another.
+### Reorder settle
+
+`recordFlip` stores the rects of the `[data-bm-flip]` nodes (the dragged node's start comes from the
+ghost) before the action goes out, and `playFlip` runs in a layout effect when the mirror's nodes
+change. It sets `data-bm-flipping`, whose transition is the `reveal` role on `transform`, and clears
+it with `afterMotion({ properties: ['transform'] })`. It does nothing under reduced motion and ends
+an unfinished settle before starting another; recorded positions expire after 1.5 s.
 
 ### Follow-ups for created items
 
-The view never works out what it created from a snapshot diff. Every create carries a client id
-(`actions.ts`: `spaceCreate`, `groupCreate`, `itemCreate`, `tabsSave`, all `crypto.randomUUID()`;
-tools refuses an id that exists), and a follow-up is a `{ ready(snapshot), run() }` pair in a
-ref list that waits for that id (`followups.ts`, `settleFollowups` in an effect on the snapshot):
+The view never works out what it created from a mirror diff. Every create carries a client GUID
+(`newPlacesGuid()`: 9 random bytes as base64url, 12 characters; tools refuses one that exists), and
+a follow-up is a `{ ready(data), run() }` pair that waits for that GUID (`followups.ts`,
+`settleFollowups` in an effect on the mirror):
 
-- creating a space selects it once its id is in a snapshot (`bookmarks/space/select`);
-- a new group, a new row and the first saved tab (`tabs/save` takes `ids`, one per `tabIds`
-  entry) are scrolled into view; creating the first group of an empty space by keyboard
-  also focuses the new column's "Link, note or to-do" button, because the empty space's
-  "Group" button is gone by then;
-- a tab drop is one `tabs/save` with `beforeId` and `ids`; there is no follow-up move, so the
-  row never shows at the end first;
-- undo of a delete is one `item/create` with the item's own id and `done` for a to-do;
-- a keyboard move (below) waits for `itemPlacedAt` / `groupPlacedAt` and then focuses the
-  moved row's or column's menu trigger.
+- a new folder is selected, scrolled into view and renamed; a new separator or bookmark is selected
+  and scrolled into view;
+- saved tabs (`bookmarks/saveTabs` takes `guids`, one per tab id) are selected and the first is
+  scrolled into view, if any of them showed;
+- an Undo selects and scrolls to the restored nodes.
 
-A change another window or an import makes never matches an id the view generated, and
-a follow-up whose action was refused simply never fires. Show and hide clear the list.
+A change another window or an import makes never matches a GUID the view generated, and a
+follow-up whose action was refused simply never fires. Show and hide clear the list.
 
-### Keyboard alternatives to dragging
+### Keyboard
 
-Each pointer drag has a menu built from public Mux `Menu` parts, reached by Tab (the row
-trigger and the column menu show on `:focus-within`, and stay while their menu is open through
-`:has([aria-expanded='true'], [data-muxui-state-open])`):
-
-| Surface | Menu | Action sent |
-| --- | --- | --- |
-| Open tab in the drawer (`TabMenu`, "Save <title>") | Save to group: a submenu of the current space's groups, then "New group" | `tabs/save` at the end of the group (or `groupId: null`) |
-| Item row (`ItemMenu`, the "More actions" trigger) | Move, a submenu of Move to group (the other groups), Move up and Move down | `item/move` with `beforeId` from `neighbourMoves` |
-| Column header (`EntityMenu`) | Move left, Move right | `group/move` with `beforeId` from `neighbourMoves` |
-
-### Row actions
-
-A row has one hover action, the "More actions" trigger (`ItemMenu`, an ellipsis, `data-bm-item-menu`). Its
-menu is `itemEntries`: for a link Open in panel, Open in new tab and Copy link, then Edit, for a to-do
-Mark done (Mark not done once ticked), Move (the submenu above) and Delete (after a separator). The
-right-click menu on a row shows the same list. There is no separate Open in panel button: the row's own
-button opens a link in a panel (Mux `Button`, so Enter and Space open it too), and a note's button starts
-its edit. Five direct buttons covered most of a 236 px column, so titles and short notes disappeared
-under them; one trigger keeps the text readable.
-
-The trigger sits over the row's right end and paints no background. The text under it is masked
-out: the row text, the note text and the to-do text carry a `mask-image` while the row is hovered,
-holds the focus or has a menu open, and `data-bm-actions` marks rows that have an action (an item
-row or an open tab row; a search result has none, so no mask). The mask is a percentage of the
-masked element's own box, so each of those elements fills the row (`flex: 1 1 auto`); the
-trigger ends `--bento-bookmarks-actions-inset` (twice the focus ring width) short of the row's
-edge so its focus ring is not clipped by the column.
-
-A direction that is not possible (the first row up, the last column right) is a disabled item,
-and Mux skips disabled items when arrowing. `GroupSubmenu` shows a disabled item instead of an empty
-submenu when there is no other group. The groups handed to the menus are `groupChoices`, kept
-reference-stable by `stableChoices` so memoized rows and columns do not re-render on every
-snapshot. After a move the view records a FLIP like a drag does, and the follow-up refocuses the
-moved element, which is a new DOM node when it changed column.
+- **Content.** The listbox takes one tab stop. Arrow keys move the cursor (a grid moves by row with
+  Up and Down, a list ignores Left and Right), Home and End jump, Shift extends the range from the
+  anchor, Cmd/Ctrl+A selects all. Enter on one folder navigates into it; on bookmarks it opens
+  them as panels (Cmd/Ctrl+Enter as tabs) and closes the view. F2 renames one node that can be
+  renamed. Delete or Backspace deletes the selection; Backspace with nothing selected goes up a
+  folder. Menu and Shift+F10 open the right-click menu on the cursor's node.
+- **Tree.** One tab stop for folders and tags. Up, Down, Home and End move; Right opens a folder or
+  moves into it; Left closes it or moves to its parent; Enter and Space choose the row.
+- **No keyboard reorder.** Moving to another folder has a keyboard route (Move to... in the menus
+  and the inspector); changing a node's place inside its folder is by drag only, apart from Sort by
+  name.
 
 ### Context menus
 
-Firefox's page menu (Bookmark Page, Save Page As, Select All, View Page Source) means nothing in
-this view, so every `contextmenu` event in the document is handled by the root (`BookmarksView`;
-the failed-load root too). `routeContextMenu` (`contextMenuModel.ts`) walks up from the event target
-and decides:
+Firefox's page menu (Bookmark Page, Save Page As, View Page Source) means nothing in this view, so
+every `contextmenu` event in the document is handled by the root. `routeContextMenu`
+(`contextMenuModel.ts`) walks up from the event target and decides:
 
 | Target | What happens |
 | --- | --- |
-| A text field (`textarea`, or an `input` that takes text: the search field, every inline editor) | Nothing is intercepted: the native menu stays for cut, copy, paste and spelling. A checkbox or button input is not a text field. |
-| An element with actions: a row (`data-bm-item-id`), an open-tab row (`data-bm-tab-id`), a column (`data-bm-group-id`, header or empty column area), a space (`data-bm-space-id`), the board (`data-bm-board`: the boards strip, or an empty space's box) | `preventDefault`, then the Bento menu opens at the pointer. The nearest mark wins, so a row inside a column is a row. |
-| Anything else (the title, the toolbar, search results, the drawer header, the toasts, the open menu itself) | `preventDefault` and nothing opens. |
+| A text field (`textarea`, or an `input` that takes text: the search field, the inline editor, every inspector field) | Nothing is intercepted: the native menu stays for cut, copy, paste and spelling. |
+| An element with actions: a node (`data-bm-guid`), a tree folder row (`data-bm-tree-guid`), an open tab (`data-bm-tab-id`), the content's background (`data-bm-content`) | `preventDefault`, then the Bento menu opens at the pointer. The nearest mark wins. |
+| Anything else | `preventDefault` and nothing opens. |
 
 The menus are the `menuEntries.ts` lists the buttons use, so an action is defined once:
 
 | Element | Items |
 | --- | --- |
-| Link | Open in panel, Open in new tab, Copy link, Edit, Move (Move to group, Move up, Move down), separator, Delete |
-| Note | Edit, Move, separator, Delete |
-| To-do | Edit, Mark done or Mark not done, Move, separator, Delete |
-| Column (header or empty area) | Open all N in panels (only when it has links), Rename, Colour, Move left, Move right, separator, Delete group |
-| Space | Rename, Colour, separator, Delete space |
-| Open tab | Save to group (the groups, then New group) |
-| Board background | New group, and Save all open tabs to new group while tabs are open |
-
-Delete group and Delete space still ask in the Mux `Dialog`; Delete on a row still offers the undo
-toast; Edit, Rename and New group open the same inline editors as their buttons (New group is
-`onEdit({ kind: 'add-group' })`, the "+ Group" field), and a keyboard move refocuses the moved
-element. "Open all" is left out of a column with no links, in the column's "..." menu too.
+| Bookmark | Open in panel, Open in tab, Copy URL, Edit tags, Move to..., Remove tag "x" (inside a tag), separator, Delete. A `place:` bookmark: Move to... and Delete. |
+| Folder (content or tree) | Open all in panels, New bookmark, New folder, New separator, Sort by name, then for a non-root Rename, Move to..., separator, Delete. |
+| Separator | Delete. |
+| Several nodes | Open in panels, Add tag..., Move to..., Remove tag "x" (inside a tag), separator, Delete. |
+| Background | Bookmark, Folder, Separator (only in a real folder shown outside a search). |
+| Open tab | Save here, Save to... (an outline of every folder). |
 
 The menu is `ContextMenu.tsx`: a public Mux `Menu` with a controlled `open`, no trigger, and a
 `Menu.Popup` whose `anchorRef` is an empty absolutely positioned `span` the view places at the
-pointer (the recipe in the Mux README: a consumer-owned element at the point). The view fills the
-window, so the popup is an in-document popover and the chrome `menu` overlay is not used. It is
-modal like the other menus; Esc, a click outside and a choice close it, and the popup returns the
-focus to the element that had it when the menu opened. The open menu holds only the target's id:
-the items are rebuilt from the current snapshot, so a change shows at once and a target another
-window deleted closes the menu. A show or hide closes it.
+pointer (the recipe in the Mux README). The view fills the window, so the popup is an in-document
+popover and the chrome `menu` overlay is not used. It is modal like the other menus; Esc, a click
+outside and a choice close it. The open menu holds only the target's GUIDs: the items are rebuilt
+from the current mirror, so a change shows at once and a target another window deleted closes the
+menu. A show or hide closes it. Copy URL calls `navigator.clipboard.writeText` from the item's own
+click or key press; the shell manifest holds only `storage`, and Firefox allows `writeText` during
+user activation without `clipboardWrite`, which is unverified in a built Bento (manual step 18).
 
-Keyboard: the Menu key and Shift+F10 on a focused element route like a right-click on it
-(`routeContextKey`, a capture-phase `keydown` on the root) and open the menu below that element, so
-a row's button, a to-do's checkbox, a column's "..." button or a space's button works; the key's
-default is prevented so the native menu does not also open. Copy link calls
-`navigator.clipboard.writeText` from the menu item's own click or key press (its user activation).
-The shell manifest holds only `storage`; Firefox allows `writeText` during user activation without
-`clipboardWrite`, but that is unverified in a built Bento (manual step 14 checks it).
+### Inline editors and focus
 
-### Inline editors
+A rename uses `InlineEditor`: Enter commits, Esc cancels, blur commits, and `maxLength` is the title
+cap. A folder keeps its name rather than losing it to an empty rename. An editor a menu opened (Rename
+in a menu) mounts while the closing menu's popup still makes the rest of the page inert, and
+`focus()` on an inert field does nothing, which is all `autoFocus` tries. The view uses
+`focusWhenReady`, which focuses at once on an ordinary page and otherwise waits for the page to stop
+being inert plus one frame, so the menu's own focus return to its trigger does not take it back.
+After Enter or Esc on a rename, the focus returns to the content listbox.
 
-Every editor caps its field with `maxLength` from `BOOKMARK_LIMITS` (names 1,024, link title
-4,096, note and to-do text 32,768) and the link address with `MAX_URL_LENGTH`, so a value the
-editor accepts is one tools stores and undo can send back.
+## Entry points and the Library hand-off
 
-`EditHandler` is `onEdit(target | null, returnFocus?)`. An editor that ends by Enter or Esc closes
-with `returnFocus: true`: the view remembers which editor closed and, in a layout effect once it is
-gone, focuses `editReturnSelector(target)`: the row's first control, a column's "..." trigger, the
-space's button, the "Link, note or to-do", "+ Group" or "+ Space" button. An editor that ends because
-it lost focus (the user clicked or tabbed elsewhere) passes nothing and the focus stays
-where the user put it. The Enter that adds an item keeps the entry open, so the focus stays there.
+- **Open.** The command palette's "Open Bookmarks" Navigation command (`CommandPalette.tsx`, id
+  `nav:bookmarks`) calls `openBookmarksView()`; it is hidden in a private window and while the
+  manager is off. `Cmd/Ctrl+Shift+O` is Firefox's Show All Bookmarks key, retargeted by chrome to
+  toggle the view ([overlay-documents.md](overlay-documents.md#bookmarks-view)). The toolbar's
+  "Bookmarks" button and the popover's and menus' "Open in Bookmarks" send the same
+  `BENTO_OPEN_BOOKMARKS_<ts>` title. They open the view where it was; the title carries no folder.
+  There is no sidebar footer button: the footer keeps exactly five buttons
+  ([sidebar-native-surfaces.md](sidebar-native-surfaces.md#footer-buttons)).
+- **Close.** "Back to browser", Esc ([Esc order](#esc-order)), the key again, and opening a bookmark
+  (the actions close the view after sending the open).
+- **Library hand-off.** Import, export and backups stay in Firefox's Library. The tree footer menu's
+  "Import and backup..." calls `openLibrary()`, which sends `BENTO_OPEN_LIBRARY_<ts>` from the
+  bookmarks frame. Chrome (`openLibraryFromBookmarksView`) hides the view as a
+  `BENTO_CLOSE_BOOKMARKS` does, then calls
+  `PlacesCommandHook.showPlacesOrganizer('AllBookmarks')`. Only the bookmarks frame's title handler
+  routes it. It does not ask the setting, because the Library is Firefox's and stays available from
+  the app menu and the Bookmarks menu with the manager on or off; only the keyboard shortcut moves.
+- **Open tabs and panels.** `bookmarks/open` with `where: 'panel'` opens a new panel at the end of
+  the asking window's active workspace (the `panel/openAt` path, which the address bar and the
+  saved-panel favicons also use); `where: 'tab'` opens a new active tab.
 
-An editor a menu opened (Edit on a row, Rename on a column or space) mounts while the closing menu's
-popup still makes the rest of the page inert, and `focus()` on an inert field does nothing, which
-is all `autoFocus` tries. The editors call `useFocusWhenReady` instead: it focuses at once on an
-ordinary page, and otherwise waits for the page to stop being inert plus one frame, so the
-menu's own focus return to its trigger does not take the focus back. `Menu.Popup modal={false}`
-is not a way out: that menu no longer closes on a click outside it.
+## Turning the manager on
 
-## Undo toasts
+`BentoSettings.bookmarksEnabled` is **off by default**. It is an ordinary persisted Bento setting, so
+`bento-tools` owns it and every mirror is downstream. Turning it on does not copy, import or migrate
+anything, because the bookmarks are Firefox's; turning it off hides Bento's surfaces and gives
+Firefox's back. Two things flip with it: the **view** (the command palette entry and
+`Cmd/Ctrl+Shift+O`) and the **save popover and bookmarks toolbar** (the star, `Cmd/Ctrl+D` and the
+toolbar strip, [below](#saving-pages-and-the-bookmarks-toolbar)).
 
-Deleting an item removes it at once and offers Undo for 6 s (`UNDO_TOAST_MS`). Undo is one
-`bookmarks/item/create` from `itemRestore`: the item's fields in its old slot (before the
-sibling that followed it), a to-do with its `done`, and the item's own id (it no longer exists), so
-a second Undo is refused and cannot make a copy. It gets a new creation time. A keyboard Undo
-refocuses the restored row, because the button that had the focus is gone. The toasts are the
-Bento composite `UndoToasts` on Mux `Button`, `IconButton` and `Text`, not Mux `Toast`: Mux Toast
-added about 7 KB gzip to the cold start of every overlay document. The countdown is
-`createDismissTimer`: the pointer over the toast and the focus inside it are separate holds, and the
-countdown restarts in full only when neither holds. A toast leaves through `afterMotion` on the
-`dismiss` role, and at most three show; a fourth removes the oldest. Deleting a group or space
-asks first, in a Mux `Dialog`, and is not undoable.
-
-## Entry points
-
-- The command palette's "Open Bookmarks" Navigation command (`CommandPalette.tsx`, id
-  `nav:bookmarks`) calls `openBookmarksView()` and is hidden in a private window and while the
-  Bookmarks manager is off. There is no
-  sidebar footer button: the footer keeps exactly five buttons
-  ([sidebar-native-surfaces.md](sidebar-native-surfaces.md#footer-buttons)). `Cmd/Ctrl+Shift+O` is handled by
-  chrome ([overlay-documents.md](overlay-documents.md#bookmarks-view)).
-
-## Turning the manager off
-
-`BentoSettings.bookmarksEnabled` (default `true`) is the opt-out. It is an ordinary
-persisted Bento setting, so `bento-tools` owns it and every mirror is downstream:
-
-1. **Tools.** `SettingsStore` keeps it in the sparse `bento.settings` overrides (stored only
-   while `false`). `_shared/settings-rules.ts` lets the Settings palette write it
-   (`settings/update`, boolean only, from a regular or a private window: the setting is
-   profile-wide), and `_shared/export-schema.ts` accepts it in a stored patch and a backup
-   file. A backup exports it with the other overrides when it is off, an import applies it
-   with the rest of the settings, and Reset Bento turns it back on. When it changes,
-   `background.ts` re-sends `panels/sync` for every shown workspace, like the other
+1. **Tools.** `SettingsStore` defaults it to `false` and keeps it in the sparse `bento.settings`
+   overrides, so it is stored only while it is `true`. `_shared/settings-rules.ts` lets the Settings
+   palette write it (`settings/update`, boolean only), and `_shared/export-schema.ts` accepts it in
+   a stored patch and a backup file. A backup exports it with the other overrides only when it is
+   on, an import applies it with the rest of the settings, and Reset Bento returns it to off. When
+   it changes, `background.ts` re-sends `panels/sync` for every shown workspace, like the other
    chrome-bound settings.
-2. **Shell.** `useSettingsStore` mirrors it. `forwardPanelsToChrome` (`bridge/useToolsPort.ts`)
-   adds `bookmarksEnabled` to the `BENTO_PANELS` payload. The command palette document reads the
-   store and leaves `nav:bookmarks` out while it is `false` (a missing snapshot counts as on).
-   The Settings palette row is the "Bookmarks manager" switch in the Workspaces category
-   (`settingsCatalog.ts`, `categories.ts`, `rows.ts`, description in `settingsCopy.ts`'s
-   `TOGGLE_DESCRIPTIONS`), shown in regular windows only, with a matching entry in the command
-   palette's `settingsIndex.ts`.
+2. **Shell.** `useSettingsStore` mirrors it. `forwardPanelsToChrome` (`bridge/useToolsPort.ts`) adds
+   `bookmarksEnabled` to the `BENTO_PANELS` payload. The command palette reads the store and
+   leaves `nav:bookmarks` out unless it is `true`; a missing snapshot counts as off
+   (`useBookmarkManagerOn` and the palette default to `false`). The Settings row is the "Bookmarks
+   manager" switch in the Workspaces category (`settingsCatalog.ts`, `categories.ts`, `rows.ts`,
+   description in `settingsCopy.ts`), shown in regular windows only, with a matching entry in the
+   command palette's `settingsIndex.ts`.
 3. **Chrome.** `handlePanelsTitle` hands the value to `applyChromeBookmarksEnabled`
-   ([overlay-documents.md](overlay-documents.md#bookmarks-view)): while it is off
-   `showBookmarksView` refuses every path (title routes, the key, the toggle), an open view
-   closes, and `Cmd/Ctrl+Shift+O` opens Firefox's Library again.
+   ([overlay-documents.md](overlay-documents.md#bookmarks-view)). `currentBookmarksEnabled` starts
+   `false`, so a window that has not heard from tools yet behaves as with the manager off. While it is
+   off, `showBookmarksView` refuses every path (title routes, the key, the toggle), an open view
+   closes, the popup is hidden, `Cmd/Ctrl+Shift+O` opens Firefox's Library again, the star,
+   `Cmd/Ctrl+D` and the toolbar are Firefox's, and the panel header stars use Places directly.
+   `isBentoBookmarksActive` (on and not a private window) is the gate every other chrome path asks.
 
-The Bookmarks document does not react: chrome never shows it while the manager is off, and it
-keeps receiving snapshots, so turning the manager on again shows the same spaces, groups and
-links. Nothing is deleted or migrated in either direction, and `bookmarks/*` actions are still
-served (a window that has the view open for the instant before chrome hears about the change
-can still save). A window that has not heard from tools yet assumes the default (on).
-- The size ceiling for the document is the overlay target (200 KB gzip cold start):
-  `bookmarks` is in that list in `scripts/check-size-budgets.mjs`.
+The three fallbacks (`useBookmarkManager.ts`, `CommandPalette.tsx`, the mount script's
+`currentBookmarksEnabled`) and `DEFAULT_SETTINGS` must agree.
+
+### Turning the manager off
+
+The documents do not react: chrome never shows the view while the manager is off, and the mirror
+keeps receiving events, so turning the manager on again shows the same bookmarks. `bookmarks/*`
+actions are still served (a window that has the view open for the instant before chrome hears of the
+change can still save). Nothing is deleted in either direction, and the Library, History and
+Downloads are unaffected.
 
 ## Saving pages and the bookmarks toolbar
 
 With the manager on, in a regular window, the bookmark star, `Cmd/Ctrl+D` and the bookmarks toolbar
-work on the Bento store. Private windows and the opt-out keep Firefox's Places paths unchanged
-(the sidebar toggle title, the panel header star's Places toggle, the native toolbar).
+work on Places through the same mirror. Private windows and the opt-out keep Firefox's own paths
+unchanged (the native star panel through the original `PlacesCommandHook.bookmarkPage`, the panel
+header star's Places toggle, the native toolbar items).
 
-- **Source of truth.** The Bento store in `bento-tools`. No new action or stored field: a save is
-  `bookmarks/group/create` (only when the target space has no group, "Unsorted", client id) and
-  `bookmarks/tabs/save` with a client id; edits are `item/update`, `item/move`, `item/delete`; the
-  toolbar's space menu is `bookmarks/space/select`, so it moves the shared `lastSpaceId` (the view and
-  every window's toolbar follow).
-- **Default target** (`defaultSaveTarget`, `src/bookmarks/links.ts`): in the current space, the group
-  of its newest link, else its first group, else a new "Unsorted". A URL matches a link by
-  `urlKey` (`new URL(u).href`, fragment kept); the popover edits the newest match.
-- **Documents.** Two new shell entries, both reading the store mirror themselves (`initToolsPort`
-  with the `bookmarks` family), so chrome passes only ids and anchors, never favicons. Neither
-  mirrors tabs or panels: the edit popover's tab id, URL and title come in the chrome open request,
-  and the sidebar-only `BENTO_BOOKMARKED_TABS` hook, which reads the tabs mirror, lives in its own
-  module (`src/bookmarks/useBookmarkedTabsSignal.ts`) so these entries do not import it:
-  - `bookmarks-popup` (overlay created on first open, full-window transparent host): the edit
-    popover (Mux `Popover`, Name `TextField`, Space and Group `SelectNative`, Remove, Done) and the
-    group, Spaces and overflow menus (Mux `Menu`). Components in `components/BookmarkPopup/`.
-  - `bookmarks-toolbar` (persistent frame in `#PersonalToolbar`, the panel trailer pattern): group
-    buttons for `lastSpaceId`, the space button, the overflow button and the empty hint. Components
-    in `components/BookmarksToolbar/`.
-- **Bridges** (contract in `bridge/bookmarkPopup.ts`; chrome side in
-  [overlay-documents.md](overlay-documents.md#bookmark-popup-and-toolbar)):
-  - Shell to chrome titles: `BENTO_BOOKMARK_POPUP_OPEN:` (sidebar or toolbar frame, frame-local
-    anchor), `BENTO_BOOKMARK_POPUP_CLOSE:` (popup frame), `BENTO_OPEN_BOOKMARKS_<ts>` (popup frame,
-    Open in Bookmarks), `BENTO_BOOKMARKED_TABS:` (sidebar: the tab ids whose URL is saved, for the
-    panel header star).
-  - Chrome to documents: `ui/bookmarkPopup/open` on `bento-shell-bus` (document-local, window
-    stamped, anchor in host coordinates), and the sidebar-address bus message
-    `bookmark-popup-request` for `Cmd/Ctrl+D` and the other `PlacesCommandHook.bookmarkPage` entries.
-    The row answers with an `edit` open when its star is laid out; otherwise chrome anchors the
-    popover at the active panel after the timeout.
-  - Popup to toolbar and sidebar: `opened` and `closed` notices on `bento-bookmark-popup-bus` drive
-    the pressed state.
-- **Toolbar visibility.** The root attribute `bento-bookmarks-toolbar` swaps Firefox's toolbar
-  contents for the Bento frame; `Cmd/Ctrl+Shift+B` and the visibility pref (Bento default
-  `never`) are Firefox's own and unchanged. The frame is created the first time the toolbar shows.
-- **Toolbar look and motion.** The toolbar is a rounded strip over the panel column, not a row
-  under the top bar: its top lines up with the sidebar's workspace switcher, its left and right
-  edges with the panels (the panel strip's gutters, in every sidebar mode), its corners use the
-  panels' radius and it is one panel gap above them. Showing it grows the strip and shrinks the
-  panels' height in one motion (the reveal spring pair) while the sidebar stays still; its buttons
-  slide and fade in, and out faster on the dismiss pair on a hide. Reduced motion shows and
-  hides at once. The geometry, alignment source, motion and pitfalls are in
+- **Source of truth.** Places. No new action or stored field: a save is `bookmarks/create` with a
+  client GUID, and edits are `update`, `move`, `setTags`, `setDefaultFolder` and `remove`.
+- **Which pages.** The ones the shell's `isSavableUrl` accepts: http, https and file. Chrome opens
+  nothing for any other page, from any entry point (`isBentoSavableUrlSpec`, kept in step by hand).
+- **The star.** The sidebar star is filled when the mirror has a bookmark at the page's `urlKey`
+  (`new URL(u).href`) in any folder. The sidebar reports the tab ids with a saved URL to chrome
+  (`BENTO_BOOKMARKED_TABS:`, `useBookmarkedTabsSignal`) so the chrome-drawn panel header stars fill;
+  it sends nothing while the manager is off, the window is private or the snapshot is not ready.
+- **Documents.** Two shell entries, both reading the mirror themselves (`initToolsPort` with the
+  `bookmarks` family), so chrome passes only GUIDs and anchors, never favicons. Neither mirrors tabs
+  or panels: the edit popover's tab id, URL and title come in the chrome open request, and the
+  sidebar-only `BENTO_BOOKMARKED_TABS` hook, which reads the tabs mirror, lives in its own module
+  (`src/bookmarks/useBookmarkedTabsSignal.ts`) so these entries do not import it:
+  - `bookmarks-popup` (overlay created on first open, full-window transparent host): the save popover (Mux
+    `Popover`) and the toolbar's folder and overflow menus (Mux `Menu`). Components in
+    `components/BookmarkPopup/`.
+  - `bookmarks-toolbar` (persistent frame in `#PersonalToolbar`, the panel trailer pattern):
+    the toolbar row. Components in `components/BookmarksToolbar/`.
+
+### The save popover
+
+Opening it saves the page unless it is already bookmarked: the popover is the confirmation, not a
+question. It is `EditPopover`, with the save logic in `saveFlow.ts` and the field state in
+`useEditFields.ts`.
+
+- **Save.** On an unsaved URL, the first ready snapshot makes one `bookmarks/create` in the default
+  folder (`snapshot.defaultFolderGuid`, else the Bookmarks Toolbar when that folder is gone) with a
+  client GUID, titled with the page title or its address. Until the node reaches the mirror the
+  popover shows "Saving to <folder>"; if it does not arrive within 3 s (`SAVE_ACK_MS`) the popover
+  closes and a later ask saves again. A module-level ledger, keyed by page, makes a second ask while
+  the first save is in flight (`Cmd/Ctrl+D` twice, the star during a save) reuse its GUID.
+- **Existing bookmark.** On a URL that is already bookmarked, it edits the copy in the default folder,
+  else the first by tree order. It never creates a second one. A bookmark that was shown and later
+  disappears (removed in the Library) closes the popover.
+- **Name.** A `TextField` that commits on Enter or blur (`nameCommit.ts` keeps one change in flight).
+- **Folder.** A Mux `SelectNative` of every folder in tree order, indented (the Bookmarks Toolbar,
+  Bookmarks Menu and Other Bookmarks, and Mobile Bookmarks only when it holds something). Choosing one
+  sends `bookmarks/move` (appended) and `bookmarks/setDefaultFolder`, so the next save, and Firefox's
+  own star panel, use that folder; Mobile Bookmarks is not a default. The field shows the choice until
+  the mirror catches up.
+- **Tags.** A `TextField` with removable tokens and suggestions. Enter or a comma adds the typed text,
+  pasted text with commas adds several, Backspace in the empty input removes the last token. The
+  suggestions are the five most used known tags the bookmark lacks, filtered by what is typed.
+  Tags belong to the URL, so the popover says "Tags apply to every bookmark of this URL" when it has
+  several.
+- **Leaving.** Done, a click outside, and chrome hiding the host (a resize, a tab change) all commit
+  what is half typed and keep the save. Esc drops an uncommitted name and the text in the tag input,
+  then closes. Remove sends `bookmarks/remove` for that bookmark and closes without committing.
+  "Open in Bookmarks" in its header hides the popup and opens the view.
+- **Failure.** With `status: 'loadFailed'` the popover says "Bookmarks couldn't load, so this page
+  was not saved." with Retry and Done. With no snapshot at all it closes after 3 s.
+
+### The toolbar
+
+- **Contents.** The Bookmarks Toolbar folder in Places order. A bookmark is a button with its icon and
+  title that sends `bookmarks/open` (a panel). A folder is a button that asks for a `folder` popup. A
+  separator is a vertical hairline. A `place:` bookmark is disabled. A trailing "Bookmarks" button
+  opens the view. An empty folder shows "Bookmarks Toolbar is empty".
+- **Folder menu.** A Mux `Menu` of the folder's children: a subfolder opens as a submenu, a subfolder
+  in that as a second submenu, and a subfolder below that is an item that opens the view
+  (`MENU_SUBMENU_DEPTH`, `menuModel.ts`). Only the top-level menu ends with "Open all in panels"
+  (`bookmarks/openAll`, disabled with no openable bookmarks) and "Open in Bookmarks". An empty
+  folder lists a disabled "Empty".
+- **Overflow.** Every entry stays in the row; one that does not fit gets `data-bm-out` (out of the
+  layout and the tab order, still measurable). `visibleEntryCount` turns the measured widths into
+  how many fit, a `ResizeObserver` re-measures, and `splitToolbar` moves a separator that would end
+  the row out with the rest. The overflow button asks for an `overflow` popup listing the hidden
+  GUIDs, with no separator at either end.
+- **Favicons.** Requested once per URL per document (`useRequestFavicons`, a module-level set, at most
+  64 per request); a popup menu level asks when it mounts.
+- **Visibility.** The root attribute `bento-bookmarks-toolbar` swaps Firefox's toolbar contents for
+  the Bento frame; `Cmd/Ctrl+Shift+B` and the visibility pref (Bento default `never`) are Firefox's
+  and unchanged. The frame is created the first time the toolbar shows.
+- **Look and motion.** The toolbar is a rounded strip over the panel column, not a row under the top
+  bar: its top lines up with the sidebar's workspace switcher, its left and right edges with the
+  panels (the panel strip's gutters, in every sidebar mode), its corners use the panels' radius and it is one panel gap above them. Showing it grows
+  the strip and shrinks the panels' height in one motion (the reveal spring pair) while the sidebar
+  stays still; its buttons slide and fade in, and out faster on the dismiss pair on a hide. Reduced
+  motion shows and hides at once. The geometry, alignment source, motion and pitfalls are in
   [address-entry.md](address-entry.md#bookmarks-toolbar-strip).
-- **Not built.** Dropping links or tabs on the toolbar; address-bar results from the Bento store
-  (`AddressSearch.ts` still searches Places).
+
+### Bridges
+
+Contract in `bridge/bookmarkPopup.ts`; the chrome side is in
+[overlay-documents.md](overlay-documents.md#bookmark-popup-and-toolbar).
+
+- **Shell to chrome titles.** `BENTO_BOOKMARK_POPUP_OPEN:` (the sidebar or the toolbar frame, with a
+  frame-local anchor and a request of kind `edit { tabId, url, title }`, `folder { guid }` or
+  `overflow { guids }`; chrome validates the kind, the GUID shape and the anchor),
+  `BENTO_BOOKMARK_POPUP_CLOSE:` (popup frame), `BENTO_OPEN_BOOKMARKS_<ts>` (popup and toolbar,
+  Open in Bookmarks) and `BENTO_BOOKMARKED_TABS:` (sidebar).
+- **Chrome to documents.** `ui/bookmarkPopup/open` on `bento-shell-bus` (document-local, window
+  stamped, anchor in host coordinates), and the sidebar-address bus message
+  `bookmark-popup-request` for `Cmd/Ctrl+D` and the other `PlacesCommandHook.bookmarkPage` entries.
+  The row answers with an `edit` open when its star is laid out; otherwise chrome anchors the
+  popover at the active panel after the timeout.
+- **Popup to toolbar and sidebar.** `opened` and `closed` notices on `bento-bookmark-popup-bus` drive
+  the pressed state of the button that asked.
+
+**Not built.** Dropping links or tabs on the toolbar; address-bar results from the mirror
+(`AddressSearch.ts` still searches Places through `browser.bookmarks.search`); import, export and
+backups in the view (they stay in the Library).
 
 ## Manual verification
 
-1. Bento window, regular: press `Cmd+Shift+O` (or run "Open Bookmarks" from the command palette). The sidebar and panels give way
-   to the view; the toolbar strip stays and joins the view's surface.
-2. Add a space, a group, a link (paste `example.com`), a note and a `[] to-do`. Edit each inline;
-   Esc cancels, Enter commits. Delete the link and press Undo in the toast.
-3. Drag a link to another column, a column to another position, and a row from the Open tabs
-   drawer into a column. The insertion line must not move any row; the dropped row glides into
-   place.
-4. Narrow the window below about 1200 px: the spaces fold to dots and the drawer overlays the
-   board. Esc closes the drawer first, then the view.
-5. Search with text: results span all spaces; Esc clears the field.
-6. Open a private window: no palette command, and `Cmd+Shift+O` opens Firefox's Library.
-7. Light and dark colour mode and a non-default workspace theme.
-8. Keyboard only: Tab to a row, then Tab again to its "More actions" button and open it with Enter. Edit
-   puts the focus in the field (Esc returns it to the row); Open in new tab opens the link; Move
-   opens a submenu: pick Move down and Move to group, and the focus stays on the moved row's
-   "More actions" button. Open an open tab's menu in the drawer and Save to group; open a column's
-   "..." menu and Move left and Move right. Hover a row, a short note and a long title: the text
-   stays readable beside the button, and a focused button on a short note hides none of it.
-9. Drag a row, press Esc while holding the button, then release over the same row: the link must
-   not open. Do the same by dropping a row onto its own place.
-10. Rename a group with Enter, and with Esc: the focus returns to its "..." button. Start an
-    edit and click the search field: the field keeps the focus.
-11. Delete a to-do that is ticked and Undo: it returns ticked in its place. Tab to Undo and
-    wait 10 s: the toast stays until the focus leaves it.
-12. In a space with no groups, click "Group", type a name and press Enter.
-13. With a prompt or another overlay holding the focus, open the view: the search field does not
-    take it.
-14. Settings, Workspaces, Bookmarks manager Off: "Open Bookmarks" is gone from the command palette,
-    `Cmd+Shift+O` opens Firefox's Library, and the sidebar and panels are as before. With the view
-    open and Settings opened over it (command palette, Open Settings), turning it Off closes the
-    view under Settings with its usual fade and leaves Settings open. Turn it On: the command and
-    `Cmd+Shift+O` open the view again, with every space, group and link still there. Repeat in a
-    second window: its view closes and its key changes without a restart. Quit and relaunch with
-    it Off: the setting and the Library key hold.
-15. Right-click a link, a note, a to-do, a column header (and the empty part of a column), a space, an
-    open tab in the drawer, and the board background (between and beside the columns, and in an empty
-    space). Each opens the menu listed under "Context menus" at the pointer, with no Firefox page menu.
-    Copy link puts the address on the clipboard (paste it into the search field); Mark done ticks the
-    to-do; New group opens the "+ Group" field; Delete group asks first.
-16. Right-click the search field and an open inline editor: the native menu (cut, copy, paste,
-    spelling) shows. Right-click the title, the toolbar and the drawer header: nothing shows, and
-    no Firefox page menu either.
-17. Tab to a row's button, a column's "..." button and a space, press Shift+F10 (or the Menu key):
-    the menu opens under it; Esc returns the focus to that element.
-18. Resize below about 1200 px: the Back button shows only its chevron, and a screen reader or the
-    tooltip still calls it "Back to browser"; wide, it reads "Back to browser".
-19. Bento window, regular, manager on: press the sidebar star on a web page. The star fills and the
-    popover opens under it with the page title, the current space and its newest link's group.
-    Rename and press Enter, change Group, press Done: the view shows the link there.
-20. Press `Cmd+D` on a saved page with the page focused, then with the sidebar collapsed: the popover
-    opens at the sidebar star, then at the top right of the active panel. Esc after typing a new
-    name closes it and keeps the old name. Remove deletes the link and the star empties.
-21. In a split layout, the panel header star of each panel fills for saved pages and opens the
-    popover at that star.
-22. Press `Cmd+Shift+B`: the Bento toolbar shows the current space's groups. Open a group menu, open a
-    link, use Open all in panels, switch space from the right menu (the view follows), narrow the
-    window until the overflow button appears, and open an empty space for the hint. Watch the
-    toggle itself (`Cmd+Shift+B` on and off, with the toolbar set to show in Firefox's bookmarks
-    toolbar menu): the strip grows under the top bar while the panels shrink in one motion, the
-    buttons slide and fade in, and the sidebar does not move at any frame (watch the workspace
-    switcher and the splitter); off is the reverse. At rest the strip's top is level with the
-    workspace switcher's, its left and right with the main panel's (with two side panels, with
-    none, with the sidebar collapsed to the rail, and hidden), the gap below equals the gap
-    between two panels, and its corners follow the panel corner radius setting. With Reduce
-    motion on in the system settings, both toggles are instant.
-23. Repeat 19 and 22 in a private window and with the manager off: Firefox's star, `Cmd+D` and native
-    toolbar work as before.
-24. Check that the macOS window buttons stay visible and the window still drags from the top strip
-    while the popover and the toolbar menus are open and after they close.
+Unit tests cover the mirror, the burst logic, the validators, the view's pure modules and the popup's
+save flow. They cannot reach Places or the chrome host, so verify these in a built app. Steps 1 to
+11 are the Library interop, the part only a real Places can prove.
+
+1. **terminal**: build and launch with a profile that survives a relaunch. After a change to
+   `bento-tools` or `bento-shell` source:
+   ```sh
+   pnpm --filter @bento/tools build && pnpm --filter @bento/shell build && pnpm run import
+   mkdir -p "$HOME/bento-test-profiles/bookmarks"
+   engine/obj-bento/dist/Bento.app/Contents/MacOS/bento --new-instance --jsdebugger --profile "$HOME/bento-test-profiles/bookmarks"
+   ```
+   After a change under `src/browser/`, `patches/` or `prefs/`, run `pnpm run build` instead of the
+   first line. A change to the experiment takes the first line, plus a `bento-tools` manifest
+   version bump when the schema changed. Quit and relaunch after either: the tools background and
+   the experiment evaluate once.
+2. **Bento window**, first launch of the profile (manager off): press `Cmd+Shift+O`. Firefox's Library
+   opens as its own window; close it. Open the command palette and search "Bookmarks": there is no
+   "Open Bookmarks". Press the sidebar star on `https://example.com`: Firefox's native star panel
+   opens. Press `Cmd+Shift+B`: Firefox's own bookmarks toolbar shows; press it again to hide it.
+3. **Bento window**: open Settings from the command palette (Open Settings), go to Workspaces and
+   turn "Bookmarks manager" On. Close Settings.
+4. **Bento window**: press `Cmd+Shift+O`. The view opens over the window, the toolbar strip stays
+   and the controls slide out of it. The tree lists Bookmarks Toolbar (selected), Bookmarks Menu
+   and Other Bookmarks, and no Mobile Bookmarks. The command palette now has "Open Bookmarks".
+5. **Bento window**: in the tree footer, open the "..." menu and choose "Import and backup...". The
+   view fades out and Firefox's Library opens on All Bookmarks. Leave the Library open.
+6. **Library window**: select Bookmarks Toolbar and create a folder named "Lib folder" (Organize,
+   New Folder). Open it and add a bookmark (Organize, New Bookmark) named "Lib one" at
+   `https://example.com/one`, with tags `alpha, beta` and keyword `lib1`.
+7. **Bento window**: press `Cmd+Shift+O` again. Without a reload the toolbar folder shows "Lib
+   folder"; open it: "Lib one" is there. The tag list at the bottom of the tree lists alpha and beta
+   with a count of 1. Select "Lib one": the inspector shows both tags and the keyword `lib1`.
+8. **Bento window**: in the inspector, remove the beta token, type `gamma` in the tag input and
+   press Enter, then change Keyword to `lib2` and press Enter.
+9. **Library window**: select Tags in the left pane: alpha and gamma are listed, beta is not. Open
+   "Lib one"'s properties: keyword `lib2`. **Bento window**: type `lib2` in the address bar and
+   press Enter: `https://example.com/one` opens. Then edit tags in the Library and see them in the
+   view without reloading.
+10. **Library window**: right-click Bookmarks Toolbar in the left pane and choose Sort By Name (this
+    reorders the stored bookmarks; the Views menu's Sort only changes the Library's own display).
+    **Bento window** (view open behind it): the order of the toolbar folder changes to match,
+    arriving as moves with no reload and no flash of an empty folder.
+11. **Library window**: Import and Backup, Import Bookmarks from HTML..., choose a file with more
+    than 100 bookmarks (Export Bookmarks to HTML from a profile that has them). **Bento window**,
+    view open: within about half a second of the import finishing the tree, counts and tags update
+    once, and no row is missing. Then Import and Backup, Restore, Choose File..., pick a text file
+    renamed `.json`: Firefox reports the error and the view keeps showing the tree Places holds.
+12. **Bento window**: default folder agreement. Press the star on `https://example.org`: the star
+    fills, the popover shows "Saving to Bookmarks Toolbar", then the form ("Saved to Bookmarks
+    Toolbar"). Set Folder to "Lib folder" and press Done. Open Settings and turn the manager Off, then
+    press the star on `https://example.net`: Firefox's native panel opens with the folder "Lib
+    folder". Choose Other Bookmarks there and press Done. Turn the manager On, press `Cmd+Shift+O`
+    and then Esc (opening the view re-reads the default folder), and press the star on
+    `https://example.com/three`: the popover says "Saved to Other Bookmarks".
+13. **Bento window**, view open: drag "Lib one" above another item in its folder, then onto a folder
+    tile, then onto a folder row in the tree. After each, **Library window** shows the same folder
+    and order. Press Esc mid-drag: nothing moves. Drop an item on its own place and drag a folder
+    onto itself: nothing is sent and nothing flickers. Drag with several items selected (Shift-click
+    a range).
+14. **Bento window**: delete a folder that holds tagged bookmarks (select it, Delete), then press
+    Undo within 10 s. The folder returns at the same position with its bookmarks; the inspector's
+    Added dates are unchanged; **Library window** shows the same tags and keywords. Delete the last
+    bookmark of a tag and see the tag leave the tree.
+15. **Bento window**: tree footer "..." menu, Show open tabs. Drag a tab onto a folder tile and onto a
+    gap between tiles (it lands there), press "Save here" on another, then "Save all here".
+    Internal pages (`about:`) are not listed. With a tag selected, both buttons are disabled.
+16. **Bento window**: type text in the search field. Results come from every folder with their folder
+    path, title prefixes first. Esc clears the search; Esc again closes the view. Open a bookmark
+    from a result (Enter, then Enter).
+17. **Bento window**: resize the window below 1,100 px. The inspector is gone and an Info toggle
+    shows; the drawer, when open, overlays the content. Esc closes the inspector or drawer first,
+    then the view. Back to browser shows only its chevron.
+18. **Bento window**: keyboard only. Tab into the tree and use the arrow keys, Left and Right to
+    close and open folders. Tab into the content: arrows (grid and list), Home, End, Shift+arrows,
+    Cmd+A, Enter, Cmd+Enter, F2, Delete, Backspace on nothing selected. Shift+F10 opens the menu
+    under the cursor's node and Esc returns the focus. Choose Copy URL and paste into the search
+    field (the clipboard path is unverified without `clipboardWrite`).
+19. **Bento window**: right-click a bookmark, a folder, a separator, several selected items, a tree
+    folder, an open tab and the empty background: each opens the menu listed under "Context
+    menus" at the pointer, with no Firefox page menu. Right-click the search field: the native menu.
+    Right-click the header: nothing shows.
+20. **Bento window**: open a folder with 200 or more bookmarks (step 11's import) and scroll:
+    icons appear as rows enter view. Bookmark a page you have visited (an icon) and a `data:` page
+    (a globe).
+21. **Bento window**: switch to List, quit and relaunch the same profile (step 1's launch command):
+    the view reopens in List. Switch back to Grid.
+22. **Bento window**, toolbar and popover: press `Cmd+Shift+B`. The strip grows under the top bar
+    while the panels shrink in one motion; the sidebar does not move. It shows the Bookmarks
+    Toolbar folder: bookmarks as buttons, folders as menus (Open all in panels, Open in Bookmarks),
+    a separator (Library: right-click, New Separator) as a hairline, and a "Bookmarks" button that
+    opens the view. Narrow the window until the overflow button appears. A bookmark added to the
+    folder in the Library appears at once. Create a saved search in the Library (a `place:` item):
+    its button is disabled. Empty the folder: "Bookmarks Toolbar is empty".
+23. **Bento window**: press `Cmd+D` on a saved page with the page focused, then with the sidebar
+    collapsed: the popover opens at the sidebar star, then at the top right of the active panel. Type
+    a new name and press Esc: it closes and keeps the old name. Remove deletes the bookmark and
+    the star empties. In a split layout the panel header star of each saved page is filled.
+24. **Bento window**: open a private window. `Cmd+Shift+O` opens Firefox's Library, the command
+    palette has no "Open Bookmarks", the star, `Cmd+D` and the toolbar are Firefox's, and Settings
+    has no Bookmarks manager switch.
+25. **Bento window**: with the view open, open Settings over it (command palette, Open Settings) and
+    turn Bookmarks manager Off: the view closes and Settings stays. `Cmd+Shift+O` opens the Library,
+    the star and toolbar are Firefox's.
+    Turn it On: the Bento ones return without a restart. Quit and relaunch with it Off: the
+    setting and the Library key hold.
+26. **Bento window**: check the macOS window buttons stay visible and the window still drags from the
+    top strip while the view, the popover and the toolbar menus are open and after they close.
 
 ## Pitfalls
 
-- A `pointerdown` handler on a row never fires when the press starts on a Mux Button.
-  Use the capture phase (`onPointerDownCapture`), and take pointer capture only after the
-  threshold, or the click that follows never reaches the button.
-- Hover actions sit over the end of a row without a background. A solid or gradient fill
-  that differs from the row's hover tint shows as a lighter patch; the row text under the
-  actions is masked out instead. The mask uses `mask-size` and `mask-position` lengths with no
-  `var()` inside the gradient stops, which `scripts/mount-motion.test.mjs` rejects.
-- Mux `Checkbox` has a hover/press gradient tint over an unregistered custom property, so it
-  does not cross-fade with the theme; it is recorded in `MUX_GRADIENT_RESIDUAL` in
-  `scripts/mount-fade-css.test.mjs` (a to-do checkbox under the pointer only).
-- Mux paints several neutral fills as solids that no Bento rule asked for: the unchecked
-  `Checkbox` box (raised neutral-10, neutral-98 in dark), a selected `ToggleButton` (neutral-80, and
-  neutral-90 under the pointer), and every field (`--muxui-field-bg`, neutral-5; the `SearchField`
-  also has a dark-scheme rest fill of its own that ignores that variable). The view overrides each
-  (`--muxui-field-bg` on `.bento-bookmarks` and on the save popover, `--muxui-component-checkbox-indicator-background`
-  on `.bento-bookmarks__todo-box`, scoped rules for the toggle and the search input) with the
-  `--bento-bookmarks-*-fill` tokens. A new Mux control in these components needs the same check:
-  read its `background-color` at rest, hovered and pressed, in light and dark, and tint any solid
-  neutral. The note bar (`--bento-bookmarks-note-bar-fill`) has a dark weight in `bento-tokens.css`
-  because Mux's `border-strong` is neutral-26 in light and a much lighter step in dark.
-- A row's actions are one 24 px trigger (small control size) because five buttons covered most of
-  a narrow row; do not add direct buttons back. A masked element's `mask-size` percentage is of
-  its own box: a note text that shrink-wrapped to 70 px was masked from `100% - 88px`, fully
-  invisible with its Edit button focused. Every masked text element fills the row.
-- Never `stopPropagation` the click that follows a drag. React Aria fires `onPress` from that
-  click, and when it does not see one it clicks the target itself 80 ms later, after the
-  suppression has ended (see "Cancelled drags").
-- Find what a create made by its client id, never by diffing the snapshot (the earlier pending
-  create took any new item in the group, so a concurrent create or an import was mistaken for the
-  follow-up's own item, and an undo could tick or move an unrelated row).
-- The hover-action text mask belongs to rows that say they have actions (`data-bm-actions`); a
-  search result row has none, so its title is not faded under buttons that do not exist.
-- A row's actions are hidden until hover or focus inside the row. An open menu moves the focus
-  into its popup, so the actions (and the mask) also stay while `:has([aria-expanded='true'])`
-  matches, or the trigger would vanish under its own menu.
-- Reordering rows in the DOM drops the focus from the moved element; a keyboard move refocuses it
-  once the snapshot shows it placed.
+### Data layer
+
+- Places reports no sibling reindex and no event for the descendants of a removed folder, and a Library
+  "Sort by name" arrives as one move per child. `PlacesMirror` keeps indexes dense and drops subtrees
+  itself, and `removed` in a delta lists top-level nodes only, so a consumer drops the subtree. A new
+  write path must go through Places and let its events update the mirror; never edit the mirror from
+  an action.
+- Two index meanings. The index in `onMoved` and in a `PlacesNode` is the node's final position. The
+  `index` of `moveToFolder` (and so of `bookmarks/move` and `saveTabs`) is the drop slot counted before
+  the move, with `-1` appending. Places allows for the removal, so do not pre-correct a slot for a
+  node moving down inside its own folder; a correction there shifts every drop by one.
+- A burst drops events until Places is quiet (500 ms, each event of any kind pushes it back) or a
+  restore ends, then replaces everything with a snapshot. Nothing that only a delta carries survives
+  a burst, so state a document needs must also be in the snapshot. A restore `failed` also reloads, so
+  a corrupt file leaves the real tree on screen.
+- The shell applies `removed` before `upserts`. A node removed and put back in one delta must end up
+  present.
+- Tags belong to a URL, not a bookmark, and `promiseBookmarksTree` returns them as a comma-separated
+  string, so a tag cannot contain a comma. Changing a bookmark's URL drops its tags and keyword in the
+  mirror. The popover splits pasted text at commas; the inspector's tag field silently rejects a tag
+  with a comma.
+- `browser.bookmarks.getTree()` hides the tags root and `getChildren` and `getSubTree` walk the whole
+  subtree on each call. Read the tree once (`bentoPlaces.getTree`) and never per folder.
+- An experiment method must throw `ExtensionError`; a plain `Error` reaches the extension with a hidden
+  message. A schema change needs a `bento-tools` manifest version bump, because the schema is cached by
+  version. The Places listeners must exist only while a context listens.
+- `page-icon:` cannot load in the extension process, so icons travel as data URLs. `favicon-changed`
+  fires for every page, not only bookmarked ones; the store acts only on a cached URL that has a
+  bookmark. A `null` icon is cached and shown as a globe until Firefox reports a change.
+- `insertTree` (Undo) inserts one node at a time and is not atomic. The top-level parents must exist,
+  so an Undo after the parent folder was deleted elsewhere logs a warning and changes nothing, and a
+  failure part way leaves part of the subtree. Tags and keywords are applied after every bookmark
+  exists, once per URL.
+- The default folder is refreshed only by a full read, by `bookmarks/setDefaultFolder` and by
+  `bookmarks/requestSnapshot`. Firefox's own star panel (a private window, or the manager off) changes
+  the pref without an event, so a popup document that was not asked since then can save into the
+  older folder. The view asks on every show, so opening it refreshes the folder for everyone.
+- Every `requestSnapshot` reply is a full snapshot to the regular audience, so each view show rebuilds
+  the indexes in every shell document that reads bookmarks. Deltas keep the rest of the time cheap.
+- `bookmarks/open` does not wait for earlier opens, and `panel/openAt` reads the insert position
+  before it creates the tab, so several concurrent opens can land out of order. Only `openAll`,
+  which opens one panel after another, keeps a folder's order; a multi-selection or a tag opens
+  through one `bookmarks/open` per bookmark.
+- `savedPanelsFolderGuid` is in the snapshot and not in deltas; nothing in the view reads it yet.
+- Never read `bento.bookmarks.v1` again. The prototype's data is deliberately discarded.
+- Keep the schemes in step by hand: tools opens and saves http, https, file and about
+  (`urls.ts`), the drawer lists http, https and file (`isSavableUrl`), and chrome opens the popover
+  for http, https and file (`isBentoSavableUrlSpec`). `create` and `update` accept more
+  (moz-extension, data, `place:`), but `open` never follows them.
+- A private window must not receive `bookmarks/*` events. They are in `WORKSPACE_BOUND_EVENTS` and sent
+  to the regular audience; a new event type needs both.
+
+### View
+
+- Start a drag from `onPointerDownCapture` and take pointer capture only after the 4 px threshold, so a
+  click or double-click on a node still reaches its handlers. React Aria's `usePress` stops
+  `pointerdown` from bubbling for a Mux button, so a bubble-phase handler on a row or drawer entry
+  never sees a press that starts on one; parts that must not start a drag carry `data-bm-no-drag`.
+- Never `stopPropagation` the click that follows a drag. React Aria fires `onPress` from that click,
+  and when it does not see one it clicks the target itself 80 ms later, after the suppression has
+  ended (see "Cancelled drags").
+- Find what a create made by its client GUID, never by diffing the mirror (an earlier pending create
+  took any new item, so a concurrent create or an import was mistaken for the follow-up's own item).
+- A drop slot is a Places index only in a real folder shown in Manual order, with separators counted.
+  In a sorted view, a search or a tag the shown order is not Places' order, so those views take drops
+  into a folder only (`reorderable`).
 - A Mux `Menu` is modal: while its popup is open or exiting, the rest of the page is `inert`. An
-  editor opened by a menu item (Edit, Rename) could not take the focus then (`autoFocus` tries
-  once and fails silently, leaving an unfocused field), and the menu's focus return to its trigger
-  would take it a frame later; see `useFocusWhenReady` above.
-- The column list clips at its edge (`overflow-x: hidden`), so a trigger flush with the row's end
-  has its focus ring cut; the actions are inset by the ring's width and offset.
-- Never `preventDefault` a `contextmenu` event whose target is a text field: the native menu is the
-  only route to paste and spelling there. `routeContextMenu` checks the target itself, not its
-  ancestors, because a row's editor is a text field inside an element that has actions.
+  editor opened by a menu item (Rename) could not take the focus then (`autoFocus` tries once and fails
+  silently), and the menu's focus return to its trigger would take it a frame later; see
+  `focusWhenReady`. `Menu.Popup modal={false}` is not a way out: that menu no longer closes on a click
+  outside it.
+- Never `preventDefault` a `contextmenu` event whose target is a text field: the native menu is the only
+  route to paste and spelling there. `routeContextMenu` checks the target itself, not its ancestors,
+  because an inline editor is a text field inside an element that has actions.
 - The context menu's anchor is positioned relative to the view root (`position: absolute`, from the
   event's client coordinates minus the root's rect), never `fixed`: the root is a size container, which
   makes it the containing block of fixed descendants, and in a story the view is not at the window's
   origin.
 - Two module files whose names differ only in case (`ContextMenu.tsx` and `contextMenu.ts`,
-  `MenuEntries.tsx` and `menuEntries.ts`) collide for TypeScript on a case-insensitive disk; the
-  pure modules are `menuEntries.ts` and `contextMenuModel.ts`, the components `EntryList.tsx` and
+  `MenuEntries.tsx` and `menuEntries.ts`) collide for TypeScript on a case-insensitive disk; the pure
+  modules are `menuEntries.ts` and `contextMenuModel.ts`, the components `EntryList.tsx` and
   `ContextMenu.tsx`.
+- Mux paints several neutral fills as solids that no Bento rule asked for: every field
+  (`--muxui-field-bg`, neutral-5; the `SearchField` also has a dark-scheme rest fill of its own that
+  ignores that variable) and a selected `ToggleButton` (neutral-80, and neutral-90 under the pointer).
+  The view overrides each (`--muxui-field-bg` on `.bento-bookmarks` and on the save popover, scoped
+  rules for the toggle and the search input) with the `--bento-bookmarks-*-fill` tokens. A new Mux
+  control needs the same check: read its `background-color` at rest, hovered and pressed, in light and
+  dark, and tint any solid neutral.
+- A selected Mux `ToggleButton` under the pointer tints with a gradient over an unregistered custom
+  property, so it does not cross-fade with the theme; it is recorded in `MUX_GRADIENT_RESIDUAL` in
+  `scripts/mount-fade-css.test.mjs`.
+- A transition a view rule writes on its own (the tree chevron, a drawer row's save button, the reorder
+  settle) replaces the document-wide colour fade, so it needs a `[data-bento-mode-fade]` twin in
+  `theme/document-base.css` that appends `var(--bento-mode-fade-colours)`.
+- The listbox is one tab stop with `aria-activedescendant`; a node takes no tab stop of its own, and
+  the DOM focus stays on the listbox when the order changes, so a reorder needs no focus repair.
+- Opening a bookmark closes the view. A selection or a tag opens each bookmark with its own action
+  and closes at once; a failed open is not reported.
+
+### Popover and toolbar
+
+- A second ask for the same page can reach the popup document between the create and the mirror
+  showing it (`Cmd/Ctrl+D` twice, the star while a save is in flight). The save ledger is at module
+  scope, keyed by page, so the repeat reuses the first GUID; an entry lives until the mirror shows it
+  or 3 s pass. Without it the page is saved twice.
+- A folder chosen in the popover is a move and a `setDefaultFolder` (not for Mobile Bookmarks, which
+  Firefox never stores as a default). Moving without the second action leaves the native star panel
+  and the next save on the old folder.
 - The shell-action frame script runs in the sidebar frame and calls `content.focus()` for `ui/*`
   actions; it skips `ui/bookmarkPopup/`, or opening the popup would pull the focus back to the
   sidebar. Chrome focuses the popup frame itself, like the menu overlay.
-- Every popup close sends `BENTO_BOOKMARK_POPUP_CLOSE`, including after Open in Bookmarks, where
-  chrome has already hidden it: chrome drops a close whose `popupId` is not the active one, so it
-  never moves the focus twice.
-- The save target follows the current space, not the newest link anywhere: after a space switch in
-  the toolbar, a save landing in the previous space's group read as lost.
-- A chrome hide can land before the popup document accepts the open or mounts (chrome presents the
-  host first, and the open message and React's subscription come later), so the popup document
-  follows `bento-host-presentation` from startup (`observeHostPresentation`) and `useHostHidden`
-  closes at once when the host was hidden after the latest open's show; subscribing only after the
-  mount left the star pressed with the popup invisible.
-- The edit popover's invisible anchor is a Mux `Button`, which keeps the md control's minimum
-  height (36px) even when sized to the 24px star rect, so the popover opened 12px low; the anchor
-  overrides `min-block-size`.
+- Every popup close sends `BENTO_BOOKMARK_POPUP_CLOSE`, including after Open in Bookmarks, where chrome
+  has already hidden it: chrome drops a close whose `popupId` is not the active one, so it never moves
+  the focus twice.
+- A chrome hide can land before the popup document accepts the open or mounts (chrome presents the host
+  first, and the open message and React's subscription come later), so the popup document follows
+  `bento-host-presentation` from startup (`observeHostPresentation`) and `useHostHidden` closes at once
+  when the host was hidden after the latest open's show; subscribing only after the mount left the
+  star pressed with the popup invisible.
+- The popover's invisible anchor is a Mux `Button`, which keeps the md control's minimum height (36px)
+  even when sized to the 24px star rect, so the popover opened 12px low; the anchor overrides
+  `min-block-size`.
+- A menu with no data has nothing to dismiss it: the popup closes a folder or overflow request when the
+  load failed, the folder is gone or nothing is left to list, or the transparent overlay would stay up.
+- A subfolder past the menu depth opens the view, not that folder; the open title carries no folder.
+
+### Settings
+
+- `bookmarksEnabled` defaults to off in `DEFAULT_SETTINGS`, `useBookmarkManager.ts`, `CommandPalette.tsx`
+  and the mount script's `currentBookmarksEnabled`. These were `true` in the prototype; a fixture or a
+  fallback that still says `true` shows the manager before the first `BENTO_PANELS` arrives.
+- The setting is stored only while on (sparse overrides) and a backup exports it only while on, so an
+  absent key means off.

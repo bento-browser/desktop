@@ -831,46 +831,49 @@ instead, and the rules for doing it are in
 ### Bookmarks view
 
 The Bookmarks view (`components/BookmarksView/`, see [technical/bookmarks.md](technical/bookmarks.md))
-uses Mux `Button`, `IconButton`, `Text`, `SearchField`, `ToggleButton`, `Checkbox`, `Menu`
-(Root, Trigger, Popup, List, Item, Submenu, Separator), `Dialog`, `Input.Input` and
+uses Mux `Button`, `IconButton`, `Text`, `SearchField`, `TextField`, `ToggleButton`,
+`ToggleButtonGroup`, `Menu` (Root, Trigger, Popup, List, Item, Submenu, Separator), `Input.Input` and
 `TextArea.TextArea`. Its conventions:
 
 - **Layout in `bento.components`, Mux overrides unlayered.** Mux paints some control rules
-  outside a layer, so the view's overrides for a Mux control (a ghost button that left-aligns
-  its content, a row button that paints no fill because the row paints the hover) sit unlayered
-  at the end of `BookmarksView.css`, scoped by a Bento class and the Mux class
+  outside a layer, so the view's overrides for a Mux control (the Back button that left-aligns its
+  content, the search input, a suggestion chip, a token's remove button, the tag input, the selected
+  toggles) sit unlayered at the end of `BookmarksView.css`, scoped by a Bento class and the Mux class
   (`.bento-bookmarks__back.muxui-button`). Layout, surfaces and motion stay in the layer.
 - **Container query for the narrow mode.** The root is an inline-size container
-  (`bento-bookmarks`); below `75rem` (1200 px at the 16 px root; a container query cannot read
-  a token) the spaces fold to colour dots and the drawer overlays the board.
+  (`bento-bookmarks`); below `68.75rem` (1,100 px at the 16 px root; a container query cannot read
+  a token) the inspector and the open tabs drawer lift out of the grid and overlay the content, the
+  Info toggle appears, and the Back, Grid, List and Sort labels hide.
+- **The content is a native listbox, not Mux parts.** Tiles and rows are `div role="option"` inside one
+  `role="listbox"` that holds the focus (`aria-activedescendant`): product-specific selection, drag
+  and context handlers, the native HTML the layered design system allows. Icons are per-icon
+  `lucide-react` through `BentoIcon`. A node's states are tints: `--bento-surface-hover` on hover,
+  `--bento-surface-active` when selected or a drop target, the focus ring (`--bento-focus-ring-width`
+  in the workspace accent) on the cursor node while the listbox has keyboard focus,
+  `--bento-bookmarks-readonly-opacity` for a `place:` bookmark and `--bento-bookmarks-dragging-opacity`
+  for the nodes being dragged.
 - **Undo toasts are a Bento composite, not Mux `Toast`.** `UndoToasts` is built on `Button`,
   `IconButton` and `Text`. Mux Toast added about 7 KB gzip to the cold start of every overlay
   document, and the view needs one toast kind. It enters on `reveal`, leaves on `dismiss`
-  through `afterMotion`, and its countdown (`dismissTimer.ts`) holds for the pointer over it and
-  for the focus inside it as two separate holds, so leaving with the pointer does not expire a
-  toast whose Undo is focused.
-- **Confirmation is a Mux `Dialog`.** Deleting a group or space needs one question and one
-  answer, so no `AlertDialog` is used.
-- **No Mux drag.** Row, tab and column drag is a pointer hook (`useBoardDrag`) that begins in the
-  capture phase, because Mux Buttons stop `pointerdown` from bubbling. The ghost clone, insertion
-  line and autoscroll draw imperatively from one `requestAnimationFrame` loop. A Mux Button
-  fires `onActivate` from the click after the release (React Aria `usePress`), so a drag must
-  never `stopPropagation` that click: the row's `onActivate` asks `isSuppressed()` instead, which
-  stays true from the start of the drag through the release, however the drag ended.
-- **Menus use the public `Menu` parts, drawn from data.** A row's "More actions" (`ItemMenu`: for a
-  link Open in panel, Open in new tab and Copy link, then Edit, for a to-do Mark done, a Move submenu
-  of Move to group, Move up and Move down, and Delete), an open tab's "Save to group" (`TabMenu`), a
-  column's and a space's "..." (`EntityMenu`: Rename, Colour, and for a column Open all, Move left and
-  Move right) are `Menu.Root`, `Trigger`, `Popup`, `List`, `Item`, `Separator` and, for submenus (Move,
-  Colour and the group lists), `Submenu` (an item and a popup). What each offers is a `MenuEntry` list
-  built in `menuEntries.ts` and drawn by `EntryList.tsx`, so the "..." menus and the right-click menu
-  never drift: add an action to the builder, not to a menu. Their triggers carry
-  `.bento-bookmarks__more`, are sized as `--bento-control-size-sm` and show with the row's
-  actions; a menu that is open keeps its row's actions and text mask through
-  `:has([aria-expanded='true'], [data-muxui-state-open])`. An impossible direction is a disabled
-  `Menu.Item`. The popups stay modal (`modal={false}` stops them closing on an outside click), so
-  an editor a menu item opens takes the focus through `useFocusWhenReady`, not `autoFocus`: the
-  closing popup keeps the page inert.
+  through `afterMotion`, stays 10 s, and its countdown (`dismissTimer.ts`) holds for the pointer over
+  it and for the focus inside it as two separate holds, so leaving with the pointer does not expire a
+  toast whose Undo is focused. Deleting needs no confirmation, so the view uses no `Dialog`.
+- **No Mux drag.** Node and open-tab drag is a pointer hook (`useNodeDrag`) that begins in the capture
+  phase, because Mux buttons stop `pointerdown` from bubbling. The ghost clone, insertion line and
+  autoscroll draw imperatively from one `requestAnimationFrame` loop. A Mux `Button` fires
+  `onActivate` from the click after the release (React Aria `usePress`), so a drag must never
+  `stopPropagation` that click: the handlers ask `isSuppressed()` instead, which stays true from the
+  start of the drag through the release, however the drag ended.
+- **Menus use the public `Menu` parts, drawn from data.** The header's Sort and New menus, the
+  inspector's Move menu, the tree footer's "..." menu and the right-click menu are `Menu.Root`,
+  `Trigger`, `Popup`, `List`, `Item`, `Separator` and, for submenus (Move to, Save to), `Submenu`.
+  What each offers is a `MenuEntry` list built in `menuEntries.ts` and drawn by `EntryList.tsx`, so
+  the buttons and the right-click menu never drift: add an action to the builder, not to a menu. A
+  trigger is `EntryMenu`, a native `Menu.Trigger` button styled as a quiet button
+  (`.bento-bookmarks__menu-button`, `.bento-bookmarks__more`, sized `--muxui-control-size-sm`). The
+  popups stay modal (`modal={false}` stops them closing on an outside click), so an editor a menu item
+  opens takes the focus through `focusWhenReady`, not `autoFocus`: the closing popup keeps the page
+  inert. A disabled item is a disabled `Menu.Item`, and Mux skips it when arrowing.
 - **A context menu is a controlled `Menu` at a point.** The Bookmarks view replaces the page's
   right-click menu with `ContextMenu.tsx`: `Menu.Root` with `open` and `onOpenChange`, no
   `Menu.Trigger`, and a `Menu.Popup` whose `anchorRef` is an empty, absolutely positioned
@@ -880,64 +883,62 @@ uses Mux `Button`, `IconButton`, `Text`, `SearchField`, `ToggleButton`, `Checkbo
   fields keep the native menu, an element with actions gets its list, anything else gets nothing.
   Reuse this shape for another context menu in an extension page that fills its window; a popup that
   must leave the window goes through the chrome `menu` overlay instead.
+- **Fields and tags.** The inspector's fields are Mux `TextField`s wrapped by `CommitField`, which
+  changes nothing until Enter or blur. The tag field is a bordered box (`.bento-bookmarks__tag-box`)
+  of removable tokens (a `Text` and an `IconButton` in a span) and a bare `Input.Input`
+  (`.bento-bookmarks__tag-input.muxui-input`, which drops Mux's own box so the tag box draws the
+  field). Suggestions are small `ghost` `Button`s with a dashed outline: not a tag yet. The rename
+  editor (`InlineEditor`) is a bare input styled like the sidebar's rename field
+  (`.bento-bookmarks__field`).
 - **Neutral fills on a surface are colour-mix tints; the base and floating surfaces stay opaque.**
-  This holds for the view, the save popover's form and the toolbar. A row, space, "..." trigger,
-  button state, menu highlight, drop target, field, unchecked to-do box, selected toggle and note
-  bar paints a translucent `color-mix` of `--muxui-semantic-color-neutral-90` into `transparent`
-  (`neutral-100` for the toggle's hover), never a solid neutral, so it reads through whatever is
-  under it like the toolbar strip does. Rows, spaces, "..." triggers and the empty-space drop
-  target use `--bento-surface-hover` and `--bento-surface-active`, as does a column's tonal "+"
-  (`.bento-bookmarks__add-item`, a ghost `Button` whose `--muxui-button-background` is set to
-  `--bento-surface-hover` at rest, so Mux's hover and press rules still repaint it); Mux `neutral` and `ghost`
-  buttons and the menu's `.muxui-menu__focus` highlight are already tints of the neutral. The rest
-  are `--bento-bookmarks-{field,checkbox,toggle-selected,toggle-selected-hover,note-bar}-fill`
-  (and `-toolbar-fill` for the strip) in `bento-tokens.css`, each weighted so its tint over
-  `--bento-brand-bg` matches the solid it replaced within about 3 RGB steps in light and dark
-  (field: none, since the old fill was the page colour itself, so its outline alone marks it;
-  checkbox 3.5%; toggle 90% and 92%; note bar 18%, 62% in dark). Mux's own defaults are overridden
-  where Mux has a property (`--muxui-field-bg` on `.bento-bookmarks` and on the popover,
-  `--muxui-component-checkbox-indicator-background` on `.bento-bookmarks__todo-box`) and by a scoped
-  rule where it has none (the selected `ToggleButton`, the `SearchField` input, whose dark rest
-  fill ignores `--muxui-field-bg`). Opaque on purpose: the page (`--bento-brand-bg` on `html`,
-  `body`, `#root` and `.bento-bookmarks`, which must cover the browser underneath), the drawer
-  where it overlays the boards (below 1200 px), and the floating layers whose content must not show
-  what is behind them (menus, the popover, the confirmation dialog, undo toasts, the drag ghost).
-  Colour fills (space and group dots, the workspace accent, danger) are not neutral and stay solid.
-  Check a change by reading `getComputedStyle(...).backgroundColor` (and `::before` and `::after`)
-  of every element in the three components' Ladle stories at rest, hovered and pressed, in light
-  and dark: no alpha-1 neutral should be left outside that list.
-- **Colour tokens.** The seven space and group colours are `--bento-bookmark-color-{gray,red,
-  orange,yellow,green,blue,purple}` in `bento-tokens.css` (the Mux reference hues at step 60;
-  gray is the semantic neutral). Dimensions come from `--bento-bookmarks-*` tokens; the row or
-  column being dragged dims to `--bento-bookmarks-dragging-opacity`.
-- **One hover action, without a background.** A row has a single action, its "More actions"
-  trigger, never a row of buttons: five buttons covered most of a 236 px column. The trigger paints
-  no fill and ends `--bento-bookmarks-actions-inset` (twice `--bento-focus-ring-width`) short of the
-  row's edge so its focus ring is not clipped by the column. The row text under it is masked out
-  with three `mask-image` layers whose lengths come from `mask-size` and `mask-position`, not from
-  gradient stops, because the fade check (`scripts/mount-fade-css.test.mjs`) and the motion check
-  read every `var()` inside a gradient. `canvas` is an opaque system colour keyword: only the alpha
-  matters. The mask applies only to rows that declare an action with `data-bm-actions` (an item row
-  or an open tab row), so search result rows, which have none, keep their full text. The mask's
-  percentages are of the masked element's own box, so the row text, note text and to-do text each
-  fill the row; a shrink-wrapped short note would otherwise be masked from its own edge.
+  This holds for the view, the save popover's form and the toolbar. A tile, row, tree row, "..."
+  trigger, button state, menu highlight, drop target, field and selected toggle paints a translucent
+  `color-mix` of `--muxui-semantic-color-neutral-90` into `transparent` (`neutral-100` for the
+  toggle's hover), never a solid neutral, so it reads through whatever is under it like the toolbar
+  strip does. Nodes, tree rows, drawer rows and the drop target use `--bento-surface-hover` and
+  `--bento-surface-active`; Mux `neutral` and `ghost` buttons and the menu's `.muxui-menu__focus`
+  highlight are already tints of the neutral. The rest are
+  `--bento-bookmarks-{field,toggle-selected,toggle-selected-hover}-fill` (and `-toolbar-fill` for the
+  strip) in `bento-tokens.css`, each weighted so its tint over `--bento-brand-bg` matches the solid it
+  replaced within about 3 RGB steps in light and dark (field: none, since the old fill was the page
+  colour itself, so its outline alone marks it; toggle 90% and 92%). Mux's own defaults are overridden
+  where Mux has a property (`--muxui-field-bg` on `.bento-bookmarks` and on the popover) and by a
+  scoped rule where it has none (the selected `ToggleButton`, the `SearchField` input, whose dark rest
+  fill ignores `--muxui-field-bg`). Opaque on purpose: the page (`--bento-brand-bg` on `html`, `body`,
+  `#root` and `.bento-bookmarks`, which must cover the browser underneath), the inspector and the
+  drawer where they overlay the content (below 1,100 px), and the floating layers whose content must
+  not show what is behind them (menus, the popover, undo toasts, the drag ghost). Colour fills (the
+  workspace accent, danger) are not neutral and stay solid. Check a change by reading
+  `getComputedStyle(...).backgroundColor` (and `::before` and `::after`) of every element in the
+  three components' Ladle stories at rest, hovered and pressed, in light and dark: no alpha-1 neutral
+  should be left outside that list.
+- **Tokens.** Dimensions come from `--bento-bookmarks-*` tokens in `bento-tokens.css`, shared by the
+  view, the popover and the toolbar: `-tree-width`, `-inspector-width`, `-drawer-width`, `-bar-height`,
+  `-search-width`, `-toast-width`, `-tile-min-width`, `-tile-min-height`, `-tile-icon-size`,
+  `-list-columns`, `-favicon-size`, `-row-min-height`, `-tag-input-min`, `-chevron-size`,
+  `-readonly-opacity` and `-dragging-opacity`. The prototype's space and group colours
+  (`--bento-bookmark-color-*`) and its dot size are gone: Places has no colours.
 - **Reorder settle.** `[data-bm-flipping]` carries a `transform` transition on the `reveal`
   role; `flip.ts` ends it with `afterMotion({ properties: ['transform'] })` and skips it under
-  reduced motion.
-- **Mux gradient residual.** A hovered or pressed Mux `Checkbox` (the to-do rows) tints with a
-  gradient over an unregistered custom property, so it does not cross-fade with the theme; it is
-  listed in `MUX_GRADIENT_RESIDUAL` in `scripts/mount-fade-css.test.mjs`.
+  reduced motion. This and the tree chevron's rotation and the drawer rows' save button have
+  `[data-bento-mode-fade]` twins in `theme/document-base.css`, because their own transition lists
+  would otherwise replace the document-wide colour fade.
+- **Mux gradient residual.** A selected `ToggleButton` under the pointer (the Grid and List toggle,
+  the Info toggle) tints with a gradient over an unregistered custom property, so it does not
+  cross-fade with the theme; it is listed in `MUX_GRADIENT_RESIDUAL` in
+  `scripts/mount-fade-css.test.mjs`.
 
 ### Bookmark popup and bookmarks toolbar
 
 The save popover and the toolbar's menus (`components/BookmarkPopup/`, rendered by the
 `bookmarks-popup` overlay document) and the toolbar row (`components/BookmarksToolbar/`, rendered by
-the `bookmarks-toolbar` frame) use Mux `Popover`, `Menu` (Root, Trigger, Popup, List, Item, Submenu,
-Separator), `TextField`, `SelectNative`, `Button`, `IconButton`, `Text` and `Toolbar`. Their conventions:
+the `bookmarks-toolbar` frame) use Mux `Popover`, `Menu` (Root, Popup, List, Item, Submenu,
+Separator), `TextField`, `SelectNative`, `Button`, `IconButton`, `Text`, `Toolbar` and `Separator`.
+Their conventions:
 
 - **A popup anchors to an invisible trigger at the asking button's rect.** The overlay frame covers
   the window and is transparent, so the popup document gets the rect of the button that asked
-  (already in window coordinates) and places a `Popover` `trigger` Button or a `Menu.Trigger` there
+  (already in window coordinates) and places a `Popover` `trigger` Button or a `Menu` anchor there
   (`.bento-bookmark-popup__anchor`: fixed, `opacity: 0`, `pointer-events: none`, and
   `min-block-size: 0` because a Button keeps a control-size minimum height, which would put the
   popover that much below the asking button). Mux then positions the popup against it. Popovers
@@ -950,9 +951,15 @@ Separator), `TextField`, `SelectNative`, `Button`, `IconButton`, `Text` and `Too
   drop an unsaved name before the close (Mux's close would otherwise commit it on the way out);
   `useEscape` in `parts.tsx` is the bubble-phase fallback for an Esc that nothing inside handled,
   such as the focus still being on the page behind the overlay.
-- **Space and Group are `SelectNative`.** The popover sits in a transparent overlay frame; the
-  platform select keeps its own popup and its keyboard behaviour there, where a Mux `Select` would
-  be a second popup layer inside one. Name is a `TextField` that commits on Enter or blur.
+- **Folder is a `SelectNative`.** The popover sits in a transparent overlay frame; the platform select
+  keeps its own popup and its keyboard behaviour there, where a Mux `Select` would be a second popup
+  layer inside one. Its options are every folder in tree order, indented with non-breaking spaces
+  (a native option collapses ordinary leading spaces). Name is a `TextField` that commits on Enter or
+  blur.
+- **Tags are a `TextField` and plain tokens.** The popover's tag field is an input, the current tags as
+  removable tokens (a `Text` and an `IconButton`, `.bento-bookmark-popup__token`, the same shape as the
+  view's) and up to five suggestion `Button`s. The rules (what adds, removes and suggests) are in
+  `tagTokens.ts`, so the component only draws them.
 - **The popover is a raised surface, not Mux's inverted one.** `.muxui-popover.bento-bookmark-popup__edit`
   repaints the surface, border and text colour as the Private band note does.
 - **Its form text is text-xs, the sidebar's tab row and address field size.** Mux has no control
@@ -964,19 +971,22 @@ Separator), `TextField`, `SelectNative`, `Button`, `IconButton`, `Text` and `Too
 - **Mux `Toolbar` as a bare row.** `Toolbar` brings a bordered, padded surface and restyles its
   direct `Button` children with a compact intent (`.muxui-toolbar > .muxui-button`: body-size
   text, a taller box). The toolbar overrides the surface (`border`, `border-radius`, padding,
-  `background`) and puts the space button in a wrapper (`.bento-bookmarks-toolbar__end`) so every
-  button is styled alike. Mux's own small button is taller than the 30px bookmarks row, so the
-  buttons set `height` and `min-block-size` to `--bento-control-size-sm` (24px) with `padding-block: 0`.
-  The document paints nothing: chrome draws the rounded strip behind and around it (the panels'
-  corner radius, lined up with the panels; `bento-shell-mount.css`, "The Bento bookmarks toolbar")
-  and clips the row, with Firefox's own padding on the toolbar zeroed, so the row's
+  `background`) and puts the trailing "Bookmarks" button in a wrapper (`.bento-bookmarks-toolbar__end`)
+  so every button is styled alike. Mux's own small button is taller than the 30px bookmarks row, so
+  the buttons set `height` and `min-block-size` to `--bento-control-size-sm` (24px) with
+  `padding-block: 0`. The document paints nothing: chrome draws the rounded strip behind and around it
+  (the panels' corner radius, lined up with the panels; `bento-shell-mount.css`, "The Bento bookmarks
+  toolbar") and clips the row, with Firefox's own padding on the toolbar zeroed, so the row's
   `padding-inline` (`--muxui-semantic-layout-inset-tight`) is the buttons' inset from the strip's
-  rounded ends and the first dot clears the corner arc.
-- **Overflow is measured, not guessed.** The group buttons and the overflow button are always in the
-  row. A button that does not fit gets `data-bm-out`: absolutely positioned, `visibility: hidden`,
-  out of the tab order, but still laid out, so its width can be measured again when the window
-  grows. `model.ts` (`visibleGroupCount`) turns the measured widths into how many fit, a
-  `ResizeObserver` on the row re-measures, and the overflow menu lists the groups that did not.
+  rounded ends and the first icon clears the corner arc.
+- **A separator is a Mux `Separator`.** A Places separator is a vertical hairline in the row
+  (`.bento-bookmarks-toolbar__separator`) and a `Menu.Separator` in a menu.
+- **Overflow is measured, not guessed.** The entries and the overflow button are always in the row.
+  An entry that does not fit gets `data-bm-out`: absolutely positioned, `visibility: hidden`, out of
+  the tab order, but still laid out, so its width can be measured again when the window grows.
+  `model.ts` (`visibleEntryCount`) turns the measured widths into how many fit, a `ResizeObserver`
+  on the row re-measures, `splitToolbar` moves a separator that would end the row out with the rest,
+  and the overflow menu lists the entries that did not fit.
 - **Pressed state follows the popup, not the click.** The popup document tells the other shell
   documents which popup is open on `bento-bookmark-popup-bus`, and a button shows
   `data-bm-pressed` (`--bento-surface-active`) and `aria-expanded` while its popup is up, so a
@@ -991,9 +1001,8 @@ Separator), `TextField`, `SelectNative`, `Button`, `IconButton`, `Text` and `Too
 - **Tokens.** `--bento-bookmark-popup-width`, `--bento-bookmark-popup-menu-max-width` and
   `--bento-bookmarks-toolbar-button-max-width` in `bento-tokens.css` (and
   `--bento-sidebar-top-inset` there, the sidebar's first row's top inset, shell-sized, which chrome
-  reads for the top of the strip); the colour dot and favicon
-  reuse `--bento-bookmarks-dot-size`, `--bento-bookmarks-favicon-size` and the
-  `--bento-bookmark-color-*` set.
+  reads for the top of the strip); a page icon and the folder glyph reuse
+  `--bento-bookmarks-favicon-size` (`.bento-bookmark-favicon`).
 
 ### Pruning Mux component CSS
 
