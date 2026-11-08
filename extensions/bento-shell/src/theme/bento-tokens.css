@@ -289,7 +289,7 @@
        menu of links grows before its titles truncate. Bookmarks toolbar (BookmarksToolbar): the
        widest a group button grows before its name truncates. Buttons are --bento-control-size-sm
        high, so a row of them fits Firefox's 30px bookmarks toolbar. */
-    --bento-bookmark-popup-width: 17rem;
+    --bento-bookmark-popup-width: 21rem;
     --bento-bookmark-popup-menu-max-width: 21.25rem;
     --bento-bookmarks-toolbar-button-max-width: 9.375rem;
     /* The Bento bookmarks toolbar strip: a translucent tint over whatever sits behind it (the brand

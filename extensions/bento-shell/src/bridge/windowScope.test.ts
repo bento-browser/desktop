@@ -264,7 +264,7 @@ describe('chrome-to-overlay messages', () => {
     const open = (popupId: string, windowId: number) => ({
       type: 'ui/bookmarkPopup/open',
       popupId,
-      request: { kind: 'spaces', anchor: ANCHOR },
+      request: { kind: 'overflow', guids: ['guidAAAAAAA1'], anchor: ANCHOR },
       __windowId: windowId,
     });
 
@@ -308,7 +308,7 @@ describe('chrome-to-overlay messages', () => {
       action: {
         type: 'ui/bookmarkPopup/open',
         popupId: 'p',
-        request: { kind: 'spaces', anchor: ANCHOR },
+        request: { kind: 'overflow', guids: ['guidAAAAAAA1'], anchor: ANCHOR },
         __windowId: 2,
       },
     });

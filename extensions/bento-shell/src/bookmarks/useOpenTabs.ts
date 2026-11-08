@@ -9,12 +9,13 @@ import type { OpenTab } from '../components/BookmarksView/types';
 import { useTabsStore } from '../state/tabs';
 
 /** A page worth saving: a web or file address, not one of Firefox's own about: pages (tools skips
- * those, and every privileged scheme, so the drawer does not offer them). */
+ * those, and every privileged scheme, so the drawer does not offer them) and not ftp:, which a
+ * bookmark create refuses. */
 export function isSavableUrl(url: string | undefined): url is string {
   if (!url) return false;
   try {
     const { protocol } = new URL(url);
-    return protocol !== 'about:' && ALLOWED_URL_SCHEMES.has(protocol);
+    return protocol !== 'about:' && protocol !== 'ftp:' && ALLOWED_URL_SCHEMES.has(protocol);
   } catch {
     return false;
   }

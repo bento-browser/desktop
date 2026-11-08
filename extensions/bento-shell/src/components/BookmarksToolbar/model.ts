@@ -1,38 +1,33 @@
-// What the bookmarks toolbar shows for one snapshot, and how many of its group buttons fit.
-// Pure, so it is tested on plain data.
+// What the bookmarks toolbar shows for one snapshot, and how many of its entries fit. Pure, so it
+// is tested on plain data.
 
-import type { BookmarkGroup, BookmarkSpace, BookmarksSnapshot } from '@shared/protocol';
+import type { BookmarksSnapshot, PlacesNode } from '@shared/protocol';
+
+import { childrenOf, type BookmarksData } from '../../state/bookmarks';
+import { trimSeparators } from '../BookmarkPopup/menuModel';
 
 export interface ToolbarModel {
-  /** The space shown: `lastSpaceId`, else the first space. */
-  space: BookmarkSpace;
-  /** Its groups, in order. */
-  groups: BookmarkGroup[];
-  /** Links in the space; the toolbar shows a hint when there are none. */
-  linkCount: number;
+  /** The children of the Bookmarks Toolbar folder, in Places index order. */
+  entries: PlacesNode[];
 }
 
-/** Null while there is nothing to show: no snapshot, a failed load, or no space. */
-export function toolbarModel(snapshot: BookmarksSnapshot | null): ToolbarModel | null {
+/** Null while there is nothing to show: no snapshot, or a failed load. An empty toolbar still has
+ * a model, because it shows a hint. */
+export function toolbarModel(
+  snapshot: BookmarksSnapshot | null,
+  data: BookmarksData,
+): ToolbarModel | null {
   if (snapshot?.status !== 'ready') return null;
-  const space =
-    snapshot.spaces.find((entry) => entry.id === snapshot.lastSpaceId) ?? snapshot.spaces[0];
-  if (!space) return null;
-  const groups = snapshot.groups.filter((group) => group.spaceId === space.id);
-  const groupIds = new Set(groups.map((group) => group.id));
-  const linkCount = snapshot.items.filter(
-    (item) => item.kind === 'link' && groupIds.has(item.groupId),
-  ).length;
-  return { space, groups, linkCount };
+  return { entries: childrenOf(data, snapshot.roots.toolbar) };
 }
 
 /**
- * How many group buttons, from the start, fit in `available` px. When they all fit there is no
+ * How many entries, from the start, fit in `available` px. When they all fit there is no
  * overflow button; otherwise the overflow button takes `overflowWidth` plus one gap, and the
- * buttons that still fit stay. `widths` are the buttons' own widths, `gap` the space between
+ * entries that still fit stay. `widths` are the entries' own widths, `gap` the space between
  * neighbours.
  */
-export function visibleGroupCount(
+export function visibleEntryCount(
   widths: readonly number[],
   available: number,
   gap: number,
@@ -47,4 +42,25 @@ export function visibleGroupCount(
   let count = 0;
   while (count < widths.length && fits(count + 1, room)) count += 1;
   return count;
+}
+
+export interface ToolbarSplit {
+  /** How many entries stay in the row. */
+  shown: number;
+  /** The GUIDs behind the overflow button, in order, with no separator at either end. Empty when
+   * nothing needs the button. */
+  hiddenGuids: string[];
+}
+
+/**
+ * Splits the entries after `fit` (how many fit; null before the row is measured, which shows
+ * them all). A separator that would end the row is moved out with the rest, so the row never
+ * ends in a rule next to the overflow button.
+ */
+export function splitToolbar(entries: readonly PlacesNode[], fit: number | null): ToolbarSplit {
+  let shown = fit === null ? entries.length : Math.max(0, Math.min(fit, entries.length));
+  while (shown > 0 && shown < entries.length && entries[shown - 1]!.type === 'separator') {
+    shown -= 1;
+  }
+  return { shown, hiddenGuids: trimSeparators(entries.slice(shown)).map((node) => node.guid) };
 }

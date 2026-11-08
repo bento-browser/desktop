@@ -1,32 +1,36 @@
-// The toolbar's menus: one group's links, the Spaces switcher, and the groups that did not fit.
-// Each is a Mux Menu anchored to the rect of the toolbar button that opened it, in the popup
-// overlay (see bridge/bookmarkPopup.ts). Links open the way a click does in the Bookmarks view:
-// as a new panel in the current workspace.
+// The toolbar's menus: one folder's contents, and the items that did not fit in the row. Each is a
+// Mux Menu anchored to the rect of the toolbar button that opened it, in the popup overlay (see
+// bridge/bookmarkPopup.ts). A bookmark opens the way a click does in the Bookmarks view, as a new
+// panel in the current workspace; a subfolder is a submenu.
 
 import { useEffect, type ReactNode } from 'react';
 import { Menu } from '@muxui/react';
-import type { BookmarkGroup, BookmarkItem, BookmarksSnapshot } from '@shared/protocol';
-import Check from 'lucide-react/dist/esm/icons/check';
+import Folder from 'lucide-react/dist/esm/icons/folder';
 
 import type { PopupRect } from '../../bridge/bookmarkPopup';
-import type { BookmarksAction } from '../BookmarksView/types';
-import { itemLabel } from '../BookmarksView/model';
 import { BentoIcon } from '../primitives';
-import { ColorDot, LinkIcon, MenuAnchor, useEscape } from './parts';
+import { useRequestFavicons } from './favicons';
+import {
+  bookmarkLabel,
+  isQuery,
+  menuEntries,
+  openableCount,
+  overflowEntries,
+  type MenuEntry,
+} from './menuModel';
+import { MenuAnchor, PageIcon, useEscape } from './parts';
+import type { SendBookmarks } from './types';
+import { UNTITLED_FOLDER } from './folderOptions';
+import { useBookmarksData } from './useBookmarksData';
 
-type Link = Extract<BookmarkItem, { kind: 'link' }>;
-
-/** What the menus do besides sending actions. */
+/** What the menus do besides reading the mirror. */
 export interface MenuActions {
-  send: (action: BookmarksAction) => void;
+  send: SendBookmarks;
   /** Shows the Bookmarks view (the popup hides itself as chrome opens it). */
   openBookmarks: () => void;
   /** Closes the popup; safe to call more than once. */
   close: () => void;
 }
-
-const linksOf = (snapshot: BookmarksSnapshot, group: BookmarkGroup): Link[] =>
-  snapshot.items.filter((item): item is Link => item.groupId === group.id && item.kind === 'link');
 
 function PopupMenu({
   anchor,
@@ -61,153 +65,142 @@ function ItemLabel({ children }: { children: ReactNode }) {
   return <span className="bento-bookmark-popup__item">{children}</span>;
 }
 
-/** A group's links, then "Open all in panels" and "Open in Bookmarks". */
-function GroupEntries({
-  snapshot,
-  group,
-  actions,
-}: {
-  snapshot: BookmarksSnapshot;
-  group: BookmarkGroup;
-  actions: MenuActions;
-}) {
-  const links = linksOf(snapshot, group);
-  const openInBookmarks = () => {
-    if (snapshot.lastSpaceId !== group.spaceId) {
-      actions.send({ type: 'bookmarks/space/select', id: group.spaceId });
-    }
-    actions.openBookmarks();
-  };
+function FolderTitle({ title }: { title: string }) {
   return (
-    <>
-      {links.length === 0 ? (
-        <Menu.Item id={`${group.id}:empty`} textValue="No links" disabled>
-          No links
-        </Menu.Item>
-      ) : (
-        links.map((link) => (
+    <ItemLabel>
+      <span className="bento-bookmark-popup__folder-icon">
+        <BentoIcon icon={Folder} size="sm" />
+      </span>
+      <span className="bento-bookmark-popup__item-text">{title || UNTITLED_FOLDER}</span>
+    </ItemLabel>
+  );
+}
+
+/** The entries of one menu level. A submenu mounts this when it opens, so its icons are asked
+ * for then. */
+function Entries({ entries, actions }: { entries: readonly MenuEntry[]; actions: MenuActions }) {
+  useRequestFavicons(
+    entries.flatMap((entry) =>
+      entry.kind === 'bookmark' && entry.node.url && !isQuery(entry.node) ? [entry.node.url] : [],
+    ),
+    actions.send,
+  );
+  if (entries.length === 0) {
+    return (
+      <Menu.Item id="empty" textValue="Empty" disabled>
+        Empty
+      </Menu.Item>
+    );
+  }
+  return entries.map((entry) => {
+    switch (entry.kind) {
+      case 'separator':
+        return <Menu.Separator key={entry.guid} />;
+      case 'bookmark': {
+        const label = bookmarkLabel(entry.node);
+        return (
           <Menu.Item
-            key={link.id}
-            id={link.id}
-            textValue={itemLabel(link)}
+            key={entry.node.guid}
+            id={entry.node.guid}
+            textValue={label}
+            disabled={isQuery(entry.node)}
             onAction={() =>
-              actions.send({ type: 'bookmarks/item/open', id: link.id, where: 'panel' })
+              actions.send({ type: 'bookmarks/open', guid: entry.node.guid, where: 'panel' })
             }
           >
             <ItemLabel>
-              <LinkIcon src={link.favIconUrl} />
-              <span className="bento-bookmark-popup__item-text">{itemLabel(link)}</span>
+              <PageIcon url={entry.node.url} />
+              <span className="bento-bookmark-popup__item-text">{label}</span>
             </ItemLabel>
           </Menu.Item>
-        ))
-      )}
-      <Menu.Separator />
-      <Menu.Item
-        id={`${group.id}:open-all`}
-        textValue="Open all in panels"
-        disabled={links.length === 0}
-        onAction={() => {
-          for (const link of links) {
-            actions.send({ type: 'bookmarks/item/open', id: link.id, where: 'panel' });
-          }
-        }}
-      >
-        Open all in panels
-      </Menu.Item>
-      <Menu.Item
-        id={`${group.id}:open-in-bookmarks`}
-        textValue="Open in Bookmarks"
-        onAction={openInBookmarks}
-      >
-        Open in Bookmarks
-      </Menu.Item>
-    </>
-  );
+        );
+      }
+      case 'folder':
+        return (
+          <Menu.Submenu key={entry.node.guid}>
+            <Menu.Item
+              id={entry.node.guid}
+              textValue={entry.node.title || UNTITLED_FOLDER}
+              className="bento-bookmark-popup__submenu-item"
+            >
+              <FolderTitle title={entry.node.title} />
+            </Menu.Item>
+            <Menu.Popup placement="end-top">
+              <Menu.List
+                className="bento-bookmark-popup__menu"
+                aria-label={entry.node.title || UNTITLED_FOLDER}
+              >
+                <Entries entries={entry.entries} actions={actions} />
+              </Menu.List>
+            </Menu.Popup>
+          </Menu.Submenu>
+        );
+      case 'folderLink':
+        return (
+          <Menu.Item
+            key={entry.node.guid}
+            id={entry.node.guid}
+            textValue={entry.node.title || UNTITLED_FOLDER}
+            onAction={actions.openBookmarks}
+          >
+            <FolderTitle title={entry.node.title} />
+          </Menu.Item>
+        );
+    }
+  });
 }
 
 interface MenuProps {
   anchor: PopupRect;
-  snapshot: BookmarksSnapshot;
   actions: MenuActions;
 }
 
-/** The links of one toolbar group. */
-export function GroupMenu({ anchor, snapshot, actions, groupId }: MenuProps & { groupId: string }) {
-  const group = snapshot.groups.find((entry) => entry.id === groupId);
+/** The contents of one toolbar folder, then "Open all in panels" and "Open in Bookmarks". */
+export function FolderMenu({ anchor, actions, guid }: MenuProps & { guid: string }) {
+  const data = useBookmarksData();
+  const folder = data.nodes.get(guid);
+  const missing = folder?.type !== 'folder';
   useEffect(() => {
-    if (!group) actions.close();
-  }, [group, actions]);
-  if (!group) return null;
+    if (missing) actions.close();
+  }, [missing, actions]);
+  if (missing) return null;
   return (
-    <PopupMenu anchor={anchor} label={group.name} close={actions.close}>
-      <GroupEntries snapshot={snapshot} group={group} actions={actions} />
-    </PopupMenu>
-  );
-}
-
-/** Every space with a check on the current one, then "Open Bookmarks". */
-export function SpacesMenu({ anchor, snapshot, actions }: MenuProps) {
-  return (
-    <PopupMenu anchor={anchor} label="Spaces" close={actions.close}>
-      {snapshot.spaces.map((space) => (
-        <Menu.Item
-          key={space.id}
-          id={space.id}
-          textValue={space.name}
-          onAction={() => actions.send({ type: 'bookmarks/space/select', id: space.id })}
-        >
-          <ItemLabel>
-            <ColorDot color={space.color} />
-            <span className="bento-bookmark-popup__item-text">{space.name}</span>
-            {space.id === snapshot.lastSpaceId ? (
-              <span className="bento-bookmark-popup__check">
-                <BentoIcon icon={Check} size="sm" label="Current space" />
-              </span>
-            ) : null}
-          </ItemLabel>
-        </Menu.Item>
-      ))}
+    <PopupMenu anchor={anchor} label={folder.title || UNTITLED_FOLDER} close={actions.close}>
+      <Entries entries={menuEntries(data, guid)} actions={actions} />
       <Menu.Separator />
-      <Menu.Item id="open-bookmarks" textValue="Open Bookmarks" onAction={actions.openBookmarks}>
-        Open Bookmarks
+      <Menu.Item
+        id="open-all"
+        textValue="Open all in panels"
+        disabled={openableCount(data, guid) === 0}
+        onAction={() =>
+          actions.send({ type: 'bookmarks/openAll', parentGuid: guid, where: 'panel' })
+        }
+      >
+        Open all in panels
+      </Menu.Item>
+      <Menu.Item
+        id="open-in-bookmarks"
+        textValue="Open in Bookmarks"
+        onAction={actions.openBookmarks}
+      >
+        Open in Bookmarks
       </Menu.Item>
     </PopupMenu>
   );
 }
 
-/** The groups that did not fit in the toolbar, each a submenu of its links. */
-export function OverflowMenu({
-  anchor,
-  snapshot,
-  actions,
-  groupIds,
-}: MenuProps & { groupIds: readonly string[] }) {
-  const groups = groupIds.flatMap((id) => snapshot.groups.filter((entry) => entry.id === id));
+/** The toolbar items that did not fit, bookmarks and subfolders as in a folder's menu. */
+export function OverflowMenu({ anchor, actions, guids }: MenuProps & { guids: readonly string[] }) {
+  const data = useBookmarksData();
+  const entries = overflowEntries(data, guids);
+  const empty = entries.length === 0;
   useEffect(() => {
-    if (groups.length === 0) actions.close();
-  }, [groups.length, actions]);
-  if (groups.length === 0) return null;
+    if (empty) actions.close();
+  }, [empty, actions]);
+  if (empty) return null;
   return (
-    <PopupMenu anchor={anchor} label="More groups" close={actions.close}>
-      {groups.map((group) => (
-        <Menu.Submenu key={group.id}>
-          <Menu.Item
-            id={group.id}
-            textValue={group.name}
-            className="bento-bookmark-popup__submenu-item"
-          >
-            <ItemLabel>
-              <ColorDot color={group.color} />
-              <span className="bento-bookmark-popup__item-text">{group.name}</span>
-            </ItemLabel>
-          </Menu.Item>
-          <Menu.Popup placement="end-top">
-            <Menu.List className="bento-bookmark-popup__menu" aria-label={group.name}>
-              <GroupEntries snapshot={snapshot} group={group} actions={actions} />
-            </Menu.List>
-          </Menu.Popup>
-        </Menu.Submenu>
-      ))}
+    <PopupMenu anchor={anchor} label="More bookmarks" close={actions.close}>
+      <Entries entries={entries} actions={actions} />
     </PopupMenu>
   );
 }

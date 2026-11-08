@@ -1,278 +1,270 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { BookmarkItem, BookmarksSnapshot } from '@shared/protocol';
+import { BOOKMARK_LIMITS, type BookmarksSnapshot, type PlacesNode } from '@shared/protocol';
 
+import { useBookmarksStore } from '../../state/bookmarks';
 import {
-  EMPTY_SPACE_SNAPSHOT,
-  FIRST_RUN_SNAPSHOT,
   LOAD_FAILED_SNAPSHOT,
   SAMPLE_SNAPSHOT,
+  fakeChange,
 } from '../../state/__fixtures__/bookmarks';
-import type { BookmarksAction } from '../BookmarksView/types';
-import { SAVE_ACK_MS, createSaveFlow, createSaveLedger, type SaveLedger } from './saveFlow';
+import {
+  SAVE_ACK_MS,
+  bookmarkToEdit,
+  createSaveFlow,
+  createSaveLedger,
+  saveFolderGuid,
+} from './saveFlow';
+import type { BookmarksAction } from './types';
 
-const PAGE = 'https://page.test/a';
-const OTHER = 'https://page.test/b';
+const PAGE = { url: 'https://page.test/a', title: 'Page A' };
 
-type Save = Extract<BookmarksAction, { type: 'bookmarks/tabs/save' }>;
-type GroupCreate = Extract<BookmarksAction, { type: 'bookmarks/group/create' }>;
+const store = () => useBookmarksStore.getState();
+const node = (title: string) => {
+  const found = SAMPLE_SNAPSHOT.nodes.find((entry) => entry.title === title);
+  if (!found) throw new Error(`no sample node "${title}"`);
+  return found;
+};
 
-const saves = (actions: BookmarksAction[]) =>
-  actions.filter((action): action is Save => action.type === 'bookmarks/tabs/save');
+type Create = Extract<BookmarksAction, { type: 'bookmarks/create' }>;
 const creates = (actions: BookmarksAction[]) =>
-  actions.filter((action): action is GroupCreate => action.type === 'bookmarks/group/create');
+  actions.filter((action): action is Create => action.type === 'bookmarks/create');
 
-/** The snapshot after tools applied `actions` (just enough of the store: new groups and links). */
-function applied(snapshot: BookmarksSnapshot, actions: BookmarksAction[]): BookmarksSnapshot {
-  const groups = [...snapshot.groups];
-  const items = [...snapshot.items];
+/** Tools applying `actions`: the real mirror takes the change the fake store would announce. */
+function land(actions: BookmarksAction[]): void {
   for (const action of actions) {
-    if (action.type === 'bookmarks/group/create') {
-      groups.push({
-        id: action.id!,
-        spaceId: action.spaceId,
-        name: action.name,
-        color: 'gray',
-        order: groups.length,
-      });
-    }
-    if (action.type === 'bookmarks/tabs/save') {
-      action.ids?.forEach((id) =>
-        items.push({
-          id,
-          groupId: action.groupId!,
-          order: items.length,
-          createdAt: Date.now(),
-          kind: 'link',
-          url: PAGE,
-          title: 'Page',
-        } satisfies BookmarkItem),
-      );
-    }
+    const change = fakeChange(store(), action);
+    if (change) store().applyChange(change);
   }
-  return { ...snapshot, groups, items };
 }
 
-beforeEach(() => vi.useFakeTimers());
+/** The sample tree plus bookmarks of `url` in the given folders (a title each, in folder order). */
+function withCopies(url: string, parents: string[], defaultFolderGuid?: string): BookmarksSnapshot {
+  const copies = parents.map((parentGuid, i): PlacesNode => ({
+    guid: `copy-of-${i}`.padEnd(12, '_'),
+    parentGuid,
+    index: 90 + i,
+    type: 'bookmark',
+    title: `Copy ${i}`,
+    url,
+    dateAdded: 1,
+    lastModified: 1,
+  }));
+  return {
+    ...SAMPLE_SNAPSHOT,
+    nodes: [...SAMPLE_SNAPSHOT.nodes, ...copies],
+    ...(defaultFolderGuid ? { defaultFolderGuid } : {}),
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  store().apply(SAMPLE_SNAPSHOT);
+});
 afterEach(() => vi.useRealTimers());
 
+describe('which bookmark an open edits', () => {
+  it('is the one in the default folder when the page is bookmarked in several', () => {
+    const snapshot = withCopies(
+      'https://shared.test/',
+      [node('Recipes').guid, node('Climbing').guid],
+      node('Recipes').guid,
+    );
+    store().apply(snapshot);
+    expect(bookmarkToEdit(store(), snapshot, 'https://shared.test/')?.title).toBe('Copy 0');
+  });
+
+  it('is the first by tree order when none is in the default folder', () => {
+    // Recipes is under Bookmarks Menu, Climbing under the Bookmarks Toolbar, which comes first.
+    const snapshot = withCopies('https://shared.test/', [
+      node('Recipes').guid,
+      node('Climbing').guid,
+    ]);
+    store().apply(snapshot);
+    expect(bookmarkToEdit(store(), snapshot, 'https://shared.test/')?.title).toBe('Copy 1');
+  });
+
+  it('is nothing for a page without a bookmark', () => {
+    expect(bookmarkToEdit(store(), SAMPLE_SNAPSHOT, PAGE.url)).toBeNull();
+  });
+});
+
+describe('where a new bookmark goes', () => {
+  it('is the default folder, or the toolbar when that folder is gone', () => {
+    expect(saveFolderGuid(store(), SAMPLE_SNAPSHOT)).toBe(SAMPLE_SNAPSHOT.roots.toolbar);
+    expect(
+      saveFolderGuid(store(), { ...SAMPLE_SNAPSHOT, defaultFolderGuid: node('Design').guid }),
+    ).toBe(node('Design').guid);
+    for (const stale of ['nosuchguid__', node('Hacker News').guid, SAMPLE_SNAPSHOT.roots.root]) {
+      expect(saveFolderGuid(store(), { ...SAMPLE_SNAPSHOT, defaultFolderGuid: stale })).toBe(
+        SAMPLE_SNAPSHOT.roots.toolbar,
+      );
+    }
+  });
+});
+
 describe('the save ledger', () => {
-  it('sends one save for a page asked for twice before the first lands', () => {
-    const ledger = createSaveLedger();
-    const first = ledger.plan(SAMPLE_SNAPSHOT, PAGE, 4)!;
-    const second = ledger.plan(SAMPLE_SNAPSHOT, PAGE, 4)!;
-
-    expect(saves(first.actions)).toHaveLength(1);
-    expect(saves(first.actions)[0]!.ids).toEqual([first.itemId]);
-    expect(second.actions).toEqual([]);
-    expect(second.itemId).toBe(first.itemId);
+  it('creates the bookmark in the default folder with a client GUID', () => {
+    const snapshot = { ...SAMPLE_SNAPSHOT, defaultFolderGuid: node('Design').guid };
+    const plan = createSaveLedger().plan(store(), snapshot, PAGE)!;
+    expect(plan.actions).toEqual([
+      {
+        type: 'bookmarks/create',
+        guid: plan.guid,
+        parentGuid: node('Design').guid,
+        nodeType: 'bookmark',
+        title: 'Page A',
+        url: PAGE.url,
+      },
+    ]);
+    expect(plan.guid).toMatch(/^[A-Za-z0-9_-]{12}$/);
   });
 
-  it('saves different pages separately', () => {
+  it('saves a page without a title under its address, and cuts a title at the stored limit', () => {
     const ledger = createSaveLedger();
-    const first = ledger.plan(SAMPLE_SNAPSHOT, PAGE, 4)!;
-    const second = ledger.plan(SAMPLE_SNAPSHOT, OTHER, 5)!;
-
-    expect(second.itemId).not.toBe(first.itemId);
-    expect(saves(second.actions)).toHaveLength(1);
+    expect(
+      creates(ledger.plan(store(), SAMPLE_SNAPSHOT, { url: PAGE.url, title: '  ' })!.actions)[0]!
+        .title,
+    ).toBe(PAGE.url);
+    const long = 'x'.repeat(BOOKMARK_LIMITS.title + 50);
+    expect(
+      creates(
+        ledger.plan(store(), SAMPLE_SNAPSHOT, { url: 'https://page.test/b', title: long })!.actions,
+      )[0]!.title,
+    ).toHaveLength(BOOKMARK_LIMITS.title);
   });
 
-  it('creates one Unsorted group per space while it is not in the snapshot yet', () => {
+  it('sends one create for a page asked for twice before the first lands', () => {
     const ledger = createSaveLedger();
-    const first = ledger.plan(FIRST_RUN_SNAPSHOT, PAGE, 4)!;
-    const again = ledger.plan(FIRST_RUN_SNAPSHOT, PAGE, 4)!;
-    const next = ledger.plan(FIRST_RUN_SNAPSHOT, OTHER, 5)!;
-
-    const [group] = creates(first.actions);
-    expect(group).toMatchObject({ spaceId: 'space-personal', name: 'Unsorted' });
-    expect(again.actions).toEqual([]);
-    // Another page saved meanwhile goes into the group already being created.
-    expect(creates(next.actions)).toEqual([]);
-    expect(saves(first.actions)[0]!.groupId).toBe(group!.id);
-    expect(saves(next.actions)[0]!.groupId).toBe(group!.id);
+    const first = ledger.plan(store(), SAMPLE_SNAPSHOT, PAGE)!;
+    const second = ledger.plan(store(), SAMPLE_SNAPSHOT, PAGE)!;
+    expect(first.actions).toHaveLength(1);
+    expect(second).toEqual({ guid: first.guid, actions: [] });
   });
 
-  it('uses the group once the snapshot has it, not a new one', () => {
+  it('edits the landed bookmark instead of saving again', () => {
     const ledger = createSaveLedger();
-    const first = ledger.plan(FIRST_RUN_SNAPSHOT, PAGE, 4)!;
-    const landed = applied(FIRST_RUN_SNAPSHOT, first.actions);
-    const next = ledger.plan(landed, OTHER, 5)!;
-
-    expect(creates(next.actions)).toEqual([]);
-    expect(saves(next.actions)[0]!.groupId).toBe(creates(first.actions)[0]!.id);
+    const first = ledger.plan(store(), SAMPLE_SNAPSHOT, PAGE)!;
+    land(first.actions);
+    expect(ledger.plan(store(), store().snapshot!, PAGE)).toEqual({
+      guid: first.guid,
+      actions: [],
+    });
   });
 
-  it('edits the link in the snapshot instead of saving again once the save landed', () => {
-    const ledger = createSaveLedger();
-    const first = ledger.plan(SAMPLE_SNAPSHOT, PAGE, 4)!;
-    const landed = applied(SAMPLE_SNAPSHOT, first.actions);
-    const again = ledger.plan(landed, PAGE, 4)!;
+  it('saves again once a lost attempt is settled or stale', () => {
+    let clock = 0;
+    const ledger = createSaveLedger({ now: () => clock });
+    const lost = ledger.plan(store(), SAMPLE_SNAPSHOT, PAGE)!;
+    clock = SAVE_ACK_MS;
+    const retried = ledger.plan(store(), SAMPLE_SNAPSHOT, PAGE)!;
+    expect(retried.actions).toHaveLength(1);
+    expect(retried.guid).not.toBe(lost.guid);
 
-    expect(again).toEqual({ itemId: first.itemId, actions: [] });
+    ledger.settle(retried.guid);
+    expect(ledger.plan(store(), SAMPLE_SNAPSHOT, PAGE)!.actions).toHaveLength(1);
   });
 
-  it('saves again when the save never landed and the wait is over', () => {
-    let now = 1000;
-    const ledger = createSaveLedger({ now: () => now });
-    const first = ledger.plan(FIRST_RUN_SNAPSHOT, PAGE, 4)!;
-    now += SAVE_ACK_MS - 1;
-    expect(ledger.plan(FIRST_RUN_SNAPSHOT, PAGE, 4)!.actions).toEqual([]);
-    now += 1;
-    const retry = ledger.plan(FIRST_RUN_SNAPSHOT, PAGE, 4)!;
-
-    expect(retry.itemId).not.toBe(first.itemId);
-    expect(creates(retry.actions)).toHaveLength(1);
-    expect(creates(retry.actions)[0]!.id).not.toBe(creates(first.actions)[0]!.id);
-    expect(saves(retry.actions)).toHaveLength(1);
-  });
-
-  it('saves again after the attempt is settled, even if the link is gone from the snapshot', () => {
+  it('plans nothing for text that is not a URL or an address the store would refuse', () => {
     const ledger = createSaveLedger();
-    const first = ledger.plan(SAMPLE_SNAPSHOT, PAGE, 4)!;
-    ledger.settle(first.itemId);
-    const second = ledger.plan(SAMPLE_SNAPSHOT, PAGE, 4)!;
-
-    expect(second.itemId).not.toBe(first.itemId);
-    expect(saves(second.actions)).toHaveLength(1);
-  });
-
-  it('plans nothing when there is nowhere to save', () => {
-    const ledger = createSaveLedger();
-    expect(ledger.plan(LOAD_FAILED_SNAPSHOT, PAGE, 4)).toBeNull();
-    expect(ledger.plan({ ...SAMPLE_SNAPSHOT, spaces: [], groups: [], items: [] }, PAGE, 4)).toBeNull();
+    expect(ledger.plan(store(), SAMPLE_SNAPSHOT, { url: 'not a url', title: 'x' })).toBeNull();
+    expect(
+      ledger.plan(store(), SAMPLE_SNAPSHOT, {
+        url: `https://page.test/${'a'.repeat(BOOKMARK_LIMITS.url)}`,
+        title: 'x',
+      }),
+    ).toBeNull();
   });
 });
 
 describe('a popover save', () => {
-  function popover(ledger: SaveLedger, sent: BookmarksAction[]) {
+  function flow(request = PAGE) {
+    const sent: BookmarksAction[] = [];
     const close = vi.fn();
-    const onItem = vi.fn();
-    const flow = createSaveFlow({
-      key: PAGE,
-      tabId: 4,
-      ledger,
+    const onGuid = vi.fn();
+    const created = createSaveFlow({
+      request,
+      ledger: createSaveLedger(),
       send: (action) => sent.push(action),
       close,
-      onItem,
+      onGuid,
     });
-    return { flow, close, onItem };
+    const update = () => created.update(store().snapshot, store());
+    return { created, sent, close, onGuid, update };
   }
 
-  it('does not count the time spent loading the snapshot against the wait for the save', () => {
-    const sent: BookmarksAction[] = [];
-    const { flow, close } = popover(createSaveLedger(), sent);
-
-    flow.update(null);
-    vi.advanceTimersByTime(SAVE_ACK_MS * 2);
+  it('creates once, on the first ready snapshot, then edits the bookmark once it is in the mirror', () => {
+    const { sent, close, onGuid, update } = flow();
+    useBookmarksStore.setState({ snapshot: null });
+    update();
     expect(sent).toEqual([]);
 
-    flow.update(SAMPLE_SNAPSHOT);
-    expect(saves(sent)).toHaveLength(1);
-    vi.advanceTimersByTime(SAVE_ACK_MS - 1);
-    expect(close).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
-    expect(close).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the popover when the link arrives within the wait, and stops waiting', () => {
-    const sent: BookmarksAction[] = [];
-    const { flow, close, onItem } = popover(createSaveLedger(), sent);
-    flow.update(SAMPLE_SNAPSHOT);
-    vi.advanceTimersByTime(SAVE_ACK_MS - 100);
-    flow.update(applied(SAMPLE_SNAPSHOT, sent));
-
-    expect(onItem).toHaveBeenCalledWith(saves(sent)[0]!.ids![0]);
-    vi.advanceTimersByTime(SAVE_ACK_MS * 3);
-    expect(close).not.toHaveBeenCalled();
-  });
-
-  it('closes when the link it showed is deleted elsewhere', () => {
-    const sent: BookmarksAction[] = [];
-    const { flow, close } = popover(createSaveLedger(), sent);
-    flow.update(SAMPLE_SNAPSHOT);
-    flow.update(applied(SAMPLE_SNAPSHOT, sent));
-    expect(close).not.toHaveBeenCalled();
-
-    flow.update(SAMPLE_SNAPSHOT);
-    expect(close).toHaveBeenCalledTimes(1);
-  });
-
-  it('saves a page once when a second popover replaces the first before the save lands', () => {
-    const ledger = createSaveLedger();
-    const sent: BookmarksAction[] = [];
-    const first = popover(ledger, sent);
-    first.flow.update(EMPTY_SPACE_SNAPSHOT);
-    first.flow.dispose();
-    const second = popover(ledger, sent);
-    second.flow.update(EMPTY_SPACE_SNAPSHOT);
-
+    store().apply(SAMPLE_SNAPSHOT);
+    update();
+    update();
     expect(creates(sent)).toHaveLength(1);
-    expect(saves(sent)).toHaveLength(1);
-    expect(second.onItem).toHaveBeenCalledWith(first.onItem.mock.calls[0]![0]);
+    expect(onGuid).toHaveBeenCalledExactlyOnceWith(creates(sent)[0]!.guid);
 
-    const landed = applied(EMPTY_SPACE_SNAPSHOT, sent);
-    second.flow.update(landed);
-    vi.advanceTimersByTime(SAVE_ACK_MS * 2);
-    expect(second.close).not.toHaveBeenCalled();
-  });
-
-  it('lets a later popover save again after a save was lost', () => {
-    const ledger = createSaveLedger();
-    const sent: BookmarksAction[] = [];
-    const first = popover(ledger, sent);
-    first.flow.update(SAMPLE_SNAPSHOT);
-    vi.advanceTimersByTime(SAVE_ACK_MS);
-    expect(first.close).toHaveBeenCalledTimes(1);
-
-    const second = popover(ledger, sent);
-    second.flow.update(SAMPLE_SNAPSHOT);
-    expect(saves(sent)).toHaveLength(2);
-    expect(second.onItem.mock.calls[0]![0]).not.toBe(first.onItem.mock.calls[0]![0]);
-  });
-
-  it('stops waiting while the stored bookmarks cannot be read, and resumes when a retry loads', () => {
-    const sent: BookmarksAction[] = [];
-    const { flow, close } = popover(createSaveLedger(), sent);
-    flow.update(SAMPLE_SNAPSHOT);
-    flow.update(LOAD_FAILED_SNAPSHOT);
+    land(sent);
+    update();
     vi.advanceTimersByTime(SAVE_ACK_MS * 2);
     expect(close).not.toHaveBeenCalled();
+    expect(store().nodes.get(creates(sent)[0]!.guid!)?.url).toBe(PAGE.url);
+  });
 
-    flow.update(SAMPLE_SNAPSHOT);
+  it('sends nothing for a page that is already bookmarked', () => {
+    const { sent, onGuid, update } = flow({ url: 'https://news.ycombinator.com/', title: 'HN' });
+    update();
+    expect(sent).toEqual([]);
+    expect(onGuid).toHaveBeenCalledExactlyOnceWith(node('Hacker News').guid);
+  });
+
+  it('closes when the create never reaches the mirror, counting from the send', () => {
+    const { close, update } = flow();
+    update();
     vi.advanceTimersByTime(SAVE_ACK_MS - 1);
+    update();
     expect(close).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
-    expect(close).toHaveBeenCalledTimes(1);
-    expect(saves(sent)).toHaveLength(1);
+    expect(close).toHaveBeenCalledOnce();
   });
 
-  it('saves again when a page is removed and saved once more right after', () => {
-    const ledger = createSaveLedger();
-    const sent: BookmarksAction[] = [];
-    const first = popover(ledger, sent);
-    first.flow.update(SAMPLE_SNAPSHOT);
-    first.flow.update(applied(SAMPLE_SNAPSHOT, sent));
-    // Remove deletes the link; the snapshot is back to what it was.
-    first.flow.dispose();
-
-    const second = popover(ledger, sent);
-    second.flow.update(SAMPLE_SNAPSHOT);
-    expect(saves(sent)).toHaveLength(2);
+  it('closes when the bookmark it shows is removed elsewhere', () => {
+    const { sent, close, update } = flow();
+    update();
+    land(sent);
+    update();
+    store().applyChange({ removed: [creates(sent)[0]!.guid!] });
+    update();
+    expect(close).toHaveBeenCalledOnce();
   });
 
-  it('closes at once when there is nowhere to save', () => {
-    const { flow, close } = popover(createSaveLedger(), []);
-    flow.update({ ...SAMPLE_SNAPSHOT, spaces: [], groups: [], items: [] });
-    expect(close).toHaveBeenCalledTimes(1);
+  it('closes at once for a page it cannot save', () => {
+    const { sent, close, update } = flow({ url: 'not a url', title: 'x' });
+    update();
+    expect(sent).toEqual([]);
+    expect(close).toHaveBeenCalledOnce();
   });
 
-  it('does nothing after dispose', () => {
-    const sent: BookmarksAction[] = [];
-    const { flow, close } = popover(createSaveLedger(), sent);
-    flow.update(SAMPLE_SNAPSHOT);
-    flow.dispose();
+  it('waits out a failed load, then saves when Retry loads', () => {
+    const { sent, close, update } = flow();
+    store().apply(LOAD_FAILED_SNAPSHOT);
+    update();
     vi.advanceTimersByTime(SAVE_ACK_MS * 2);
-    flow.update(SAMPLE_SNAPSHOT);
+    expect(sent).toEqual([]);
     expect(close).not.toHaveBeenCalled();
-    expect(saves(sent)).toHaveLength(1);
+
+    store().apply(SAMPLE_SNAPSHOT);
+    update();
+    expect(creates(sent)).toHaveLength(1);
+  });
+
+  it('stops everything once disposed', () => {
+    const { created, sent, close, update } = flow();
+    update();
+    created.dispose();
+    vi.advanceTimersByTime(SAVE_ACK_MS * 2);
+    update();
+    expect(close).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(1);
   });
 });
