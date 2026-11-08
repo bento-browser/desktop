@@ -206,7 +206,8 @@ Each workspace owns:
   position.
 
 Saved panels are reusable targets shared across regular workspaces. They are
-separate from workspace-owned pinned panels and from Bento's Bookmarks collection.
+separate from workspace-owned pinned panels; they live in a Firefox bookmarks folder
+of their own (see "Saved and pinned panels").
 
 The main content slot width is also workspace-specific. Resizing the main
 content area in one workspace should not resize the main content area in another
@@ -317,8 +318,8 @@ panel layouts (panel order, panel and main content widths, subdivisions and
 split-panel ratios), open pinned panel references and their remembered widths,
 saved panels, settings, and the panel-strip scroll position. They are not a
 complete copy of restart state: tab folders, hidden panel headers, closed
-pinned-panel targets, tabs and panels waiting to be restored, and Bento's
-Bookmarks collection are not included.
+pinned-panel targets, and tabs and panels waiting to be restored are not included;
+bookmarks live in Firefox and are not part of the export.
 Import adds the file's workspaces alongside the existing ones, and also applies
 any settings and saved panels the file includes. Restoring a stored backup adds
 its workspaces but leaves the current settings and saved panels unchanged. The
@@ -566,9 +567,9 @@ In expanded sidebar mode, the main address/search entry is a persistent row
 at the top of the sidebar above the tab list. It mirrors the active main
 tab's URL, loading state, Firefox security identity state, and bookmark state,
 with one-click actions to copy the current URL or bookmark the page. In a regular
-window the bookmark star works on Bento's bookmarks (see "Saving pages and the
-bookmarks toolbar"); in a private window, or with the Bookmarks manager off, it
-toggles the regular Firefox bookmark instead. The copy action shows a `Copied` tooltip after the URL
+window with the Bookmarks manager on, the bookmark star saves through Bento's popover
+(see "Saving pages and the bookmarks toolbar"); in a private window, or with the
+manager off, it toggles the Firefox bookmark directly instead. The copy action shows a `Copied` tooltip after the URL
 has been written to the clipboard. Clicking the row, or pressing `Cmd/Ctrl+L` or
 `Cmd/Ctrl+E` while the expanded row is on screen, opens Bento's address entry as
 the row growing: the field sits exactly over the row, with the same height, a
@@ -646,8 +647,8 @@ the list also has one row per saved panel, whatever the clipboard setting, and e
 opens as a side panel. Typing hides these default clipboard and saved-panel rows. After
 the user types, results include up to eight matching open tabs and panels from the
 active workspace by title or URL, plus capped history and Firefox bookmark matches
-and a final search/open row. Bento's separate Bookmarks collection is searched inside
-the Bookmarks view, not by the address entry. The address entry includes a one-shot search-engine picker
+and a final search/open row. The Bookmarks view searches the same Firefox bookmarks in
+full, tags included. The address entry includes a one-shot search-engine picker
 initialized from Firefox's current default engine each time editing starts.
 The closed picker shows the provider icon; opening it shows the full provider
 names. Choosing another engine affects only the submitted non-URL search and
@@ -832,125 +833,101 @@ and theming behavior as panels.
 
 ### Bookmarks view
 
-Bento keeps its own collection of links, separate from Firefox's bookmarks, in a
-full-window Bookmarks view. It opens from the command palette's "Open Bookmarks"
-command or Cmd/Ctrl+Shift+O, and replaces the
-browser content while the toolbar strip stays in place. Back, Forward, Reload, the panel navigator and the
-extension buttons slide up out of the toolbar and fade as the view opens, and slide back when it
-closes; with reduced motion they change at once. The top-left button reads "Back to browser" and shrinks to an arrow in a narrow
-window. Right-clicking in the view opens Bento's own menu for whatever is under the pointer: a link
-(open in a panel or new tab, copy the link, edit, move, delete), a note (edit, move, delete) or a
-to-do (edit, mark done or not done, move, delete), a group column (open all in panels, rename, colour, reorder, delete), a space
-(rename, colour, delete), an open tab in the drawer (save to a group), or the board background (new
-group, save all open tabs). Text fields keep the normal cut, copy and paste menu, and Firefox's page
-menu no longer appears. The Menu key or Shift+F10 opens the same menu for the focused item. It is not available in private
-windows: the command is hidden there and the shortcut opens Firefox's Library instead.
-The view does not open over a page prompt or dialog, and closes when one appears; its
-search field has focus when it opens. The Back button or the shortcut again returns to the
-browser, with focus back where it was, and so does Esc, after any active menu, dialog or
-inline edit has handled it. From a nonempty search field the first Esc clears the search,
-and in a narrow window Esc closes an overlaid Open tabs drawer before closing the view.
+Bento's Bookmarks manager is an opt-in, more visual way to work with Firefox's own bookmarks. It
+reads and writes the same bookmarks as Firefox's Library, star panel, bookmarks toolbar and Firefox
+Sync: the Bookmarks Toolbar, Bookmarks Menu, Other Bookmarks and Mobile Bookmarks folders, folders
+inside them at any depth, separators, tags and keywords. Nothing is copied or imported; a change made
+in Bento shows in the Library at once, and the other way round.
 
-The Bookmarks manager can be turned off in Settings (Workspaces, "Bookmarks manager", On by
-default, saved for the whole profile and included in backups). Off hides the "Open Bookmarks"
-command, gives Cmd/Ctrl+Shift+O back to Firefox's Library and closes the view if it is open;
-the bookmarks you saved are kept, and turning it back on brings them back as they were. The
-switch is not shown in private windows, where the view is never available.
+Turn it on in Settings (Workspaces, "Bookmarks manager", Off by default, saved for the whole profile
+and included in backups). On, the command palette gains "Open Bookmarks", Cmd/Ctrl+Shift+O opens the
+view instead of Firefox's Library (which stays available from the app menu), and saving a page and the
+bookmarks toolbar use Bento's versions described below. Off hides the command, gives the shortcut back
+to the Library and closes the view if it is open; bookmarks are untouched either way, because they
+live in Firefox. The switch is not shown in private windows, where the view is never available: the
+command is hidden there and the shortcut opens Firefox's Library.
 
-The view has three parts:
+The view fills the window while the toolbar strip stays in place. Back, Forward, Reload, the panel
+navigator and the extension buttons slide up out of the toolbar and fade as the view opens, and slide
+back when it closes; with reduced motion they change at once. "Back to browser" at the top left, Esc
+(after any active menu, dialog or inline edit has handled it; from a nonempty search field the first
+Esc clears the search) or the shortcut again return to the browser with focus back where it was. The
+view does not open over a page prompt or dialog, and closes when one appears.
 
-- **Spaces.** A column on the left lists the spaces, each with a colour dot, its name
-  and its link count. Selecting one shows it; the view reopens on the space last used.
-  "+ Space" adds one, and a space's menu (also on right-click) renames it, sets its
-  colour, or deletes it with its groups. Below about 1200 px wide the column folds to
-  the colour dots.
-- **Groups and rows.** The selected space's groups are columns that scroll sideways. Each
-  column holds links (favicon, title, host), notes and to-dos (with a checkbox). Clicking a
-  link opens it in a new panel. Hovering or focusing a row shows a "More actions" button with
-  the same menu as right-click, which leaves the row's text readable: links have Open in
-  panel, Open in new tab, Copy link, Edit, Move and Delete; notes have Edit, Move and
-  Delete; to-dos also have Mark done or Mark not done. Clicking a link, or choosing Open in
-  panel, Open in new tab or Open all in panels, opens it (a panel opens at the end of the strip)
-  and returns to the browser.
-  Rows edit in place; Enter or moving focus away saves and Esc cancels, Shift+Enter adds a
-  line break when editing a note (a to-do edits on a single line), and after Enter or Esc the focus goes back to the
-  row (or to the button that began the edit). A full-width "+" under a column's
-  last row, shown while the pointer is over the column or the focus is inside it, adds a link,
-  note or to-do by typing: a web address or bare domain becomes a link, text
-  starting with `[]` and a space becomes a to-do, anything else a note. A group's menu renames it,
-  sets its colour, moves it left or right, opens all its links in panels, or deletes it.
-  "+ Group" adds a column; a space with no groups has the same "Group" button in its
-  first-steps box. Space and group names allow 1,024 characters, link titles 4,096, and note
-  or to-do text 32,768; some characters, such as many emoji, count as two toward these limits.
-- **Open tabs.** The header's "Open tabs" toggle opens a drawer on the right with this
-  window's tabs and panels in the active workspace, except Firefox's own pages. A tab
-  dragged into a column is saved at the
-  spot where it is dropped, a tab's menu has "Save to group" (a list of the space's
-  groups and "New group"), and "Save all to new group" saves the drawer's eligible tabs
-  together: it skips internal browser pages, privileged pages, and private or already
-  closed tabs, and creates no empty group if nothing can be saved. In a
-  narrow window the drawer floats over the board.
+The view has three regions:
 
-The header shows the space's name and "N groups, M links", with a search field that finds
-links, notes and to-dos in every space, listed by space and group. Rows and columns reorder
-by dragging: a line shows where the item will land, nothing shifts while dragging, and the
-dropped item glides into place; Esc cancels, and letting go afterwards does not open the link
-that was grabbed. Everything dragging does also has a menu for the keyboard: a row's
-"More actions" menu (Move to group, Move up, Move down under Move), a column's Move left and
-Move right, and an open tab's Save to group; each is reached by Tab and keeps the focus on what
-moved. Deleting an
-item removes it at once and offers Undo for a few seconds (the countdown waits while the
-pointer is over the toast or the focus is on it); deleting a group or space asks first. A space with no groups says
-"Drop tabs here" and offers a new group or saving the open tabs; until the import offer
-has been used or declined once, it also offers a one-time copy of up to 2,000 HTTP and HTTPS
-links from Firefox bookmarks into a new space named "Firefox bookmarks", which is then
-selected. Folders with imported links become groups, and nested folders carry their parent's
-name in the group label.
-The Firefox originals remain unchanged, and later changes are not synchronized.
-If the stored bookmarks cannot be read, the view says "Bookmarks couldn't load" with a
-Retry button instead of showing a board that could not save; nothing is changed meanwhile.
+- **Folders and tags.** The left column is the folder tree, starting at the four Firefox folders
+  (Mobile Bookmarks appears once it holds something), expanding in place with a count per folder;
+  the view reopens on the folder last shown. Below it, every tag with how many bookmarks carry it;
+  selecting a tag lists those bookmarks. The column's menu sorts the current folder by name for
+  good, shows the open tabs drawer, and opens Firefox's Library for import, export and backups.
+- **Contents.** The selected folder's bookmarks, folders and separators in Firefox's order, as a
+  grid of tiles (favicon, title, site, tags) or a list (favicon, title, address, tags, date added);
+  the Grid and List toggle in the header is remembered. The header also shows the folder's path
+  (each part navigates), its item count, a search field that finds bookmarks by title, address or
+  tag in every folder and lists them with their folder path, a Sort menu that orders the view by
+  name or date added without changing Firefox's order, and New (Bookmark, Folder, Separator).
+  Double-click or Enter opens a bookmark as a new panel in the current workspace and Cmd/Ctrl+Enter
+  opens it in a new tab; Enter on a folder opens it and Backspace goes up. Items drag to reorder
+  within a folder, or onto another folder in the contents or the tree to move; Esc cancels. Right-
+  click, the Menu key or Shift+F10 opens Bento's menu: for a bookmark, Open in panel, Open in tab,
+  Copy link, Edit tags, Move to and Delete; for a folder, Open all in panels, New bookmark, New
+  folder, New separator, Sort by name, Rename, Move to and Delete (the four Firefox folders cannot
+  be renamed, moved or deleted). Deleting removes at once and offers Undo for a few seconds; Undo
+  puts the items back where they were, with their tags and keywords. Firefox's saved searches
+  (`place:` bookmarks) are shown dimmed and can only be moved or deleted.
+- **Details.** The right pane edits the selection: Name and Address (Enter or leaving the field
+  saves), Tags (type to add, with suggestions from your existing tags; tags belong to the address,
+  so every bookmark of the same page shares them, and the pane says so when that applies), Keyword
+  (the shortcut word Firefox's address bar accepts), Folder with Move to, Added and Modified, and
+  Open in panel, Open in tab, Copy link and Delete. A folder shows its name and counts with Sort by
+  name, Open all in panels and Delete; several items show their count with Move to, Add tag, Open
+  all in panels and Delete. In a window narrower than about 1,100 px the pane hides behind an Info
+  button.
+
+The header's "Open tabs" toggle opens a drawer with this window's tabs and panels in the active
+workspace, except Firefox's own pages. A tab dragged into the contents is bookmarked where it is
+dropped, and "Save all here" bookmarks the drawer's eligible tabs in the current folder; internal
+browser pages, privileged pages, and private or already closed tabs are skipped.
+
+If Firefox's bookmarks cannot be read, the view says "Bookmarks couldn't load" with a Retry button;
+nothing is changed meanwhile. As in Firefox, a title holds up to 4,096 characters, an address 65,536
+and a tag 100.
 
 ### Saving pages and the bookmarks toolbar
 
 With the Bookmarks manager on, in a regular window, saving a page and the bookmarks toolbar use
-Bento's bookmarks rather than Firefox's. Private windows, and any window while the manager is off in
-Settings, keep Firefox's own bookmark star, Cmd/Ctrl+D and bookmarks toolbar, unchanged.
+Bento's surfaces, backed by the same Firefox bookmarks. Private windows, and any window while the
+manager is off in Settings, keep Firefox's own bookmark star, Cmd/Ctrl+D and bookmarks toolbar,
+unchanged.
 
 - **Saving.** The star in the sidebar address row, Cmd/Ctrl+D, and the Bookmark Page entries of
-  the menu bar, the app menu and the page's context menu all save the page at once and open a small
+  the menu bar, the app menu and the page's context menu all save the page at once, into the folder
+  Firefox would use (the folder you last saved to; the Bookmarks Toolbar at first), and open a small
   popover under the star (or, when the sidebar row is not on screen, at the top right of the active
-  panel) with Name, Space and Group, Remove and Done. A page goes into the group of the most
-  recently saved link in the current space (the one the toolbar shows); in a space whose groups
-  hold no links yet, into its first group; in a space with no group, into a group called
-  "Unsorted".
-  Name saves on Enter or when the field loses focus. Choosing another Space moves the link to that
-  space's first group (making "Unsorted" if it has none), and choosing a Group moves it there.
-  Done, a click outside and Esc close the popover and keep the save; Esc also drops a name that
-  was typed but not saved. The popover also closes, keeping a typed name, when the window is
-  resized, the tab changes, the sidebar collapses, hides or slides, or a page prompt or
-  another overlay opens. Remove deletes the link. If the stored
-  bookmarks could not be read, the popover says the page was not saved and offers Retry.
-- **The star.** It is filled for any page that is saved in any group. Pressing it, or Cmd/Ctrl+D,
-  on a saved page opens the popover on the most recent copy rather than saving again, and the star
-  shows as pressed while the popover is open. A page Bento does not save (Firefox's own pages and
-  other internal pages) leaves the star disabled, and Cmd/Ctrl+D does nothing there. The panel header
-  star follows the same rules.
-- **Bookmarks toolbar.** In place of Firefox's toolbar (it starts hidden and shows and
-  hides with Cmd/Ctrl+Shift+B) a rounded strip, lined up with the top of the workspace switcher and the edges
+  panel) with Name, Folder, Tags, Remove and Done. Name saves on Enter or when the field loses
+  focus. Choosing another Folder moves the bookmark there and makes that folder the one the next
+  save goes to, as Firefox's own star panel does. Tags are typed with suggestions from your existing
+  tags. Done, a click outside and Esc close the popover and keep the save; Esc also drops a name
+  that was typed but not saved. The popover also closes, keeping a typed name, when the window is
+  resized, the tab changes, the sidebar collapses, hides or slides, or a page prompt or another
+  overlay opens. Remove deletes the bookmark. If Firefox's bookmarks could not be read, the popover
+  says the page was not saved and offers Retry.
+- **The star.** It is filled for any page that is bookmarked in any folder. Pressing it, or
+  Cmd/Ctrl+D, on a bookmarked page opens the popover for that bookmark (the copy in the current save
+  folder when there are several) rather than saving again, and the star shows as pressed while the
+  popover is open. Firefox's own pages and other internal pages leave the star disabled, and
+  Cmd/Ctrl+D does nothing there. The panel header star follows the same rules.
+- **Bookmarks toolbar.** In place of Firefox's toolbar (it starts hidden and shows and hides with
+  Cmd/Ctrl+Shift+B) a rounded strip, lined up with the top of the workspace switcher and the edges
   of the panels, slides in while the panels shrink to make room (and out again; the sidebar stays
-  still). The row lists the groups of the space the Bookmarks view last showed, each a
-  button with its colour dot, name and a chevron. A group's menu lists its links (favicon and
-  title; choosing one opens it as a new panel), then "Open all in panels" and "Open in
-  Bookmarks". The space button at the right shows the current space; its menu lists every space
-  with a check on the current one (choosing one switches the toolbar, the Bookmarks view and
-  every other window to it) and "Open Bookmarks". Groups that do not fit move behind an overflow
-  button at the end of the groups, each a submenu with that group's links, "Open all in panels"
-  and "Open in Bookmarks". A space with no links shows "No
-  bookmarks in" and its name, and the row shows nothing until the stored bookmarks have loaded (or
-  if they could not be read). The button whose menu is open shows as pressed. Esc, a click
-  outside or choosing an item closes a menu.
+  still). It shows the Bookmarks Toolbar folder in Firefox's order: each bookmark is a button with
+  its favicon and title that opens it as a new panel, each folder a button with its name whose menu
+  lists what it holds (folders inside it as submenus, separators as lines) followed by "Open all in
+  panels" and "Open in Bookmarks", and each separator a thin line. Items that do not fit move behind
+  an overflow button at the end, and a "Bookmarks" button at the right opens the view. An empty
+  Bookmarks Toolbar folder shows one hint line.
 
-## Primary user flows
 
 ### Build a persona workspace
 
@@ -1181,8 +1158,9 @@ of different pixel density, the window you are using sets the size, and windows 
 display look larger or smaller until you use them.
 
 The Bookmarks manager switch is the one switch that carries a second, always visible line (it
-names the Cmd/Ctrl+Shift+O shortcut, says the star, Cmd/Ctrl+D and the bookmarks toolbar use the
-manager too, and says that Off keeps the saved bookmarks); search results show it on one line. Tab appearance comes after Appearance. Show tab state tints and Use custom tab state icons
+says the manager is a visual manager for your Firefox bookmarks, names the Cmd/Ctrl+Shift+O
+shortcut, and says that saving a page and the bookmarks toolbar use Bento's versions while it is
+on); search results show it on one line. Tab appearance comes after Appearance. Show tab state tints and Use custom tab state icons
 are independent switches, both On by default and saved for the whole profile. Turning
 tints off removes the status backgrounds; turning custom icons off restores Bento's
 loading indicator, website favicon or empty placeholder. Sleeping-tab styling and

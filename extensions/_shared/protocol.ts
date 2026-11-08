@@ -638,7 +638,7 @@ export type Action =
   | { type: 'bookmarks/requestSnapshot' }
   /** Create a bookmark, folder or separator in `parentGuid` at `index` (appended when absent).
    * `guid` is a client-chosen id (9 random bytes as base64url, 12 characters) so
-   * follow-ups can target the new node; tools generates one when it is absent and refuses the
+   * follow-ups can target the new node; Places generates one when it is absent and refuses the
    * action when the GUID exists. Separators ignore `title` and `url`, folders ignore `url`;
    * `tags` apply to a bookmark's URL. */
   | {

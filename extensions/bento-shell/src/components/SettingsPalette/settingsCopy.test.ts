@@ -22,7 +22,7 @@ describe('Settings copy', () => {
     for (const key of Object.keys(copy.TOGGLE_DESCRIPTIONS))
       expect(BOOLEAN_SPECS).toHaveProperty(key);
     expect(copy.TOGGLE_DESCRIPTIONS.bookmarksEnabled).toContain('your Firefox bookmarks');
-    expect(copy.TOGGLE_DESCRIPTIONS.bookmarksEnabled).toContain('Cmd+Shift+O');
+    expect(copy.TOGGLE_DESCRIPTIONS.bookmarksEnabled).toContain('Cmd/Ctrl+Shift+O');
   });
 
   it('has a line for each option of each choice, and no other', () => {

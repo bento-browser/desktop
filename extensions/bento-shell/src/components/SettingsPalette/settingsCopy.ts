@@ -35,7 +35,7 @@ export const NUMBER_DESCRIPTIONS: Record<NumberSettingKey, string> = {
  * named by their label alone and have none. */
 export const TOGGLE_DESCRIPTIONS: Partial<Record<BooleanSettingKey, string>> = {
   bookmarksEnabled:
-    "A visual manager for your Firefox bookmarks. While on, Cmd+Shift+O opens it instead of the Library, and saving a page and the bookmarks toolbar use Bento's versions.",
+    "A visual manager for your Firefox bookmarks. While on, Cmd/Ctrl+Shift+O opens it instead of the Library, and saving a page and the bookmarks toolbar use Bento's versions.",
 };
 
 export const ENUM_DESCRIPTIONS: Record<EnumKey, string> = {
