@@ -105,20 +105,10 @@ function build(list: readonly PlacesNode[]): Indexes {
   return { nodes, children, byUrl };
 }
 
-/** Removes `guid` and everything below it. The caller unlinks `guid` from its own parent. */
-function dropSubtree(data: Indexes, guid: string): void {
-  const pending = [guid];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const node = data.nodes.get(next);
-    if (node) dropUrl(data.byUrl, node);
-    pending.push(...(data.children.get(next) ?? []));
-    data.nodes.delete(next);
-    data.children.delete(next);
-  }
-}
-
 /** A copy of the indexes with the change applied: removals first, so a node removed and put back
- * in the same change ends up present, then upserts. Touched folders are re-sorted by index. */
+ * in the same change ends up present, then upserts. Tools lists every removed node, a folder's
+ * descendants included, so exactly those go: a child that moved out of a removed folder in the
+ * same change keeps its own subtree. Touched folders are re-sorted by index. */
 function edit(current: Indexes, change: BookmarksChange): Indexes {
   const data: Indexes = {
     nodes: new Map(current.nodes),
@@ -134,10 +124,24 @@ function edit(current: Indexes, change: BookmarksChange): Indexes {
       );
   };
 
-  for (const guid of change.removed ?? []) {
+  const gone = new Set(change.removed);
+  // Each folder that loses children is filtered once; a removed folder's own list just goes.
+  const losing = new Set<string>();
+  for (const guid of gone) {
     const node = data.nodes.get(guid);
-    if (node?.parentGuid) unlink(node.parentGuid, guid);
-    dropSubtree(data, guid);
+    if (!node) continue;
+    dropUrl(data.byUrl, node);
+    data.nodes.delete(guid);
+    data.children.delete(guid);
+    if (node.parentGuid) losing.add(node.parentGuid);
+  }
+  for (const parentGuid of losing) {
+    const siblings = data.children.get(parentGuid);
+    if (siblings)
+      data.children.set(
+        parentGuid,
+        siblings.filter((guid) => !gone.has(guid)),
+      );
   }
 
   const touched = new Set<string>();

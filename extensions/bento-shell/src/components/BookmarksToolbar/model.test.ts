@@ -7,7 +7,13 @@ import {
   LOAD_FAILED_SNAPSHOT,
   SAMPLE_SNAPSHOT,
 } from '../../state/__fixtures__/bookmarks';
-import { splitToolbar, toolbarModel, visibleEntryCount } from './model';
+import {
+  entryLabel,
+  measureSignature,
+  splitToolbar,
+  toolbarModel,
+  visibleEntryCount,
+} from './model';
 
 const store = () => useBookmarksStore.getState();
 
@@ -123,5 +129,31 @@ describe('splitToolbar', () => {
       shown: 0,
       hiddenGuids: guids('A', 'B', 'sep1', 'C', 'D', 'sep2', 'E'),
     });
+  });
+});
+
+describe('measureSignature', () => {
+  const bookmark = (title: string, url: string): PlacesNode => ({
+    guid: 'bookmark____',
+    parentGuid: 'toolbar_____',
+    index: 0,
+    type: 'bookmark',
+    title,
+    url,
+    dateAdded: 0,
+    lastModified: 0,
+  });
+
+  it('changes with the address an untitled bookmark shows, so the row is measured again', () => {
+    const before = bookmark('', 'https://a.example/');
+    const after = bookmark('', 'https://a.much-longer-address.example/path');
+    expect(entryLabel(after)).toBe('https://a.much-longer-address.example/path');
+    expect(measureSignature([after])).not.toBe(measureSignature([before]));
+  });
+
+  it('stays the same when the address of a titled bookmark changes, since its button does not', () => {
+    expect(measureSignature([bookmark('News', 'https://b.example/')])).toBe(
+      measureSignature([bookmark('News', 'https://c.example/')]),
+    );
   });
 });

@@ -113,17 +113,41 @@ describe('bookmarks mirror: applyChange', () => {
     expect(state().nodes.get(aeon.guid)?.parentGuid).toBe(recipes.guid);
   });
 
-  it('removes a folder with everything below it', () => {
+  /** A node and everything below it in the sample, as tools lists a removed folder. */
+  const subtree = (guid: string): string[] => [
+    guid,
+    ...SAMPLE_SNAPSHOT.nodes
+      .filter((entry) => entry.parentGuid === guid)
+      .flatMap((entry) => subtree(entry.guid)),
+  ];
+
+  it('removes a folder with everything below it, as tools lists them', () => {
     const bento = node('Bento');
-    const below = SAMPLE_SNAPSHOT.nodes.filter((entry) => entry.title === 'Refero');
-    state().applyChange({ removed: [bento.guid] });
+    state().applyChange({ removed: subtree(bento.guid) });
     expect(state().nodes.has(bento.guid)).toBe(false);
     expect(state().nodes.has(node('Design').guid)).toBe(false);
-    expect(state().nodes.has(below[0]!.guid)).toBe(false);
+    expect(state().nodes.has(node('Refero').guid)).toBe(false);
     expect(state().children.has(bento.guid)).toBe(false);
     expect(bookmarksForUrl(state(), 'https://refero.design/')).toEqual([]);
     expect(titles(childrenOf(state(), toolbar))).not.toContain('Bento');
     expect(state().snapshot?.nodes.some((entry) => entry.guid === bento.guid)).toBe(false);
+  });
+
+  it('removes only the listed nodes: a folder that moved out first keeps its children', () => {
+    // Tools coalesced "move Design to the toolbar" and "remove Bento" into one change.
+    const bento = node('Bento');
+    const design = node('Design');
+    const removed = subtree(bento.guid).filter((guid) => !subtree(design.guid).includes(guid));
+    state().applyChange({
+      removed,
+      upserts: [{ ...design, parentGuid: toolbar, index: 0 }],
+    });
+    expect(state().nodes.has(bento.guid)).toBe(false);
+    expect(state().nodes.has(node('Bento Browser').guid)).toBe(false);
+    expect(state().nodes.get(design.guid)?.parentGuid).toBe(toolbar);
+    expect(titles(childrenOf(state(), design.guid))).toEqual(['Refero', 'Paper', 'Motion']);
+    expect(titles(bookmarksForUrl(state(), 'https://refero.design/'))).toEqual(['Refero']);
+    expect(titles(childrenOf(state(), toolbar))[0]).toBe('Design');
   });
 
   it('puts back a node removed in the same change', () => {

@@ -4,7 +4,8 @@
 import type { BookmarksSnapshot, PlacesNode } from '@shared/protocol';
 
 import { childrenOf, type BookmarksData } from '../../state/bookmarks';
-import { trimSeparators } from '../BookmarkPopup/menuModel';
+import { UNTITLED_FOLDER } from '../BookmarkPopup/folderOptions';
+import { bookmarkLabel, trimSeparators } from '../BookmarkPopup/menuModel';
 
 export interface ToolbarModel {
   /** The children of the Bookmarks Toolbar folder, in Places index order. */
@@ -20,6 +21,18 @@ export function toolbarModel(
   if (snapshot?.status !== 'ready') return null;
   return { entries: childrenOf(data, snapshot.roots.toolbar) };
 }
+
+/** The text an entry's button shows: an untitled bookmark shows its address. None for a
+ * separator. */
+export function entryLabel(node: PlacesNode): string {
+  if (node.type === 'separator') return '';
+  return node.type === 'folder' ? node.title || UNTITLED_FOLDER : bookmarkLabel(node);
+}
+
+/** What the entries' widths depend on: the row is measured again whenever it changes. It reads
+ * the shown label, so a new address on an untitled bookmark counts as a change. */
+export const measureSignature = (entries: readonly PlacesNode[]): string =>
+  entries.map((node) => `${node.guid}:${node.type}:${entryLabel(node)}`).join('\n');
 
 /**
  * How many entries, from the start, fit in `available` px. When they all fit there is no

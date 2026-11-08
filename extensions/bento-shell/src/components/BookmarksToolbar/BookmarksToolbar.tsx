@@ -15,13 +15,18 @@ import Folder from 'lucide-react/dist/esm/icons/folder';
 import type { BookmarkPopupKey, BookmarkPopupRequest, PopupRect } from '../../bridge/bookmarkPopup';
 import { useBookmarksStore } from '../../state/bookmarks';
 import { useRequestFavicons } from '../BookmarkPopup/favicons';
-import { UNTITLED_FOLDER } from '../BookmarkPopup/folderOptions';
-import { bookmarkLabel, isQuery } from '../BookmarkPopup/menuModel';
+import { isQuery } from '../BookmarkPopup/menuModel';
 import { PageIcon } from '../BookmarkPopup/parts';
 import type { SendBookmarks } from '../BookmarkPopup/types';
 import { useBookmarksData } from '../BookmarkPopup/useBookmarksData';
 import { BentoIcon } from '../primitives';
-import { splitToolbar, toolbarModel, visibleEntryCount } from './model';
+import {
+  entryLabel,
+  measureSignature,
+  splitToolbar,
+  toolbarModel,
+  visibleEntryCount,
+} from './model';
 import './BookmarksToolbar.css';
 
 export interface BookmarksToolbarProps {
@@ -52,8 +57,9 @@ export function BookmarksToolbar({
   const rowRef = useRef<HTMLDivElement>(null);
   // How many entries fit; null until measured, which shows all of them for that first layout.
   const [fitCount, setFitCount] = useState<number | null>(null);
-  // Anything that changes an entry's width re-measures the row.
-  const signature = entries.map((node) => `${node.guid}:${node.type}:${node.title}`).join('\n');
+  // Anything that changes an entry's width re-measures the row; the observer below sees only the
+  // row's own size, which a longer label does not change.
+  const signature = measureSignature(entries);
   const hasRow = entries.length > 0;
 
   useRequestFavicons(
@@ -142,9 +148,7 @@ export function BookmarksToolbar({
                   <span className="bento-bookmarks-toolbar__folder-icon">
                     <BentoIcon icon={Folder} size="sm" />
                   </span>
-                  <span className="bento-bookmarks-toolbar__name">
-                    {node.title || UNTITLED_FOLDER}
-                  </span>
+                  <span className="bento-bookmarks-toolbar__name">{entryLabel(node)}</span>
                   <BentoIcon
                     icon={ChevronDown}
                     size="xs"
@@ -164,7 +168,7 @@ export function BookmarksToolbar({
                 onActivate={() => send({ type: 'bookmarks/open', guid: node.guid, where: 'panel' })}
               >
                 <PageIcon url={node.url} />
-                <span className="bento-bookmarks-toolbar__name">{bookmarkLabel(node)}</span>
+                <span className="bento-bookmarks-toolbar__name">{entryLabel(node)}</span>
               </Button>
             );
           })}

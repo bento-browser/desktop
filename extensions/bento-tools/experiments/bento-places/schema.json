@@ -15,7 +15,8 @@
           "dateAdded": { "type": "number", "minimum": 0 },
           "lastModified": { "type": "number", "minimum": 0 },
           "tags": { "type": "array", "items": { "type": "string" }, "optional": true },
-          "keyword": { "type": "string", "optional": true }
+          "keyword": { "type": "string", "optional": true },
+          "postData": { "type": "string", "optional": true }
         }
       }
     ],
@@ -30,12 +31,13 @@
             "properties": {
               "kind": {
                 "type": "string",
-                "enum": ["tags", "keyword", "favicon", "time", "restore"]
+                "enum": ["tags", "keyword", "favicon", "time", "restore", "resync"]
               },
               "guid": { "type": "string", "optional": true },
               "url": { "type": "string", "optional": true },
               "tags": { "type": "array", "items": { "type": "string" }, "optional": true },
               "keyword": { "type": "string", "optional": true },
+              "postData": { "type": "string", "optional": true },
               "dateAdded": { "type": "number", "optional": true },
               "lastModified": { "type": "number", "optional": true },
               "phase": {
@@ -154,6 +156,12 @@
           { "name": "url", "type": "string" },
           { "name": "keyword", "type": "string", "optional": true }
         ]
+      },
+      {
+        "name": "fetchUrlMeta",
+        "type": "function",
+        "async": true,
+        "parameters": [{ "name": "url", "type": "string" }]
       },
       {
         "name": "getDefaultFolder",

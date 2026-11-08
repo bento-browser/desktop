@@ -2,7 +2,7 @@
 // whose events a test fires, a bentoPlaces experiment that records its calls, storage and tabs.
 import { vi } from 'vitest';
 import type { BookmarkFavicon, PlacesNode, PlacesTag } from '@shared/protocol';
-import type { PlacesChangeEvent } from './global';
+import type { PlacesChangeEvent, PlacesUrlMeta } from './global';
 import { PLACES_ROOTS } from './PlacesMirror';
 
 export const DESIGN = 'folderDesign';
@@ -121,6 +121,10 @@ export function installFakePlaces(initial = { nodes: sampleTree(), tags: SAMPLE_
     setKeyword: vi.fn<(url: string, keyword: string | null) => Promise<void>>(
       async () => undefined,
     ),
+    fetchUrlMeta: vi.fn<(url: string) => Promise<PlacesUrlMeta>>(async () => ({
+      tags: [],
+      keyword: null,
+    })),
     getDefaultFolder: vi.fn(async () => state.defaultFolder),
     setDefaultFolder: vi.fn(async (guid: string) => {
       state.defaultFolder = guid;

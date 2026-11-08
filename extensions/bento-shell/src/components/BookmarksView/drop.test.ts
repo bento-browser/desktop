@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { contentDrop, indexForSlot, isMoveNoop, type Box, type NodeBox } from './drop';
+import { BOOKMARK_LIMITS } from '@shared/protocol';
+
+import {
+  contentDrop,
+  dropMoves,
+  indexForSlot,
+  isMoveNoop,
+  type Box,
+  type DropMove,
+  type NodeBox,
+} from './drop';
 
 const box = (left: number, top: number, width: number, height: number): Box => ({
   left,
@@ -98,5 +108,118 @@ describe('a move that changes nothing', () => {
     expect(isMoveNoop(siblings, ['b'], 0)).toBe(false);
     expect(isMoveNoop(siblings, ['b'], 4)).toBe(false);
     expect(isMoveNoop(siblings, ['z'], 1)).toBe(false);
+  });
+});
+
+/**
+ * Places' `moveToFolder` for one folder (toolkit/components/places/Bookmarks.sys.mjs): `index` is
+ * the slot before the move, null appends, and a node already in the folder accounts for leaving
+ * it. A GUID not in `children` comes from another folder.
+ */
+function placesMove(children: readonly string[], guids: readonly string[], index: number | null) {
+  const list = [...children];
+  const original = new Map(children.map((guid, at) => [guid, at]));
+  let at = index ?? -1;
+  for (const guid of guids) {
+    const before = original.get(guid);
+    if (at !== -1 && before !== undefined) {
+      if (at > before) at -= 1;
+      else if (at === before) continue;
+    }
+    const from = list.indexOf(guid);
+    if (at === -1 || at >= list.length) at = from === -1 ? list.length : list.length - 1;
+    if (from !== -1) list.splice(from, 1);
+    list.splice(at, 0, guid);
+    at += 1;
+  }
+  return list;
+}
+
+/** The folder after each move is applied in turn. */
+const applied = (children: readonly string[], moves: readonly DropMove[]) =>
+  moves.reduce((list, move) => placesMove(list, move.guids, move.index), [...children]);
+
+const nodes = (prefix: string, count: number) =>
+  Array.from({ length: count }, (_, at) => `${prefix}${at}`);
+
+describe('the moves of a drop', () => {
+  const cap = BOOKMARK_LIMITS.guids;
+  const folder = nodes('n', 1200);
+  const within = (moves: readonly DropMove[]) => moves.every((move) => move.guids.length <= cap);
+
+  it('lands nodes from another folder at a slot in dropped order', () => {
+    const target = nodes('t', 10);
+    const moving = nodes('x', 601);
+
+    const moves = dropMoves(target, moving, 4);
+
+    expect(moves).toHaveLength(2);
+    expect(within(moves)).toBe(true);
+    expect(applied(target, moves)).toEqual([...target.slice(0, 4), ...moving, ...target.slice(4)]);
+  });
+
+  it('lands a same-folder drop below the nodes in dropped order', () => {
+    const moving = folder.slice(100, 700);
+
+    const moves = dropMoves(folder, moving, 900);
+
+    expect(within(moves)).toBe(true);
+    expect(applied(folder, moves)).toEqual([
+      ...folder.slice(0, 100),
+      ...folder.slice(700, 900),
+      ...moving,
+      ...folder.slice(900),
+    ]);
+  });
+
+  it('lands a same-folder drop above the nodes in dropped order', () => {
+    const moving = folder.slice(600, 1150);
+
+    const moves = dropMoves(folder, moving, 100);
+
+    expect(within(moves)).toBe(true);
+    expect(applied(folder, moves)).toEqual([
+      ...folder.slice(0, 100),
+      ...moving,
+      ...folder.slice(100, 600),
+      ...folder.slice(1150),
+    ]);
+  });
+
+  it('lands a scattered selection on both sides of the slot in dropped order', () => {
+    const moving = folder.filter((_, at) => at % 2 === 0);
+    const staying = folder.filter((_, at) => at % 2 === 1);
+
+    const moves = dropMoves(folder, moving, 601);
+
+    expect(within(moves)).toBe(true);
+    expect(applied(folder, moves)).toEqual([
+      ...staying.slice(0, 300),
+      ...moving,
+      ...staying.slice(300),
+    ]);
+  });
+
+  it('appends in dropped order, the last run first', () => {
+    const moving = folder.slice(0, 700);
+
+    const moves = dropMoves(folder, moving, null);
+
+    expect(moves[0]).toEqual({ guids: moving.slice(cap), index: null });
+    expect(applied(folder, moves)).toEqual([...folder.slice(700), ...moving]);
+  });
+
+  it('sends one move as before up to the cap, and two from one past it', () => {
+    const moving = folder.slice(0, cap);
+    expect(dropMoves(folder, moving, 1100)).toEqual([{ guids: moving, index: 1100 }]);
+
+    const past = folder.slice(0, cap + 1);
+    const moves = dropMoves(folder, past, 1100);
+    expect(moves.map((move) => move.guids.length)).toEqual([1, cap]);
+    expect(applied(folder, moves)).toEqual([
+      ...folder.slice(cap + 1, 1100),
+      ...past,
+      ...folder.slice(1100),
+    ]);
   });
 });

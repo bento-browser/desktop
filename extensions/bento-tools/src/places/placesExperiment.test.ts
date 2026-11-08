@@ -25,6 +25,9 @@ const GUID_C = 'cccccccccccc';
 
 type Listener = (events: Record<string, unknown>[]) => void;
 
+/** Lets the payloads the experiment queued go out. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 function setup({ tree = {} as Record<string, unknown> } = {}) {
   const prefs = new Map<string, string>();
   const bookmarks = {
@@ -48,11 +51,10 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
     untagURI: vi.fn(),
   };
   const keywords = {
-    fetch: vi.fn(async (_entry: unknown, onResult?: (entry: unknown) => void) => {
-      void onResult;
-      return null;
-    }),
-    insert: vi.fn(async () => undefined),
+    fetch: vi.fn<(entry: unknown, onResult?: (entry: unknown) => void) => Promise<unknown>>(
+      async () => null,
+    ),
+    insert: vi.fn<(entry: unknown) => Promise<void>>(async () => undefined),
     remove: vi.fn(async () => undefined),
   };
   const favicons = { getFaviconForPage: vi.fn(async (): Promise<unknown> => null) };
@@ -125,6 +127,7 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
     moveToFolder(guids: unknown, parentGuid: string, index: number): Promise<void>;
     setTags(url: string, tags: string[]): Promise<void>;
     setKeyword(url: string, keyword: string | null): Promise<void>;
+    fetchUrlMeta(url: string): Promise<unknown>;
     getDefaultFolder(): Promise<string>;
     setDefaultFolder(guid: string): Promise<void>;
     getFavicons(urls: unknown, width: number): Promise<unknown>;
@@ -470,6 +473,8 @@ describe('bentoPlaces.onChanged', () => {
 
     expect(addedListeners).toHaveLength(1);
     expect(addedListeners[0]!.types).toEqual([
+      'bookmark-added',
+      'bookmark-guid-changed',
       'bookmark-tags-changed',
       'bookmark-keyword-changed',
       'favicon-changed',
@@ -491,7 +496,7 @@ describe('bentoPlaces.onChanged', () => {
     expect(addedListeners).toHaveLength(2);
   });
 
-  it('reports tags, keywords, favicons, times and restores, and skips the tag bookmarks', () => {
+  it('reports tags, keywords, favicons, times and restores, and skips the tag bookmarks', async () => {
     const { api, addedListeners, observers, fired, fire } = setup();
     api.onChanged.register(fire);
     addedListeners[0]!.listener([
@@ -536,6 +541,7 @@ describe('bentoPlaces.onChanged', () => {
     observers[0]!.observer.observe(null, 'bookmarks-restore-begin');
     observers[2]!.observer.observe(null, 'bookmarks-restore-failed');
     observers[0]!.observer.observe(null, 'not-a-restore-topic');
+    await settle();
 
     expect(fired).toEqual([
       { kind: 'tags', guid: GUID_A, url: 'https://a/', tags: ['x', 'y'], lastModified: MS },
@@ -545,6 +551,180 @@ describe('bentoPlaces.onChanged', () => {
       { kind: 'restore', phase: 'begin' },
       { kind: 'restore', phase: 'failed' },
     ]);
+  });
+});
+
+describe('keyword POST data', () => {
+  it('reads it with the tree and puts it back on restore, defining none where there is none', async () => {
+    const bookmark = (guid: string, index: number, fields: Record<string, unknown>) => ({
+      guid,
+      index,
+      type: PLACE,
+      title: guid,
+      dateAdded: US,
+      lastModified: US,
+      ...fields,
+    });
+    const tree = {
+      guid: ROOTS.rootGuid,
+      index: 0,
+      type: CONTAINER,
+      children: [
+        bookmark(GUID_A, 0, { uri: 'https://s.example/', keyword: 'sx', postData: 'q=%s' }),
+        bookmark(GUID_B, 1, { uri: 'https://p.example/', keyword: 'p', postData: null }),
+      ],
+    };
+    const { api, keywords } = setup({ tree });
+
+    const { nodes } = await api.getTree();
+    const byGuid = new Map(nodes.map((entry) => [entry.guid, entry]));
+    expect(byGuid.get(GUID_A)).toMatchObject({ keyword: 'sx', postData: 'q=%s' });
+    expect(byGuid.get(GUID_B)).not.toHaveProperty('postData');
+
+    await api.insertTree(
+      [byGuid.get(GUID_A)!, byGuid.get(GUID_B)!].map((entry) => ({
+        ...entry,
+        parentGuid: ROOTS.toolbarGuid,
+      })),
+    );
+    // Without it, insert would erase the POST data of a keyword another bookmark kept.
+    expect(keywords.insert.mock.calls).toEqual([
+      [{ keyword: 'sx', url: 'https://s.example/', postData: 'q=%s' }],
+      [{ keyword: 'p', url: 'https://p.example/' }],
+    ]);
+    expect(keywords.insert.mock.calls[1]![0]).not.toHaveProperty('postData');
+    await expect(
+      api.insertTree([
+        node({ guid: GUID_C, type: 'bookmark', url: 'https://x.example/', postData: 'q' }),
+      ]),
+    ).rejects.toThrow('keyword');
+  });
+
+  it('gives a new keyword the POST data of the one it replaces', async () => {
+    const { api, keywords } = setup();
+    keywords.fetch.mockImplementation(async (_entry, onResult) => {
+      onResult?.({ keyword: 'search', postData: 'q=%s' });
+      return null;
+    });
+    await api.setKeyword('https://example.com/', 'find');
+    expect(keywords.remove).toHaveBeenCalledWith('search');
+    expect(keywords.insert).toHaveBeenCalledWith({
+      keyword: 'find',
+      url: 'https://example.com/',
+      postData: 'q=%s',
+    });
+  });
+
+  it('sends a keyword change with its POST data, in event order', async () => {
+    const { api, addedListeners, keywords, fired, fire } = setup();
+    keywords.fetch.mockResolvedValueOnce({ keyword: 'sx', postData: 'q=%s' });
+    api.onChanged.register(fire);
+    addedListeners[0]!.listener([
+      { type: 'bookmark-keyword-changed', guid: GUID_A, url: 'https://a/', keyword: 'sx' },
+      { type: 'favicon-changed', url: 'https://a/' },
+    ]);
+    await settle();
+
+    expect(keywords.fetch).toHaveBeenCalledWith({ keyword: 'sx', url: 'https://a/' });
+    expect(fired).toEqual([
+      { kind: 'keyword', guid: GUID_A, url: 'https://a/', keyword: 'sx', postData: 'q=%s' },
+      { kind: 'favicon', url: 'https://a/' },
+    ]);
+  });
+});
+
+describe('Sync', () => {
+  it('reports the tags and keyword of a new bookmark from bookmark-added', async () => {
+    const { api, addedListeners, keywords, fired, fire } = setup();
+    keywords.fetch.mockImplementation(async (entry) =>
+      (entry as { url?: string }).url === 'https://a/' ? { keyword: 'ak', postData: 'q=%s' } : null,
+    );
+    api.onChanged.register(fire);
+    const added = (guid: string, fields: Record<string, unknown>) => ({
+      type: 'bookmark-added',
+      guid,
+      url: 'https://a/',
+      itemType: 1,
+      tags: '',
+      dateAdded: MS,
+      isTagging: false,
+      ...fields,
+    });
+    addedListeners[0]!.listener([
+      added(GUID_A, { tags: 'x,y' }),
+      added(GUID_B, { url: 'https://b/' }), // no tags, no keyword: nothing
+      added(GUID_C, { url: '', itemType: 2 }), // a folder
+      added('dddddddddddd', { tags: 'x', isTagging: true }), // a tag entry
+    ]);
+    await settle();
+
+    // No lastModified: creating the bookmark set it.
+    expect(fired).toEqual([
+      { kind: 'tags', guid: GUID_A, url: 'https://a/', tags: ['x', 'y'] },
+      { kind: 'keyword', guid: GUID_A, url: 'https://a/', keyword: 'ak', postData: 'q=%s' },
+    ]);
+  });
+
+  it('asks for one full read per batch when Sync gives items new GUIDs', async () => {
+    const { api, addedListeners, fired, fire } = setup();
+    api.onChanged.register(fire);
+    const changed = (guid: string, isTagging = false) => ({
+      type: 'bookmark-guid-changed',
+      guid,
+      isTagging,
+    });
+    addedListeners[0]!.listener([changed(GUID_A), changed(GUID_B)]);
+    addedListeners[0]!.listener([changed(GUID_C, true)]); // a tag entry
+    addedListeners[0]!.listener([changed(GUID_C)]);
+    await settle();
+
+    expect(fired).toEqual([{ kind: 'resync' }, { kind: 'resync' }]);
+  });
+});
+
+describe('bentoPlaces.fetchUrlMeta', () => {
+  it('answers the tags and keyword a URL has now', async () => {
+    const { api, tagging, keywords } = setup();
+    tagging.getTagsForURI.mockReturnValue(['t']);
+    keywords.fetch.mockResolvedValueOnce({ keyword: 'k', postData: 'q=%s' });
+    await expect(api.fetchUrlMeta('https://example.com/')).resolves.toEqual({
+      tags: ['t'],
+      keyword: 'k',
+      postData: 'q=%s',
+    });
+    expect(keywords.fetch).toHaveBeenCalledWith({ url: 'https://example.com/' });
+
+    tagging.getTagsForURI.mockReturnValue([]);
+    await expect(api.fetchUrlMeta('https://example.com/')).resolves.toEqual({
+      tags: [],
+      keyword: null,
+    });
+    await expect(api.fetchUrlMeta('not a url')).rejects.toThrow('URL');
+  });
+});
+
+describe('restore caps', () => {
+  it('puts back more tags and a longer keyword than editing allows, up to 1,000', async () => {
+    const { api, tagging, keywords } = setup();
+    const url = 'https://a.example/';
+    const many = Array.from({ length: 1_000 }, (_, i) => `t${i}`);
+    const long = 'k'.repeat(1_000);
+    await api.insertTree([
+      node({ guid: GUID_A, type: 'bookmark', url, tags: many, keyword: long }),
+    ]);
+    expect(tagging.tagURI).toHaveBeenCalledWith({ spec: url }, many);
+    expect(keywords.insert).toHaveBeenCalledWith({ keyword: long, url });
+
+    const restore = (fields: Partial<PlacesNode>) =>
+      api.insertTree([node({ guid: GUID_B, type: 'bookmark', url, ...fields })]);
+    await expect(restore({ tags: [...many, 'one more'] })).rejects.toThrow('at most 1000');
+    await expect(restore({ keyword: 'k'.repeat(1_001) })).rejects.toThrow('keyword');
+    await expect(restore({ keyword: 'k', postData: 'p'.repeat(16_385) })).rejects.toThrow(
+      'postData',
+    );
+    // Editing keeps its caps.
+    await expect(api.setTags(url, many.slice(0, 65))).rejects.toThrow('at most 64');
+    await expect(api.setKeyword(url, 'k'.repeat(101))).rejects.toThrow('keyword');
   });
 });
 

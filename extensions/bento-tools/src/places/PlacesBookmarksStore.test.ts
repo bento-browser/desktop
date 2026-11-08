@@ -136,14 +136,14 @@ describe('live structure events', () => {
     expect(change!.upserts!.find((n) => n.guid === ALPHA)!.index).toBe(1);
   });
 
-  it('removes a whole folder subtree from the mirror, and ignores events for its descendants', async () => {
-    const { store, deltas, removed, bookmarks } = await setup();
+  it('removes a whole folder subtree from the mirror and lists every node it removed', async () => {
+    const { store, deltas, removed } = await setup();
 
     removed(DESIGN, toolbar, 0);
     const [change] = await deltas();
 
-    expect(change).toEqual({
-      removed: [DESIGN],
+    expect({ ...change, removed: [...change!.removed!].sort() }).toEqual({
+      removed: [ALPHA, BETA, DESIGN].sort(),
       upserts: [
         expect.objectContaining({ guid: SEPARATOR, index: 0 }),
         expect.objectContaining({ guid: GAMMA, index: 1 }),
@@ -157,10 +157,25 @@ describe('live structure events', () => {
     expect(left).not.toContain(DESIGN);
     expect(left).not.toContain(ALPHA);
     expect(left).not.toContain(BETA);
+  });
 
-    bookmarks.onChanged.fire(ALPHA, { title: 'ghost' });
-    bookmarks.onRemoved.fire(BETA, { parentId: DESIGN, index: 1, node: { id: BETA, title: '' } });
-    expect(await deltas()).toEqual([]);
+  it('does not list a folder that moved out of a removed folder before the delta went out', async () => {
+    const { store, deltas, created, moved, removed } = await setup();
+    created('innerFolder1', DESIGN, 2, { type: 'folder', url: undefined });
+    created('innerChild01', 'innerFolder1', 0);
+    await deltas();
+
+    moved('innerFolder1', toolbar, 0, DESIGN, 2);
+    removed(DESIGN, toolbar, 1);
+    const [change] = await deltas();
+
+    // The shell removes exactly these, so the moved folder keeps its child.
+    expect([...change!.removed!].sort()).toEqual([ALPHA, BETA, DESIGN].sort());
+    expect(change!.upserts!.find((n) => n.guid === 'innerFolder1')).toMatchObject({
+      parentGuid: toolbar,
+      index: 0,
+    });
+    expect(guidsOf(store.snapshot().nodes)).toContain('innerChild01');
   });
 
   it('keeps a node that was removed and put back in the same delta (remove first, then upsert)', async () => {
@@ -204,11 +219,11 @@ describe('live structure events', () => {
   });
 
   it('merges a title change and a url change into the existing node, one field at a time', async () => {
-    const { store, deltas, bookmarks } = await setup();
+    const { store, deltas, bookmarks, bentoPlaces } = await setup();
 
     bookmarks.onChanged.fire(ALPHA, { title: 'Alpha 2' });
     bookmarks.onChanged.fire(ALPHA, { title: 'Alpha 2', url: 'https://other.test/' });
-    const [change] = await deltas();
+    await deltas();
 
     const alpha = store.snapshot().nodes.find((n) => n.guid === ALPHA)!;
     expect(alpha).toMatchObject({
@@ -217,12 +232,34 @@ describe('live structure events', () => {
       parentGuid: DESIGN,
       dateAdded: 1_700_000_000_000,
     });
-    // Tags belong to the URL: the new one has none, and the tag count follows.
+    // Tags belong to the URL: Places says the new one has none, and the tag count follows.
+    expect(bentoPlaces.fetchUrlMeta).toHaveBeenCalledWith('https://other.test/');
     expect(alpha.tags).toBeUndefined();
-    expect(change!.tags).toEqual([
+    expect(store.snapshot().tags).toEqual([
       { name: 'ref', count: 1 },
       { name: 'ui', count: 1 },
     ]);
+  });
+
+  it('keeps the keyword Firefox moves before it reports a new URL, then takes what Places holds', async () => {
+    const { store, deltas, bookmarks, bentoPlaces, placesChanged } = await setup();
+    let answer: (meta: { tags: string[]; keyword: string | null; postData?: string }) => void;
+    bentoPlaces.fetchUrlMeta.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const gamma = () => store.snapshot().nodes.find((n) => n.guid === GAMMA)!;
+
+    // keywords.reassign clears the new URL's keywords, then reports the moved one, then the URL.
+    const url = 'https://moved.test/';
+    placesChanged.fire({ kind: 'keyword', guid: GAMMA, url, keyword: '' });
+    placesChanged.fire({ kind: 'keyword', guid: GAMMA, url, keyword: 'g', postData: 'q=%s' });
+    bookmarks.onChanged.fire(GAMMA, { title: 'Gamma', url });
+    await deltas();
+    expect(gamma()).toMatchObject({ url, keyword: 'g', postData: 'q=%s' });
+
+    // A tags change after the URL change is newer than the answer and stays.
+    placesChanged.fire({ kind: 'tags', guid: GAMMA, url, tags: ['later'], lastModified: 9 });
+    answer!({ tags: ['stale'], keyword: 'g', postData: 'q=%s' });
+    await deltas();
+    expect(gamma()).toMatchObject({ url, tags: ['later'], keyword: 'g', postData: 'q=%s' });
   });
 });
 
@@ -255,6 +292,60 @@ describe('changes only bentoPlaces reports', () => {
       { name: 'ref', count: 2 },
       { name: 'ui', count: 2 },
     ]);
+  });
+
+  it("keeps a keyword's POST data beside it and drops it with the keyword", async () => {
+    const { store, deltas, placesChanged } = await setup();
+    const beta = () => store.snapshot().nodes.find((n) => n.guid === BETA)!;
+    const url = 'https://beta.test/';
+
+    placesChanged.fire({ kind: 'keyword', guid: BETA, url, keyword: 'b', postData: 'q=%s' });
+    await deltas();
+    expect(beta()).toMatchObject({ keyword: 'b', postData: 'q=%s' });
+
+    placesChanged.fire({ kind: 'keyword', guid: BETA, url, keyword: '' });
+    await deltas();
+    expect(beta()).not.toHaveProperty('keyword');
+    expect(beta()).not.toHaveProperty('postData');
+  });
+
+  it('holds a change for a node it does not have yet until the node is created, briefly', async () => {
+    const { store, deltas, bentoPlaces, placesChanged, created } = await setup();
+    bentoPlaces.getTree.mockClear();
+    const find = (guid: string) => store.snapshot().nodes.find((n) => n.guid === guid);
+
+    // Sync reports a new bookmark's tags and keyword beside its creation, possibly first.
+    const url = 'https://sync.test/';
+    placesChanged.fire({ kind: 'tags', guid: 'syncBookmark', url, tags: ['s'] });
+    placesChanged.fire({
+      kind: 'keyword',
+      guid: 'syncBookmark',
+      url,
+      keyword: 'sk',
+      postData: 'q=%s',
+    });
+    expect(await deltas()).toEqual([]);
+    created('syncBookmark', unfiled, 0, { url });
+    await deltas();
+    expect(find('syncBookmark')).toMatchObject({
+      tags: ['s'],
+      keyword: 'sk',
+      postData: 'q=%s',
+      lastModified: 1_700_000_000_001, // the tags came from the creation, which set it
+    });
+
+    // One held too long is dropped. Neither read the tree again.
+    placesChanged.fire({
+      kind: 'tags',
+      guid: 'lateBookmark',
+      url: 'https://late.test/',
+      tags: ['x'],
+    });
+    await vi.advanceTimersByTimeAsync(1_001);
+    created('lateBookmark', unfiled, 1, { url: 'https://late.test/' });
+    await deltas();
+    expect(find('lateBookmark')).not.toHaveProperty('tags');
+    expect(bentoPlaces.getTree).not.toHaveBeenCalled();
   });
 
   it('gives a new bookmark the tags and keyword that its URL already has', async () => {
@@ -354,6 +445,65 @@ describe('bursts and restores', () => {
     expect(bentoPlaces.getTree).toHaveBeenCalledTimes(1);
     expect(guidsOf(store.snapshot().nodes)).toContain('restored0001');
     expect(events).toEqual([{ type: 'bookmarks/snapshot', snapshot: store.snapshot() }]);
+  });
+
+  it('reads the tree again once quiet when Sync gives nodes new GUIDs, once for several', async () => {
+    const { store, events, state, bentoPlaces, placesChanged } = await setup();
+    bentoPlaces.getTree.mockClear();
+
+    placesChanged.fire({ kind: 'resync' });
+    placesChanged.fire({ kind: 'resync' });
+    state.nodes = sampleTree().map((n) => (n.guid === BETA ? { ...n, guid: 'betaDeduped1' } : n));
+    await vi.advanceTimersByTimeAsync(499);
+    expect(bentoPlaces.getTree).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(bentoPlaces.getTree).toHaveBeenCalledTimes(1);
+    expect(guidsOf(store.snapshot().nodes)).toContain('betaDeduped1');
+    expect(guidsOf(store.snapshot().nodes)).not.toContain(BETA);
+    expect(events).toEqual([{ type: 'bookmarks/snapshot', snapshot: store.snapshot() }]);
+  });
+
+  it('reads the tree again when Sync moves a node out of a folder it reported removed first', async () => {
+    const { store, events, state, bentoPlaces, removed, moved } = await setup();
+    bentoPlaces.getTree.mockClear();
+
+    removed(DESIGN, toolbar, 0); // takes Beta out of the mirror with it
+    moved(BETA, toolbar, 0, DESIGN, 1);
+    state.nodes = sampleTree()
+      .filter((n) => n.guid !== DESIGN && n.guid !== ALPHA)
+      .map((n) => (n.guid === BETA ? { ...n, parentGuid: toolbar, index: 0 } : n));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(events).toEqual([]); // the snapshot carries the dropped delta
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(bentoPlaces.getTree).toHaveBeenCalledTimes(1);
+    expect(store.snapshot().nodes.find((n) => n.guid === BETA)).toMatchObject({
+      parentGuid: toolbar,
+    });
+    expect(events).toEqual([{ type: 'bookmarks/snapshot', snapshot: store.snapshot() }]);
+  });
+
+  it('reads again for a change to an unknown node or a node under an unknown folder, not during a read', async () => {
+    const { state, bentoPlaces, bookmarks, created } = await setup();
+    bentoPlaces.getTree.mockClear();
+
+    bookmarks.onChanged.fire('unknownGuid1', { title: 'x' });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(bentoPlaces.getTree).toHaveBeenCalledTimes(1);
+
+    // An unknown node reported while that read runs only makes it read once more.
+    bentoPlaces.getTree.mockImplementationOnce(async () => {
+      bookmarks.onRemoved.fire('unknownGuid2', {
+        parentId: toolbar,
+        index: 0,
+        node: { id: '', title: '' },
+      });
+      return { nodes: structuredClone(state.nodes), defaultFolderGuid: toolbar };
+    });
+    created('orphan000001', 'unknownFoldr', 0);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(bentoPlaces.getTree).toHaveBeenCalledTimes(3);
   });
 
   it('reads again when events arrive during a read', async () => {
@@ -468,6 +618,27 @@ describe('writes', () => {
     await store.restore({ nodes: [...gone, node(ALPHA, unfiled, 1)] });
 
     expect(bentoPlaces.insertTree.mock.calls).toEqual([[gone]]);
+  });
+
+  it("puts a restored node's own modified time in the mirror, whenever onCreated arrives", async () => {
+    const { store, deltas, bentoPlaces, created } = await setup();
+    const find = (guid: string) => store.snapshot().nodes.find((n) => n.guid === guid);
+    const first = node('restored0001', unfiled, 0, { dateAdded: 1_000, lastModified: 5_000 });
+    const second = node('restored0002', unfiled, 1, { dateAdded: 2_000, lastModified: 6_000 });
+
+    // onCreated carries the added time only; here it arrives before insertTree resolves.
+    bentoPlaces.insertTree.mockImplementationOnce(
+      async () => void created(first.guid, unfiled, 0, { url: first.url, dateAdded: 1_000 }),
+    );
+    await store.restore({ nodes: [first] });
+    await deltas();
+    expect(find(first.guid)).toMatchObject({ dateAdded: 1_000, lastModified: 5_000 });
+
+    // And here after.
+    await store.restore({ nodes: [second] });
+    created(second.guid, unfiled, 1, { url: second.url, dateAdded: 2_000 });
+    await deltas();
+    expect(find(second.guid)).toMatchObject({ dateAdded: 2_000, lastModified: 6_000 });
   });
 
   it('sets tags and keywords through the experiment', async () => {

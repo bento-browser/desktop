@@ -9,7 +9,8 @@
   // `bookmarks` API lacks: tags, keywords, favicons as data, the default save folder, one-call
   // reads and moves, and restoring a deleted subtree with its GUIDs and dates. Structure events
   // (create, remove, move, title, url) are not repeated here; tools takes them from
-  // `browser.bookmarks`. Everything returned is plain JSON, and a GUID is the id of a node.
+  // `browser.bookmarks`, and `bookmark-added` is read only for the tags and keyword Sync gives a
+  // new bookmark. Everything returned is plain JSON, and a GUID is the id of a node.
   const { ExtensionError } = ChromeUtils.importESModule(
     'resource://gre/modules/ExtensionUtils.sys.mjs',
   );
@@ -27,6 +28,10 @@
   const MAX_KEYWORD_LENGTH = 100;
   const MAX_GUIDS = 500;
   const MAX_RESTORE_NODES = 2_000;
+  // A restore puts back what Firefox held, which can exceed the editing caps above.
+  const MAX_RESTORE_TAGS = 1_000;
+  const MAX_RESTORE_KEYWORD_LENGTH = 1_000;
+  const MAX_POST_DATA_LENGTH = 16_384;
   // A folder reordered in one call: the store sends every child.
   const MAX_REORDER_GUIDS = 20_000;
   const MAX_FAVICON_URLS = 64;
@@ -40,6 +45,8 @@
     ['bookmarks-restore-failed', 'failed'],
   ]);
   const PLACES_EVENT_TYPES = [
+    'bookmark-added',
+    'bookmark-guid-changed',
     'bookmark-tags-changed',
     'bookmark-keyword-changed',
     'favicon-changed',
@@ -88,9 +95,9 @@
 
   // Tags as Firefox stores them: trimmed, 1 to 100 characters, no comma (its own UI splits a
   // tag list on commas). Repeats that differ only in case collapse to the first.
-  function normalizeTags(value) {
-    if (!Array.isArray(value) || value.length > MAX_TAGS)
-      fail(`tags must be an array of at most ${MAX_TAGS}`);
+  function normalizeTags(value, max = MAX_TAGS) {
+    if (!Array.isArray(value) || value.length > max)
+      fail(`tags must be an array of at most ${max}`);
     const seen = new Set();
     const tags = [];
     for (const raw of value) {
@@ -106,13 +113,22 @@
     return tags;
   }
 
-  function normalizeKeyword(value) {
+  function normalizeKeyword(value, max = MAX_KEYWORD_LENGTH) {
     const keyword = typeof value === 'string' ? value.trim().toLowerCase() : '';
-    if (!keyword || keyword.length > MAX_KEYWORD_LENGTH) {
-      fail(`keyword must be 1 to ${MAX_KEYWORD_LENGTH} characters`);
-    }
+    if (!keyword || keyword.length > max) fail(`keyword must be 1 to ${max} characters`);
     return keyword;
   }
+
+  // What keywords.insert takes. Places wants no postData property at all when there is none.
+  const keywordEntry = (keyword, url, postData) =>
+    postData ? { keyword, url, postData } : { keyword, url };
+
+  // Places' comma-separated tag list as an array.
+  const splitTags = (csv) =>
+    (csv ?? '')
+      .split(',')
+      .map((tag) => tag.trim())
+      .filter(Boolean);
 
   // --- Tree --------------------------------------------------------------------------------
 
@@ -135,7 +151,8 @@
   }
 
   // One promiseBookmarksTree item as a PlacesNode. Dates there are microseconds. Tags arrive as
-  // one comma-separated string, which is why a tag cannot contain a comma.
+  // one comma-separated string, which is why a tag cannot contain a comma. A keyword's POST data
+  // comes along so that a restore can put it back.
   function nodeOf(item, parentGuid, types) {
     const type = types[item.type];
     if (!type) return null;
@@ -151,12 +168,12 @@
     if (type === 'bookmark') {
       if (!item.uri) return null;
       node.url = item.uri;
-      const tags = (item.tags ?? '')
-        .split(',')
-        .map((tag) => tag.trim())
-        .filter(Boolean);
+      const tags = splitTags(item.tags);
       if (tags.length) node.tags = tags;
-      if (item.keyword) node.keyword = item.keyword;
+      if (item.keyword) {
+        node.keyword = item.keyword;
+        if (item.postData) node.postData = item.postData;
+      }
     }
     return node;
   }
@@ -249,7 +266,7 @@
 
   // The nodes to restore, checked and ordered so that every parent comes before its children and
   // siblings come in index order. A node whose parent is not in the list is a top-level node and
-  // its parent must already exist.
+  // its parent must already exist. Tags and keywords take the restore caps.
   function planRestore(rawNodes) {
     if (!Array.isArray(rawNodes) || rawNodes.length > MAX_RESTORE_NODES) {
       fail(`nodes must be an array of at most ${MAX_RESTORE_NODES}`);
@@ -279,9 +296,15 @@
       };
       if (node.type === 'bookmark') {
         node.url = uriOf(raw.url).spec;
-        node.tags = raw.tags == null ? [] : normalizeTags(raw.tags);
-        node.keyword = raw.keyword == null ? '' : normalizeKeyword(raw.keyword);
-      } else if (raw.url != null || raw.tags?.length || raw.keyword) {
+        node.tags = raw.tags == null ? [] : normalizeTags(raw.tags, MAX_RESTORE_TAGS);
+        node.keyword =
+          raw.keyword == null ? '' : normalizeKeyword(raw.keyword, MAX_RESTORE_KEYWORD_LENGTH);
+        node.postData = raw.postData ?? '';
+        if (typeof node.postData !== 'string' || node.postData.length > MAX_POST_DATA_LENGTH) {
+          fail(`postData must be a string of at most ${MAX_POST_DATA_LENGTH} characters`);
+        }
+        if (node.postData && !node.keyword) fail('POST data needs a keyword');
+      } else if (raw.url != null || raw.tags?.length || raw.keyword || raw.postData) {
         fail('only a bookmark has a URL, tags or a keyword');
       }
       if (byGuid.has(node.guid)) fail('a GUID appears twice');
@@ -315,7 +338,7 @@
 
   async function restoreNodes(rawNodes) {
     const { ordered, childrenOf } = planRestore(rawNodes);
-    const { bookmarks, tagging } = lazy.PlacesUtils;
+    const { bookmarks, tagging, keywords } = lazy.PlacesUtils;
     for (const node of ordered) {
       const params = {
         guid: node.guid,
@@ -329,12 +352,14 @@
       if (node.type === 'bookmark') params.url = node.url;
       await bookmarks.insert(params);
     }
-    // Tags and keywords belong to a URL: once per URL, after every bookmark of it exists.
+    // Tags and keywords belong to a URL: once per URL, after every bookmark of it exists. A
+    // keyword goes back with its POST data; without it, insert would erase the data the keyword
+    // still has when another bookmark of the URL kept it.
     const tagsByUrl = new Map();
     for (const node of ordered) {
       if (node.type !== 'bookmark') continue;
       if (node.tags.length) tagsByUrl.set(node.url, node.tags);
-      if (node.keyword) await applyTagsAndKeyword(node.url, undefined, node.keyword);
+      if (node.keyword) await keywords.insert(keywordEntry(node.keyword, node.url, node.postData));
     }
     for (const [url, tags] of tagsByUrl) tagging.tagURI(uriOf(url), tags);
     // Adding a child sets its folder's last modified time to the child's added time. Put the
@@ -361,20 +386,33 @@
     if (add.length) tagging.tagURI(uri, add);
   }
 
-  // A URL can carry several keywords when they differ by POST data. Only the plain ones (no POST
-  // data) are managed here, and the URL ends up with exactly one.
+  // A URL can carry several keywords when they differ by POST data. The one the manager shows is
+  // the URL's first (as promiseBookmarksTree reports it): the keywords with its POST data are
+  // replaced, the URL ends up with one of them, and a new keyword takes that POST data over.
   async function setKeyword(url, rawKeyword) {
     const { keywords } = lazy.PlacesUtils;
     uriOf(url);
     const keyword = rawKeyword == null ? null : normalizeKeyword(rawKeyword);
-    const plain = [];
-    await keywords.fetch({ url }, (entry) => {
-      if (!entry.postData) plain.push(entry.keyword);
-    });
-    for (const old of plain) {
-      if (old !== keyword) await keywords.remove(old);
+    const entries = [];
+    await keywords.fetch({ url }, (entry) => entries.push(entry));
+    const postData = entries[0]?.postData || '';
+    for (const old of entries) {
+      if ((old.postData || '') === postData && old.keyword !== keyword) {
+        await keywords.remove(old.keyword);
+      }
     }
-    if (keyword) await keywords.insert({ keyword, url });
+    if (keyword) await keywords.insert(keywordEntry(keyword, url, postData));
+  }
+
+  // The tags and keyword a URL has now. A bookmark whose URL changed takes them: Firefox moves the
+  // keyword before it reports the new URL.
+  async function fetchUrlMeta(url) {
+    const uri = uriOf(url);
+    const { tagging, keywords } = lazy.PlacesUtils;
+    const entry = await keywords.fetch({ url });
+    const meta = { tags: tagging.getTagsForURI(uri), keyword: entry?.keyword ?? null };
+    if (entry?.postData) meta.postData = entry.postData;
+    return meta;
   }
 
   async function setDefaultFolder(guid) {
@@ -432,46 +470,111 @@
   // first listener and stops with the last.
   const listeners = new Set();
   let watching = false;
+  // Payloads leave in the order Places reported them, also when one waits for a keyword lookup.
+  let queue = Promise.resolve();
 
   const emit = (payload) => {
     for (const fire of listeners) fire.async(payload).catch(() => {});
   };
 
-  // A bookmark's event, or null for the tag bookmarks Places keeps under its tags root.
-  function payloadOf(event) {
+  // Queues a payload, null, or a promise of one; a failed lookup sends nothing.
+  const send = (payload) => {
+    queue = queue
+      .then(() => payload)
+      .then(
+        (value) => value && emit(value),
+        () => {},
+      );
+  };
+
+  // A keyword change with the keyword's POST data, which the event does not carry.
+  async function withPostData(payload) {
+    try {
+      const entry = await lazy.PlacesUtils.keywords.fetch({
+        keyword: payload.keyword,
+        url: payload.url,
+      });
+      if (entry?.postData) payload.postData = entry.postData;
+    } catch {
+      // Sent without it.
+    }
+    return payload;
+  }
+
+  // The keyword of a new bookmark's URL. Sync adds a bookmark with no keyword event for it.
+  async function keywordOfUrl(guid, url) {
+    const entry = await lazy.PlacesUtils.keywords.fetch({ url });
+    if (!entry) return null;
+    const payload = { kind: 'keyword', guid, url, keyword: entry.keyword };
+    if (entry.postData) payload.postData = entry.postData;
+    return payload;
+  }
+
+  // What to send for one Places event. Nothing for the tag bookmarks Places keeps under its tags
+  // root.
+  function payloadsOf(event) {
+    if (event.isTagging) return [];
     switch (event.type) {
+      case 'bookmark-added': {
+        if (event.itemType !== lazy.PlacesUtils.bookmarks.TYPE_BOOKMARK) return [];
+        // Sync puts a new bookmark's tags here and sends no tags event for it. No lastModified:
+        // creating the bookmark set it.
+        const tags = splitTags(event.tags);
+        return [
+          tags.length ? { kind: 'tags', guid: event.guid, url: event.url, tags } : null,
+          keywordOfUrl(event.guid, event.url),
+        ];
+      }
+      case 'bookmark-guid-changed':
+        // Sync deduplication gave an item a new GUID; tools reads the tree again.
+        return [{ kind: 'resync' }];
       case 'bookmark-tags-changed':
-        if (event.isTagging) return null;
-        return {
-          kind: 'tags',
+        return [
+          {
+            kind: 'tags',
+            guid: event.guid,
+            url: event.url,
+            tags: Array.from(event.tags),
+            lastModified: event.lastModified,
+          },
+        ];
+      case 'bookmark-keyword-changed': {
+        // '' when the keyword was removed.
+        const payload = {
+          kind: 'keyword',
           guid: event.guid,
           url: event.url,
-          tags: Array.from(event.tags),
-          lastModified: event.lastModified,
+          keyword: event.keyword,
         };
-      case 'bookmark-keyword-changed':
-        if (event.isTagging) return null;
-        // '' when the keyword was removed.
-        return { kind: 'keyword', guid: event.guid, url: event.url, keyword: event.keyword };
+        return [payload.keyword ? withPostData(payload) : payload];
+      }
       case 'favicon-changed':
-        return { kind: 'favicon', url: event.url };
+        return [{ kind: 'favicon', url: event.url }];
       case 'bookmark-time-changed':
-        if (event.isTagging) return null;
-        return {
-          kind: 'time',
-          guid: event.guid,
-          dateAdded: event.dateAdded,
-          lastModified: event.lastModified,
-        };
+        return [
+          {
+            kind: 'time',
+            guid: event.guid,
+            dateAdded: event.dateAdded,
+            lastModified: event.lastModified,
+          },
+        ];
       default:
-        return null;
+        return [];
     }
   }
 
   const onPlacesEvents = (events) => {
+    let resync = false;
     for (const event of events) {
-      const payload = payloadOf(event);
-      if (payload) emit(payload);
+      for (const payload of payloadsOf(event)) {
+        // One resync per batch is enough.
+        if (payload?.kind === 'resync') {
+          if (resync) continue;
+          resync = true;
+        }
+        send(payload);
+      }
     }
   };
 
@@ -480,7 +583,7 @@
   const restoreObserver = {
     observe(_subject, topic) {
       const phase = RESTORE_TOPICS.get(topic);
-      if (phase) emit({ kind: 'restore', phase });
+      if (phase) send({ kind: 'restore', phase });
     },
   };
 
@@ -526,8 +629,8 @@
             return insertNode(info);
           },
 
-          // Puts a deleted subtree back: GUIDs, indexes, dates, tags and keywords as given. The
-          // parents of the top-level nodes must exist.
+          // Puts a deleted subtree back: GUIDs, indexes, dates, tags and keywords (with their POST
+          // data) as given. The parents of the top-level nodes must exist.
           async insertTree(nodes) {
             await restoreNodes(nodes);
           },
@@ -567,6 +670,11 @@
             await setKeyword(url, keyword);
           },
 
+          // { tags, keyword (null for none), postData? } of a URL as Places holds them now.
+          async fetchUrlMeta(url) {
+            return fetchUrlMeta(url);
+          },
+
           async getDefaultFolder() {
             return readDefaultFolder();
           },
@@ -580,9 +688,9 @@
             return getFavicons(urls, width);
           },
 
-          // Fires { kind: 'tags' | 'keyword' | 'favicon' | 'time' | 'restore', ... } for the
-          // changes browser.bookmarks does not report. Places listeners exist only while the
-          // extension listens.
+          // Fires { kind: 'tags' | 'keyword' | 'favicon' | 'time' | 'restore' | 'resync', ... }
+          // for the changes browser.bookmarks does not report, in the order Places reported them.
+          // Places listeners exist only while the extension listens.
           onChanged: new ExtensionCommon.EventManager({
             context,
             name: 'bentoPlaces.onChanged',

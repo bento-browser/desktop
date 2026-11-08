@@ -1,29 +1,36 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { BOOKMARK_LIMITS } from '@shared/protocol';
+import { BOOKMARK_LIMITS, type BookmarksSnapshot } from '@shared/protocol';
 
-import { byTitle, sampleMirror } from './testData';
-import { useBookmarkActions, type BookmarkActions } from './useBookmarkActions';
+import { childrenOf, useBookmarksStore } from '../../state/bookmarks';
+import { MANY_SNAPSHOT, SAMPLE_SNAPSHOT, fakeChange } from '../../state/__fixtures__/bookmarks';
+import { settleFollowups, type Followup } from './followups';
+import { byTitle, ROOTS } from './testData';
+import { useBookmarkActions, type ActionUi, type BookmarkActions } from './useBookmarkActions';
 import type { BookmarksAction } from './types';
 
-/** Runs the hook once against the sample mirror and hands back its actions and what they sent. */
-function setup() {
+/** Runs the hook once against a snapshot and hands back its actions and what they sent. */
+function setup(snapshot: BookmarksSnapshot = SAMPLE_SNAPSHOT) {
+  useBookmarksStore.getState().apply(snapshot);
+  const mirrorRef = { current: useBookmarksStore.getState() };
   const send = vi.fn<(action: BookmarksAction) => void>();
   const onClose = vi.fn();
-  const mirror = sampleMirror();
+  const toast = vi.fn<ActionUi['toast']>();
+  const select = vi.fn<ActionUi['select']>();
+  let followups: Followup[] = [];
   let actions!: BookmarkActions;
   function Probe() {
     actions = useBookmarkActions({
-      mirrorRef: { current: mirror },
+      mirrorRef,
       send,
       onClose,
-      follow: () => {},
+      follow: (ready, run) => followups.push({ ready, run }),
       ui: {
-        select: () => {},
+        select,
         rename: () => {},
         createBookmark: () => {},
         closeCreate: () => {},
-        toast: () => {},
+        toast,
         reveal: () => {},
         focusTags: () => {},
       },
@@ -31,8 +38,24 @@ function setup() {
     return null;
   }
   renderToStaticMarkup(<Probe />);
-  return { actions, send, onClose };
+  /** Answers each sent action the way tools would, in order, and runs the follow-ups. */
+  const settle = (tabs: Parameters<typeof fakeChange>[2]) => {
+    for (const [action] of send.mock.calls) {
+      const change = fakeChange(mirrorRef.current, action, tabs);
+      if (change) useBookmarksStore.getState().applyChange(change);
+      mirrorRef.current = useBookmarksStore.getState();
+      followups = settleFollowups(followups, mirrorRef.current);
+    }
+  };
+  return { actions, send, onClose, toast, select, settle, mirrorRef };
 }
+
+const tabsOf = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({
+    id: 1000 + i,
+    title: `Tab ${i}`,
+    url: `https://example.com/tab/${i}`,
+  }));
 
 describe('opening bookmarks', () => {
   it('sends a selection as one ordered openAll, skipping folders, and closes the view', () => {
@@ -86,5 +109,89 @@ describe('opening bookmarks', () => {
       parentGuid: guid,
       where: 'panel',
     });
+  });
+});
+
+describe('bulk actions', () => {
+  const archive = () => {
+    const folder = MANY_SNAPSHOT.nodes.find((node) => node.title === 'Archive');
+    return childrenOf(useBookmarksStore.getState(), folder?.guid ?? '').map((node) => node.guid);
+  };
+  const titlesIn = (parentGuid: string) =>
+    childrenOf(useBookmarksStore.getState(), parentGuid).map((node) => node.title);
+
+  it('deletes more nodes than one action takes in runs, with one toast and one Undo', () => {
+    const { actions, send, toast } = setup(MANY_SNAPSHOT);
+    const guids = archive();
+
+    actions.remove(guids);
+
+    const removes = send.mock.calls.flatMap(([a]) => (a.type === 'bookmarks/remove' ? [a] : []));
+    expect(removes.map((action) => action.guids.length)).toEqual([BOOKMARK_LIMITS.guids, 100]);
+    expect(removes.flatMap((action) => action.guids)).toEqual(guids);
+    expect(toast).toHaveBeenCalledTimes(1);
+    const shown = toast.mock.calls[0]![0];
+    expect(shown.title).toBe('Deleted 600');
+    shown.onUndo?.(false);
+    const restores = send.mock.calls.flatMap(([a]) => (a.type === 'bookmarks/restore' ? [a] : []));
+    expect(restores.map((action) => action.nodes.length)).toEqual([600]);
+  });
+
+  it('moves more nodes than one action takes in runs, appended in order', () => {
+    const { actions, send, settle } = setup(MANY_SNAPSHOT);
+    const guids = archive();
+
+    actions.moveTo(guids, ROOTS.unfiled);
+    settle([]);
+
+    const moves = send.mock.calls.flatMap(([a]) => (a.type === 'bookmarks/move' ? [a] : []));
+    expect(moves.map((action) => [action.guids.length, action.index])).toEqual([
+      [BOOKMARK_LIMITS.guids, null],
+      [100, null],
+    ]);
+    expect(childrenOf(useBookmarksStore.getState(), ROOTS.unfiled).map((n) => n.guid)).toEqual(
+      guids,
+    );
+  });
+
+  it('saves more tabs than one action takes in runs, in tab order, and selects them all', () => {
+    const { actions, send, select, settle } = setup();
+    const tabs = tabsOf(450);
+
+    actions.saveTabs(
+      ROOTS.unfiled,
+      null,
+      tabs.map((tab) => tab.id),
+    );
+    settle(tabs);
+
+    const saves = send.mock.calls.flatMap(([a]) => (a.type === 'bookmarks/saveTabs' ? [a] : []));
+    expect(saves.map((action) => action.tabIds.length)).toEqual([
+      BOOKMARK_LIMITS.saveTabs,
+      BOOKMARK_LIMITS.saveTabs,
+      50,
+    ]);
+    expect(titlesIn(ROOTS.unfiled).slice(-450)).toEqual(tabs.map((tab) => tab.title));
+    expect(select).toHaveBeenLastCalledWith(saves.flatMap((action) => action.guids ?? []));
+  });
+
+  it('saves runs at a slot last run first, so they land in tab order', () => {
+    const { actions, send, settle } = setup();
+    const tabs = tabsOf(250);
+    const [first, ...rest] = titlesIn(ROOTS.toolbar);
+
+    actions.saveTabs(
+      ROOTS.toolbar,
+      1,
+      tabs.map((tab) => tab.id),
+    );
+    settle(tabs);
+
+    const saves = send.mock.calls.flatMap(([a]) => (a.type === 'bookmarks/saveTabs' ? [a] : []));
+    expect(saves.map((action) => [action.tabIds[0], action.index])).toEqual([
+      [tabs[200]!.id, 1],
+      [tabs[0]!.id, 1],
+    ]);
+    expect(titlesIn(ROOTS.toolbar)).toEqual([first, ...tabs.map((tab) => tab.title), ...rest]);
   });
 });

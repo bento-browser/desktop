@@ -58,23 +58,25 @@ surface the experiment depends on is logged in
 typed by `src/places/global.d.ts`) covers what `browser.bookmarks` lacks. Everything it returns is
 plain JSON and a GUID is the id of a node. Errors are `ExtensionError`, because a plain `Error`
 reaches the extension with its message hidden. The schema is cached by the add-on version, so the
-`bento-tools` manifest version was bumped with it (0.1.17); bump it again when the schema changes.
+`bento-tools` manifest version was bumped with it (0.1.18 for `fetchUrlMeta`, `postData` and
+`resync`); bump it again when the schema changes.
 The file keeps its names inside a function because the experiments of one add-on share a scope.
 
 | Method | What it does |
 | --- | --- |
-| `getTree()` | `PlacesUtils.promiseBookmarksTree('root________')` flattened to `PlacesNode[]` in one call, plus the default folder GUID. Tags arrive as one comma-separated string and are split, dates convert from microseconds to milliseconds, and the four roots take Firefox's localized titles. The tags root is not part of it. |
+| `getTree()` | `PlacesUtils.promiseBookmarksTree('root________')` flattened to `PlacesNode[]` in one call, plus the default folder GUID. Tags arrive as one comma-separated string and are split, dates convert from microseconds to milliseconds, and the four roots take Firefox's localized titles. A keyword's POST data comes along as `postData`, opaque and never shown, so that a restore can put it back. The tags root is not part of it. |
 | `fetchTags()` | `[{ name, count }]`. |
 | `insert(info)` | One bookmark, folder or separator, then its tags and keyword. Resolves to the GUID. |
-| `insertTree(nodes)` | Restores a deleted subtree: parents before children, siblings in index order, the original GUIDs, indexes and dates, tags once per URL after every bookmark exists, keywords, and each folder's last modified time put back. At most 2,000 nodes; a cycle is refused. Not atomic. |
+| `insertTree(nodes)` | Restores a deleted subtree: parents before children, siblings in index order, the original GUIDs, indexes and dates, tags once per URL after every bookmark exists, keywords with their `postData` (passed to `keywords.insert` only when there is some), and each folder's last modified time put back. At most 2,000 nodes, with the restore caps ([Limits](#limits)); a cycle is refused. Not atomic. |
 | `remove(guids)` | A folder goes with everything in it. |
 | `moveToFolder(guids, parentGuid, index)` | `index` is the drop slot counted in the target folder before the move, the way the Library drops; `-1` appends. |
 | `reorder(parentGuid, guids)` | Listed children first, in that order, the rest after. |
 | `setTags(url, tags)` | Diffs against `getTagsForURI`, then `untagURI` and `tagURI`. A tag that differs only in case is added again, which renames it. |
-| `setKeyword(url, keyword \| null)` | Manages the plain keywords (no POST data) of the URL and leaves it with exactly one; `null` clears it. A keyword another URL had moves here. |
+| `setKeyword(url, keyword \| null)` | The URL's first keyword (the one `getTree` reports) and the others with its POST data are replaced, so the URL keeps one of them; a new keyword takes that POST data over (`keywords.fetch({ url })`). Keywords with other POST data are left alone. `null` clears it. A keyword another URL had moves here. |
+| `fetchUrlMeta(url)` | `{ tags, keyword \| null, postData? }` the URL has now (`getTagsForURI`, the first `keywords.fetch({ url })` entry). Tools asks for it after a bookmark's URL changed. |
 | `getDefaultFolder()`, `setDefaultFolder(guid)` | Reads and writes `browser.bookmarks.defaultLocation` with the meaning of `PlacesUIUtils.defaultParentGuid`: empty is the toolbar, `toolbar`, `menu` and `unfiled` name those roots, any other value is a GUID that must exist, else the toolbar. Bento writes a GUID, never the mobile root, the root or the tags root, and only a folder. |
 | `getFavicons(urls, width)` | `getFaviconForPage` per URL, as `{ url, dataUrl \| null }` in order. At most 64 URLs, width 16 or 32; a data URL over 128 KB is dropped. |
-| `onChanged` | `{ kind: 'tags' \| 'keyword' \| 'favicon' \| 'time' \| 'restore', ... }` for what `browser.bookmarks` does not report. The Places listeners and the restore observers exist only while a context listens. |
+| `onChanged` | `{ kind: 'tags' \| 'keyword' \| 'favicon' \| 'time' \| 'restore' \| 'resync', ... }` for what `browser.bookmarks` does not report, sent in the order Places reported it (a queue, because a keyword payload waits for its lookup). A keyword change carries the keyword's `postData` (`keywords.fetch({ keyword, url })`). `bookmark-added` of a bookmark sends a tags change without `lastModified` when its `tags` field is not empty and a keyword change when `keywords.fetch({ url })` finds one: Sync's merge reports a new bookmark's tags only there and no keyword event. `bookmark-guid-changed` (Sync deduplication) sends one `resync` per batch. Tag entries (`isTagging`) and folders and separators are skipped. The Places listeners and the restore observers exist only while a context listens. |
 
 Tags are per URL. Places stores them as a bookmark per URL under a folder per tag below
 `tags________`, so every bookmark of a URL shares its tags, `bookmark-tags-changed` arrives once per
@@ -83,8 +85,8 @@ bookmark of the URL, and a tag cannot contain a comma. Inputs are checked in the
 file cannot import `protocol.ts`.
 
 Structure changes (create, remove, move, title, URL) are taken from `browser.bookmarks`, not
-repeated here. The experiment's Places dependencies are registry entries in
-`scripts/firefox-compat-registry.mjs`.
+repeated here; `bookmark-added` is read only for the tags and keyword above. The experiment's Places
+dependencies are registry entries in `scripts/firefox-compat-registry.mjs`.
 
 ### Tools store and mirror
 
@@ -103,8 +105,10 @@ private-window check; `FaviconCache.ts` and `urls.ts` are small helpers.
 - **Mirror.** `PlacesMirror` holds the nodes by GUID, each folder's ordered child list and the
   bookmarks at each URL. It keeps sibling indexes dense (0 to n-1) itself, because Places reports
   no sibling reindex, and drops a removed folder's descendants itself, because Places reports only
-  the folder. A bookmark created at a URL others already have inherits their tags and keyword; a
-  bookmark whose URL changes loses its own tags and keyword until Places says otherwise. Tag counts
+  the folder. A bookmark created at a URL others already have inherits their tags and keyword (with
+  its `postData`). A bookmark whose URL changes keeps its tags and keyword until
+  `bentoPlaces.fetchUrlMeta(newUrl)` answers, then takes the answer, except for a field a tags or
+  keyword event changed in the meantime (newer) or when a full read happened since. Tag counts
   are recomputed from the mirror as distinct URLs per tag, ignoring case, first spelling winning.
 - **Snapshot.** `status`, `nodes` (`root________`, the four roots and everything below, never the
   tags root), `roots`, `tags`, `defaultFolderGuid`, `savedPanelsFolderGuid` (the "Saved panels"
@@ -121,7 +125,7 @@ private-window check; `FaviconCache.ts` and `urls.ts` are small helpers.
 | `update` | Title and URL through `browser.bookmarks.update`. Roots and separators are refused, and a folder has no URL. |
 | `move` | `bentoPlaces.moveToFolder`, `index: null` mapped to `-1`. Roots are refused. |
 | `remove` | Prunes nodes that sit inside another listed folder, then `bentoPlaces.remove`. Roots are refused. |
-| `restore` | Refused when any GUID exists (a second Undo cannot make a copy), else `insertTree`. |
+| `restore` | Refused when any GUID exists (a second Undo cannot make a copy), else `insertTree`. Once it resolves, each restored node's `dateAdded` and `lastModified` (no earlier than `dateAdded`, as `insertTree` writes it) are set in the mirror from the payload, or held for its `onCreated`, and a delta goes out, because `onCreated` carries only the added time. Skipped while a full read is under way or due. |
 | `setTags`, `setKeyword` | Through the experiment, by URL. |
 | `sortByName` | Folders first, then bookmarks, each by title (a bookmark without one by URL; base sensitivity, numeric), then separators in their existing relative order; one `reorder` of every child, and nothing when the order would not change. |
 | `setDefaultFolder` | Writes the pref, re-reads it, sends it in the next delta. |
@@ -134,13 +138,21 @@ private-window check; `FaviconCache.ts` and `urls.ts` are small helpers.
 
 - **Events.** `browser.bookmarks.onCreated`, `onRemoved`, `onMoved` and `onChanged` (title and URL
   arrive one at a time) update the mirror, with local sibling shifting. `bentoPlaces.onChanged`
-  updates tags, keywords and times. Separator nodes arrive from `browser.bookmarks` with the URL
-  `data:`, so the node type comes from `type` first.
+  updates tags, keywords (with `postData`) and times. Separator nodes arrive from `browser.bookmarks`
+  with the URL `data:`, so the node type comes from `type` first.
+- **Unknown nodes.** A structure event whose node the mirror does not have (`onRemoved`, `onMoved`,
+  `onChanged`, or an `onMoved` or `onCreated` naming an unknown folder) and a `resync` take the
+  burst path below: the pending delta is dropped and the tree is read once Places has been quiet.
+  Events that arrive during a read only mark it stale, so this never loops. A tags, keyword or time
+  change for an unknown node is held instead (up to 1 s, `HOLD_MS`) and applied when its
+  `onCreated` arrives; it never causes a read, and a read or a burst drops what is held.
 - **Coalescing.** Changes made in one macrotask leave as one `bookmarks/changed`:
   `{ upserts, removed, tags?, defaultFolderGuid?, viewMode? }`. `upserts` holds the current state of
-  every node that was added, moved, reindexed or edited and still exists; `removed` holds top-level
-  removed nodes only, and the shell removes the subtree. A node removed and put back is in both, so
-  the shell applies `removed` before `upserts`. `tags` is sent only when the counts changed.
+  every node that was added, moved, reindexed or edited and still exists; `removed` lists every node
+  the mirror removed, a removed folder's descendants included, and the shell removes exactly those
+  (no subtree walk), so a child that moved out of the folder earlier in the same delta keeps its own
+  subtree. A node removed and put back is in both, so the shell applies `removed` before `upserts`.
+  `tags` is sent only when the counts changed.
 - **Bursts.** More than 50 structure events in 500 ms, or a `restore` `begin`, is not applied event by
   event. The store drops the pending delta, ignores events (each structure, tag, keyword or time event
   pushes the quiet timer back) and, after 500 ms of quiet or a restore `success` or `failed`, reads the whole
@@ -168,7 +180,9 @@ its store, and the view asks only for what is not there ([Favicon requests](#fav
 runs, and repeated in the experiment: title 4,096, URL 65,536, tag 100 characters, 64 tags per
 bookmark, keyword 100, 2,000 nodes in `restore`, 500 GUIDs in `move` and `remove`, 64 URLs in
 `favicons/request`, 200 tabs in `saveTabs`, 50 GUIDs in `openAll`. A tag is trimmed, 1 to 100 characters, with no comma; a
-keyword is trimmed and lowercased. `create` and `update` accept http, https, file, about,
+keyword is trimmed and lowercased. `restore` takes what Firefox may already hold beyond the editing
+caps: 1,000 tags per node, a 1,000-character keyword, and `postData` up to 16 KB (16,384), only on
+a bookmark that has a keyword (`restoreTags`, `restoreKeyword`, `postData`). `create` and `update` accept http, https, file, about,
 moz-extension, data and `place:` URLs; `setTags`, `setKeyword`, `favicons/request` and `restore`
 accept any URL text up to the cap, because Firefox's own bookmarks can point anywhere (`ftp:`,
 bookmarklets).
@@ -221,8 +235,8 @@ bind `send` to the fake in `state/__fixtures__/bookmarks.ts` (`useFakeBookmarks`
 | `TabsDrawer.tsx`, `useDrawerPresence.ts` | The open tabs drawer and the mounting that lets it play its exit. |
 | `FailedView.tsx`, `LoadFailed.tsx` | The notice for a failed load. |
 | `model.ts` | Pure: tree rows, folder choices, location fallback, content order, search, breadcrumb, tags, `parseBookmarkUrl`, favicon fallback, dates. |
-| `selection.ts` | Pure: click, Shift range, Cmd toggle, arrows, grid column count. |
-| `drop.ts` | Pure: drop slot from measured boxes (`contentDrop`), `indexForSlot`, `isMoveNoop`. |
+| `selection.ts` | Pure: click, Shift range, Cmd toggle, arrows (Up and Down by tile position). |
+| `drop.ts` | Pure: drop slot from measured boxes (`contentDrop`), `indexForSlot`, `isMoveNoop`, `dropMoves` (a drop above the wire's GUID cap as several moves). |
 | `undo.ts` | Pure: the subtree a delete takes (`captureForRestore`), the `bookmarks/restore` action, the toast words. |
 | `followups.ts` | Pure: what to do once the mirror holds a GUID the view sent. |
 | `menuEntries.ts`, `EntryList.tsx`, `EntryMenu.tsx` | What every menu offers, as data; the Mux `Menu` parts that draw it; the trigger. |
@@ -707,6 +721,13 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
     Undo within 10 s. The folder returns at the same position with its bookmarks; the inspector's
     Added dates are unchanged; **Library window** shows the same tags and keywords. Delete the last
     bookmark of a tag and see the tag leave the tree.
+    Keyword POST data and URL changes: in the **Browser Toolbox Console** paste
+    `await PlacesUtils.keywords.insert({ keyword: 'pd', url: 'https://example.com/one', postData: 'q=%s' })`.
+    **Bento window**: add a second bookmark of `https://example.com/one` in another folder, delete
+    "Lib one" and press Undo. **Browser Toolbox Console**: paste
+    `(await PlacesUtils.keywords.fetch('pd')).postData`; it prints `"q=%s"`. **Bento window**: change
+    "Lib one"'s address in the inspector to `https://example.com/pd`; the inspector still shows a
+    keyword, the one the Library's properties for "Lib one" show.
 15. **Bento window**: tree footer "..." menu, Show open tabs. Drag a tab onto a folder tile and onto a
     gap between tiles (it lands there), press "Save here" on another, then "Save all here".
     Internal pages (`about:`) are not listed. With a tag selected, both buttons are disabled.
@@ -758,9 +779,12 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
 
 - Places reports no sibling reindex and no event for the descendants of a removed folder, and a Library
   "Sort by name" arrives as one move per child. `PlacesMirror` keeps indexes dense and drops subtrees
-  itself, and `removed` in a delta lists top-level nodes only, so a consumer drops the subtree. A new
-  write path must go through Places and let its events update the mirror; never edit the mirror from
-  an action.
+  itself, and `removed` in a delta lists every node it dropped. A new write path must go through
+  Places and let its events update the mirror; never edit the mirror from an action (the restore
+  times are the one patch, below).
+- A consumer must remove exactly the GUIDs in `removed`. A delta can hold "B moved out of A" and "A
+  removed": with a subtree walk the shell deleted B's unchanged children, which no upsert brings
+  back.
 - Two index meanings. The index in `onMoved` and in a `PlacesNode` is the node's final position. The
   `index` of `moveToFolder` (and so of `bookmarks/move` and `saveTabs`) is the drop slot counted before
   the move, with `-1` appending. Places allows for the removal, so do not pre-correct a slot for a
@@ -772,9 +796,29 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
 - The shell applies `removed` before `upserts`. A node removed and put back in one delta must end up
   present.
 - Tags belong to a URL, not a bookmark, and `promiseBookmarksTree` returns them as a comma-separated
-  string, so a tag cannot contain a comma. Changing a bookmark's URL drops its tags and keyword in the
-  mirror. The popover splits pasted text at commas; the inspector's tag field silently rejects a tag
-  with a comma.
+  string, so a tag cannot contain a comma. The popover splits pasted text at commas; the inspector's
+  tag field silently rejects a tag with a comma.
+- Changing a bookmark's URL: `Bookmarks.update` awaits `keywords.reassign()` before it notifies
+  `bookmark-url-changed`, so the keyword events (`''` for the new URL, then the moved keyword) come
+  first. Clearing the keyword on the URL change erased the moved keyword; the mirror keeps it and
+  takes `fetchUrlMeta(newUrl)` instead.
+- A keyword can carry POST data. `keywords.insert` without `postData` replaces the data an existing
+  keyword has, so Undo (`insertTree`) once erased it when another bookmark of the URL had kept the
+  keyword. `postData` now rides along in `PlacesNode`, keyword events and `setKeyword`; never call
+  `keywords.insert` with a `postData` property that is empty (Places: define none).
+- Sync's merge (`SyncedBookmarksMirror`) reports a new bookmark's tags only in `bookmark-added`'s
+  `tags` field, sends no tags or keyword event, and its keyword only invalidates the cache.
+  `browser.bookmarks.onCreated` strips both, hence the experiment's `bookmark-added` listener. Its
+  changes can arrive before `onCreated`, so the store holds them; they must not trigger a read.
+- Sync can report a removal before a move out of the removed folder, and deduplication renames a
+  GUID (`bookmark-guid-changed`, not forwarded by `browser.bookmarks`). Either leaves an event for a
+  node the mirror lacks; that event must lead to a quiet full read, never be ignored.
+- `onCreated` has no `lastModified`, so the mirror sets it to `dateAdded`. After an Undo the store
+  sets each restored node's times from the payload; without it a second delete and Undo wrote the
+  added time into Places as the modified time.
+- `bookmarks/restore` uses its own caps (1,000 tags, a 1,000-character keyword, 16 KB `postData`) in
+  the wire validator and the experiment. With the editing caps, a bookmark Firefox holds beyond them
+  could be deleted while its Undo was silently refused.
 - `browser.bookmarks.getTree()` hides the tags root and `getChildren` and `getSubTree` walk the whole
   subtree on each call. Read the tree once (`bentoPlaces.getTree`) and never per folder.
 - An experiment method must throw `ExtensionError`; a plain `Error` reaches the extension with a hidden
@@ -785,8 +829,8 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
   bookmark. A `null` icon is cached and shown as a globe until Firefox reports a change.
 - `insertTree` (Undo) inserts one node at a time and is not atomic. The top-level parents must exist,
   so an Undo after the parent folder was deleted elsewhere logs a warning and changes nothing, and a
-  failure part way leaves part of the subtree. Tags and keywords are applied after every bookmark
-  exists, once per URL.
+  failure part way leaves part of the subtree. Tags are applied after every bookmark exists, once per
+  URL, and keywords with their POST data.
 - The default folder is refreshed only by a full read, by `bookmarks/setDefaultFolder` and by
   `bookmarks/requestSnapshot`. Firefox's own star panel (a private window, or the manager off) changes
   the pref without an event, so a popup document that was not asked since then can save into the
@@ -855,6 +899,24 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
   the DOM focus stays on the listbox when the order changes, so a reorder needs no focus repair.
 - Opening a bookmark closes the view. A selection or a tag opens each bookmark with its own action
   and closes at once; a failed open is not reported.
+- A selection has no size limit, but the wire refuses a `move` or `remove` with more than 500 GUIDs
+  and a `saveTabs` with more than 200 tabs, with no reply, so one oversized action did nothing while
+  the toast still said "Deleted 501". `useBookmarkActions.ts` sends runs of at most
+  `BOOKMARK_LIMITS.guids` and `BOOKMARK_LIMITS.saveTabs`; tools runs its writes in arrival order, so
+  appended runs keep their order. A save at a slot sends the later runs first, all at that slot,
+  because a skipped tab takes no index. Undo stays one `restore`, offered only up to its 2,000 nodes.
+  A drop of more than `BOOKMARK_LIMITS.guids` nodes goes out through `dropMoves` (`drop.ts`): the
+  last run first, each run at the index of its anchor (the node at the slot, then the first node of
+  the run sent before it) in the folder as it stands right before that move, so the runs land in
+  dropped order within one folder and from another.
+- The inspector's tag field answers its typed text when focus leaves the whole field, not on the
+  input's blur. A blur toward a suggestion committed the typed prefix, so choosing `design` after
+  typing `de` added both. The suggestions also `preventDefault` their `mousedown`: macOS does not
+  focus a clicked button, so the blur named no target and could not be told apart from leaving.
+- Up and Down in the grid go by the tiles' positions (`offsetLeft`, `offsetTop`), read in the key
+  handler, to the nearest row and the nearest tile across. A column count from the first row and a
+  fixed index stride broke on separators, which span the whole grid: a leading one made every row
+  look one tile wide, and one in the middle shifted the stride for every row after it.
 
 ### Popover and toolbar
 
@@ -882,6 +944,11 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
 - A menu with no data has nothing to dismiss it: the popup closes a folder or overflow request when the
   load failed, the folder is gone or nothing is left to list, or the transparent overlay would stay up.
 - A subfolder past the menu depth opens the view, not that folder; the open title carries no folder.
+- The toolbar measures again when `measureSignature` changes, and its `ResizeObserver` sees only the
+  row, whose width a longer label does not change. The signature uses the label a button shows
+  (`entryLabel`): an untitled bookmark shows its URL, so a signature of the title alone left a new
+  address unmeasured and the overflow stale. Keep the measurement in a layout effect, so no button
+  paints in the row before it moves to the overflow.
 
 ### Settings
 

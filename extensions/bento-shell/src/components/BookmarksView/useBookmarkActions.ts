@@ -2,7 +2,9 @@
 // `send`. There is no optimistic state, so a rejected action leaves the screen as it was, and what
 // should follow a change (select the folder just created and rename it, scroll to the bookmark
 // just saved) waits for the client GUID it sent to show in the mirror (followups.ts). The mirror
-// is read through a ref, so the handlers stay the same objects between renders.
+// is read through a ref, so the handlers stay the same objects between renders. A selection has no
+// size limit but an action does (`BOOKMARK_LIMITS`), so a bulk move, delete or save is sent as
+// several actions; tools runs its writes one after another, in the order they arrive.
 
 import { useMemo } from 'react';
 import type { RefObject } from 'react';
@@ -43,6 +45,13 @@ export type BookmarkActions = MenuHandlers &
     saveTabs: (parentGuid: string, index: number | null, tabIds: readonly number[]) => void;
   };
 
+/** `items` in runs of at most `size`, in order. */
+function runsOf<T>(items: readonly T[], size: number): T[][] {
+  const runs: T[][] = [];
+  for (let from = 0; from < items.length; from += size) runs.push(items.slice(from, from + size));
+  return runs;
+}
+
 const bookmarkOf = (mirror: BookmarksMirror, guid: string): PlacesNode | undefined => {
   const node = mirror.nodes.get(guid);
   return node?.type === 'bookmark' && node.url && !isPlaceQuery(node) ? node : undefined;
@@ -63,13 +72,23 @@ export function useBookmarkActions({
 
     /** Saves open tabs as bookmarks and selects them once they show. */
     const saveTabs = (parentGuid: string, index: number | null, tabIds: readonly number[]) => {
-      const guids = tabIds.map(() => newPlacesGuid());
-      follow(existsAny(guids), () => {
+      const runs = runsOf(tabIds, BOOKMARK_LIMITS.saveTabs).map((ids) => ({
+        tabIds: ids,
+        guids: ids.map(() => newPlacesGuid()),
+      }));
+      const guids = runs.flatMap((run) => run.guids);
+      // Each run that shows selects everything saved so far, so the last one selects them all.
+      const selectSaved = () => {
         const saved = guids.filter((guid) => mirror().nodes.has(guid));
         ui.select(saved);
         if (saved[0]) ui.reveal(saved[0]);
-      });
-      send({ type: 'bookmarks/saveTabs', parentGuid, index, tabIds: [...tabIds], guids });
+      };
+      // Appended runs go in order. At a slot the later runs go first, all at that index, because a
+      // skipped tab takes no slot and the next run's index cannot be known.
+      for (const run of index === null ? runs : [...runs].reverse()) {
+        follow(existsAny(run.guids), selectSaved);
+        send({ type: 'bookmarks/saveTabs', parentGuid, index, ...run });
+      }
     };
 
     return {
@@ -98,15 +117,21 @@ export function useBookmarkActions({
         ui.focusTags();
       },
       rename: ui.rename,
-      moveTo: (guids, parentGuid) =>
-        send({ type: 'bookmarks/move', guids: [...guids], parentGuid, index: null }),
+      moveTo: (guids, parentGuid) => {
+        // Appended run after run, so the nodes keep their order.
+        for (const run of runsOf(guids, BOOKMARK_LIMITS.guids)) {
+          send({ type: 'bookmarks/move', guids: run, parentGuid, index: null });
+        }
+      },
       remove: (guids) => {
         // The nodes are gone from the mirror once the removal shows, so copy them first.
         const captured = captureForRestore(mirror(), guids);
         if (captured.length === 0) return;
         const undo = restoreAction(captured);
         const tops = restoredTops(captured);
-        send({ type: 'bookmarks/remove', guids: tops });
+        for (const run of runsOf(tops, BOOKMARK_LIMITS.guids)) {
+          send({ type: 'bookmarks/remove', guids: run });
+        }
         ui.toast({
           ...deletedToast(captured),
           ...(undo

@@ -4,6 +4,7 @@
 // changed. `takeChanges` hands those records over once, for one coalesced delta.
 
 import type { PlacesNode, PlacesTag } from '@shared/protocol';
+import type { PlacesUrlMeta } from './global';
 
 /** The well-known GUIDs of Places' roots. */
 export const PLACES_ROOTS = {
@@ -25,8 +26,9 @@ export const isRootGuid = (guid: string): boolean => ROOT_GUIDS.has(guid);
 export interface MirrorChanges {
   /** The current state of every node that was added, moved, reindexed or edited and still exists. */
   upserts: PlacesNode[];
-  /** Top-level removed nodes only: a removed folder takes its subtree with it. A node can be in
-   * both lists when it was removed and put back; apply `removed` first. */
+  /** Every removed node, a removed folder's descendants included, so a consumer removes exactly
+   * these (a folder's child that moved out before the folder went is not among them). A node can
+   * be in both lists when it was removed and put back; apply `removed` first. */
   removed: string[];
   /** A tag may have gained or lost a bookmark, so the counts need recomputing. */
   tagsDirty: boolean;
@@ -137,7 +139,8 @@ export class PlacesMirror {
     return true;
   }
 
-  /** Removes a node with its whole subtree and shifts the siblings after it back by one. */
+  /** Removes a node with its whole subtree and shifts the siblings after it back by one. Each
+   * removed node is recorded. */
   remove(guid: string): boolean {
     const node = this.#nodes.get(guid);
     if (!node || node.parentGuid === null) return false;
@@ -151,9 +154,9 @@ export class PlacesMirror {
       this.#nodes.delete(next);
       this.#removeUrl(gone);
       this.#upserts.delete(next);
+      this.#removed.add(next);
       if (gone.tags?.length) this.#tagsDirty = true;
     }
-    this.#removed.add(guid);
     return true;
   }
 
@@ -195,34 +198,54 @@ export class PlacesMirror {
     }
   }
 
-  /** A bookmark's new URL. Its tags and keyword go: those of the new URL are whatever the other
-   * bookmarks at that URL carry. */
-  setUrl(guid: string, url: string, lastModified: number): void {
+  /**
+   * A bookmark's new URL. It keeps its tags and keyword until `applyUrlMeta` brings those of the
+   * new URL: Firefox moves the keyword (and reports it) before it reports the URL. True when the
+   * URL changed.
+   */
+  setUrl(guid: string, url: string, lastModified: number): boolean {
     const node = this.#nodes.get(guid);
-    if (node?.type !== 'bookmark' || node.url === url) return;
-    const next: PlacesNode = { ...node, url, lastModified };
-    delete next.tags;
-    delete next.keyword;
-    this.#put(this.#withUrlMetadata(next));
+    if (node?.type !== 'bookmark' || node.url === url) return false;
+    this.#put({ ...node, url, lastModified });
+    return true;
   }
 
-  setTags(guid: string, tags: readonly string[], lastModified: number): void {
+  /**
+   * The tags and keyword Places holds for a bookmark's URL after the URL changed. `before` is the
+   * node when they were asked for: a field an event changed since then is newer and stays.
+   */
+  applyUrlMeta(guid: string, url: string, meta: PlacesUrlMeta, before: PlacesNode): void {
+    const node = this.#nodes.get(guid);
+    if (!node || node.url !== url) return;
+    if (sameStrings(node.tags, before.tags)) this.setTags(guid, meta.tags);
+    if (node.keyword === before.keyword && node.postData === before.postData) {
+      this.setKeyword(guid, meta.keyword ?? '', meta.postData);
+    }
+  }
+
+  /** Without `lastModified` the node keeps its own. */
+  setTags(guid: string, tags: readonly string[], lastModified?: number): void {
     const node = this.#nodes.get(guid);
     if (node?.type !== 'bookmark') return;
-    if (sameStrings(node.tags, tags) && node.lastModified === lastModified) return;
-    const next: PlacesNode = { ...node, lastModified };
+    const modified = lastModified ?? node.lastModified;
+    if (sameStrings(node.tags, tags) && node.lastModified === modified) return;
+    const next: PlacesNode = { ...node, lastModified: modified };
     if (tags.length) next.tags = [...tags];
     else delete next.tags;
     this.#put(next);
   }
 
-  /** '' removes the keyword. */
-  setKeyword(guid: string, keyword: string): void {
+  /** '' removes the keyword and its POST data. */
+  setKeyword(guid: string, keyword: string, postData?: string): void {
     const node = this.#nodes.get(guid);
-    if (node?.type !== 'bookmark' || (node.keyword ?? '') === keyword) return;
+    if (node?.type !== 'bookmark') return;
+    const data = (keyword && postData) || undefined;
+    if ((node.keyword ?? '') === keyword && node.postData === data) return;
     const next: PlacesNode = { ...node };
+    delete next.keyword;
+    delete next.postData;
     if (keyword) next.keyword = keyword;
-    else delete next.keyword;
+    if (data) next.postData = data;
     this.#put(next);
   }
 
@@ -305,6 +328,7 @@ export class PlacesMirror {
       const next = { ...node };
       if (twin.tags?.length) next.tags = [...twin.tags];
       if (twin.keyword) next.keyword = twin.keyword;
+      if (twin.postData) next.postData = twin.postData;
       return next;
     }
     return node;

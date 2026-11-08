@@ -11,7 +11,11 @@
 // Deltas: changes made in one macrotask leave as one `bookmarks/changed`. A burst (more than 50
 // structure events in 500 ms, or a restore or import beginning) is not applied event by event:
 // the store goes quiet on the mirror, and once the events stop (or the restore ends) it reads the
-// whole tree again and sends a fresh `bookmarks/snapshot`.
+// whole tree again and sends a fresh `bookmarks/snapshot`. A structure event for a node the mirror
+// does not have, and Sync giving a node a new GUID (`resync`), take the same quiet read: Sync
+// reports removals before moves, so an event can name a node the mirror already dropped. A tags,
+// keyword or time change for an unknown node is held briefly instead, because Sync reports a new
+// bookmark's tags and keyword beside its creation and they can arrive before `onCreated`.
 //
 // Loading: `init()` reads the tree once; when that fails the store is `loadFailed`, every action
 // is refused (logged, nothing written) and `requestSnapshot` tries again. Writes run one at a time
@@ -54,6 +58,9 @@ export type UrlOpener = (url: string, first: boolean) => Promise<void> | void;
 
 type Status = 'loading' | 'ready' | 'loadFailed';
 
+/** The changes that name one bookmark and can arrive before its `onCreated`. */
+type MetaEvent = Extract<PlacesChangeEvent, { kind: 'tags' | 'keyword' | 'time' }>;
+
 /** storage.local key of the manager's own preferences (the view mode). */
 const UI_KEY = 'bento.bookmarks.ui.v1';
 /** More than this many structure events inside `BURST_WINDOW_MS` is a burst. */
@@ -63,6 +70,8 @@ const BURST_WINDOW_MS = 500;
 const QUIET_MS = 500;
 /** Reads that start over because events arrived while one was running, before giving up on quiet. */
 const MAX_READ_PASSES = 3;
+/** How long a change for a node the mirror does not have yet waits for its `onCreated`. */
+const HOLD_MS = 1_000;
 const FAVICON_CACHE_SIZE = 2_000;
 const FAVICON_WIDTH = 32;
 /** The most URLs one `getFavicons` call takes. */
@@ -127,6 +136,10 @@ export class PlacesBookmarksStore {
   #flushTimer: ReturnType<typeof setTimeout> | null = null;
   /** Times of the last structure events, newest last. */
   #stamps: number[] = [];
+  /** Changes for nodes the mirror does not have yet, by GUID, with when the first arrived. */
+  readonly #held = new Map<string, { at: number; events: MetaEvent[] }>();
+  /** Counts full reads, so an answer asked for before one is not applied after it. */
+  #loads = 0;
   #sendDefaultFolder = false;
   #sendViewMode = false;
   #writes: Promise<void> = Promise.resolve();
@@ -243,7 +256,22 @@ export class PlacesBookmarksStore {
       if (nodes.some((node) => this.#mirror.has(node.guid))) {
         return this.#refuse('restore', 'a GUID exists');
       }
-      if (nodes.length) await browser.bentoPlaces.insertTree(nodes);
+      if (!nodes.length) return;
+      await browser.bentoPlaces.insertTree(nodes);
+      // `onCreated` carries only the added time, which the mirror takes as the modified time too;
+      // a later delete and Undo would write that back. A read under way has the right times.
+      if (this.#reading || this.#bulk) return;
+      for (const node of nodes) {
+        // insertTree never sets a modified time before the added time.
+        const lastModified = Math.max(node.lastModified, node.dateAdded);
+        this.#applyOrHold({
+          kind: 'time',
+          guid: node.guid,
+          dateAdded: node.dateAdded,
+          lastModified,
+        });
+      }
+      this.#scheduleFlush();
     });
   }
 
@@ -443,6 +471,7 @@ export class PlacesBookmarksStore {
           browser.bentoPlaces.fetchTags(),
         ]);
         this.#mirror.load(tree.nodes);
+        this.#loads++;
         this.#tags = tags;
         this.#defaultFolderGuid = tree.defaultFolderGuid;
         if (!this.#staleRead) break;
@@ -551,6 +580,12 @@ export class PlacesBookmarksStore {
     this.#quietTimer = null;
   }
 
+  /** The mirror is missing something: read the whole tree again once Places is quiet. A read under
+   * way never gets here, since `#accepts` turns its events away. */
+  #resync(): void {
+    this.#enterBulk();
+  }
+
   readonly #onCreated = (guid: string, bookmark: browser.bookmarks.BookmarkTreeNode): void => {
     if (!this.#accepts(true) || !bookmark.parentId) return;
     const type = nodeTypeOf(bookmark);
@@ -566,25 +601,34 @@ export class PlacesBookmarksStore {
       lastModified: bookmark.dateGroupModified ?? dateAdded,
     };
     if (type === 'bookmark') node.url = bookmark.url;
-    if (this.#mirror.insert(node)) this.#scheduleFlush();
+    // An unknown parent.
+    if (!this.#mirror.insert(node)) return this.#resync();
+    for (const event of this.#takeHeld(guid)) this.#applyMeta(event);
+    this.#scheduleFlush();
   };
 
   readonly #onRemoved = (guid: string): void => {
-    if (this.#accepts(true) && this.#mirror.remove(guid)) this.#scheduleFlush();
+    if (!this.#accepts(true)) return;
+    if (this.#mirror.remove(guid)) this.#scheduleFlush();
+    else this.#resync();
   };
 
   readonly #onMoved = (guid: string, info: browser.bookmarks._OnMovedMoveInfo): void => {
-    if (this.#accepts(true) && this.#mirror.move(guid, info.parentId, info.index)) {
-      this.#scheduleFlush();
-    }
+    if (!this.#accepts(true)) return;
+    // An unknown node or parent, or a folder that would land inside itself.
+    if (this.#mirror.move(guid, info.parentId, info.index)) this.#scheduleFlush();
+    else this.#resync();
   };
 
   /** Title and url arrive one at a time. */
   readonly #onChanged = (guid: string, info: browser.bookmarks._OnChangedChangeInfo): void => {
     if (!this.#accepts(true)) return;
+    if (!this.#mirror.has(guid)) return this.#resync();
     const now = Date.now();
     if (info.title !== undefined) this.#mirror.rename(guid, info.title, now);
-    if (info.url !== undefined) this.#mirror.setUrl(guid, info.url, now);
+    if (info.url !== undefined && this.#mirror.setUrl(guid, info.url, now)) {
+      this.#fetchUrlMeta(guid, info.url);
+    }
     this.#scheduleFlush();
   };
 
@@ -596,21 +640,66 @@ export class PlacesBookmarksStore {
       case 'restore':
         this.#restorePhase(event.phase);
         return;
-      case 'tags':
+      case 'resync':
+        if (this.#accepts(false)) this.#resync();
+        return;
+      default:
         if (!this.#accepts(false)) return;
+        this.#applyOrHold(event);
+        this.#scheduleFlush();
+    }
+  };
+
+  #applyMeta(event: MetaEvent): void {
+    switch (event.kind) {
+      case 'tags':
         this.#mirror.setTags(event.guid, event.tags, event.lastModified);
         break;
       case 'keyword':
-        if (!this.#accepts(false)) return;
-        this.#mirror.setKeyword(event.guid, event.keyword);
+        this.#mirror.setKeyword(event.guid, event.keyword, event.postData);
         break;
       case 'time':
-        if (!this.#accepts(false)) return;
         this.#mirror.setTimes(event.guid, event.dateAdded, event.lastModified);
         break;
     }
-    this.#scheduleFlush();
-  };
+  }
+
+  /** Applies a change, or holds it for `onCreated` when the mirror does not have the node yet. */
+  #applyOrHold(event: MetaEvent): void {
+    if (this.#mirror.has(event.guid)) return this.#applyMeta(event);
+    const held = this.#held.get(event.guid);
+    if (held) held.events.push(event);
+    else this.#held.set(event.guid, { at: Date.now(), events: [event] });
+  }
+
+  /** The changes held for a node that has just been created, unless they are too old. */
+  #takeHeld(guid: string): MetaEvent[] {
+    const held = this.#held.get(guid);
+    this.#held.delete(guid);
+    return held && Date.now() - held.at <= HOLD_MS ? held.events : [];
+  }
+
+  /**
+   * Gives a bookmark whose URL changed the tags and keyword Places holds for the new URL. Firefox
+   * moves the keyword (and reports it) before it reports the URL, so the node keeps what it has
+   * until the answer arrives.
+   */
+  #fetchUrlMeta(guid: string, url: string): void {
+    const before = this.#mirror.get(guid);
+    const loads = this.#loads;
+    if (!before) return;
+    browser.bentoPlaces
+      .fetchUrlMeta(url)
+      .then((meta) => {
+        // A read since then, or one coming, has the newer state.
+        if (loads !== this.#loads || this.#reading || this.#bulk) return;
+        this.#mirror.applyUrlMeta(guid, url, meta, before);
+        this.#scheduleFlush();
+      })
+      .catch((err: unknown) =>
+        console.warn("[bento-tools] bookmarks: reading a URL's tags and keyword failed:", err),
+      );
+  }
 
   /** An import or restore rewrites many bookmarks and says only when it starts and ends. */
   #restorePhase(phase: 'begin' | 'success' | 'failed'): void {
@@ -649,6 +738,8 @@ export class PlacesBookmarksStore {
 
   /** Sends what changed since the last flush as one `bookmarks/changed`. */
   #flush(): void {
+    const now = Date.now();
+    for (const [guid, held] of this.#held) if (now - held.at > HOLD_MS) this.#held.delete(guid);
     const { upserts, removed, tagsDirty } = this.#mirror.takeChanges();
     const change: BookmarksChange = {};
     if (upserts.length) change.upserts = upserts;
@@ -667,10 +758,12 @@ export class PlacesBookmarksStore {
     if (Object.keys(change).length) this.#emit({ type: 'bookmarks/changed', change });
   }
 
-  /** Forgets the delta that has not gone out: a snapshot is about to carry it. */
+  /** Forgets the delta that has not gone out and the held changes: a snapshot is about to carry
+   * them. */
   #dropPending(): void {
     if (this.#flushTimer !== null) clearTimeout(this.#flushTimer);
     this.#flushTimer = null;
+    this.#held.clear();
     this.#mirror.takeChanges();
     this.#sendDefaultFolder = false;
     this.#sendViewMode = false;

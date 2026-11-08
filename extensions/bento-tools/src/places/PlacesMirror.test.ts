@@ -56,7 +56,8 @@ describe('PlacesMirror', () => {
 
     const changes = m.takeChanges();
 
-    expect(changes.removed).toEqual([DESIGN]);
+    // Every removed node is listed, the folder's descendants too.
+    expect([...changes.removed].sort()).toEqual([ALPHA, BETA, DESIGN].sort());
     expect(changes.upserts.map((n) => n.guid)).not.toContain(ALPHA);
   });
 });

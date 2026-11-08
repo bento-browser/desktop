@@ -1,16 +1,27 @@
 import type { BookmarkFavicon, PlacesNode, PlacesNodeType, PlacesTag } from '@shared/protocol';
 
 /**
- * What `browser.bentoPlaces.onChanged` reports: the changes `browser.bookmarks` does not (tags,
- * keywords, favicons, explicit time changes) and the start and end of an import or restore.
- * `keyword` is '' when a keyword was removed.
+ * What `browser.bentoPlaces.onChanged` reports, in the order Places reported it: the changes
+ * `browser.bookmarks` does not (tags, keywords, favicons, explicit time changes), the start and end
+ * of an import or restore, and `resync` when Sync gave an item a new GUID. `keyword` is '' when a
+ * keyword was removed, and `postData` is the keyword's POST data when it has any. A tags change
+ * without `lastModified` comes from a bookmark's creation (Sync puts the tags there).
  */
 export type PlacesChangeEvent =
-  | { kind: 'tags'; guid: string; url: string; tags: string[]; lastModified: number }
-  | { kind: 'keyword'; guid: string; url: string; keyword: string }
+  | { kind: 'tags'; guid: string; url: string; tags: string[]; lastModified?: number }
+  | { kind: 'keyword'; guid: string; url: string; keyword: string; postData?: string }
   | { kind: 'favicon'; url: string }
   | { kind: 'time'; guid: string; dateAdded: number; lastModified: number }
-  | { kind: 'restore'; phase: 'begin' | 'success' | 'failed' };
+  | { kind: 'restore'; phase: 'begin' | 'success' | 'failed' }
+  | { kind: 'resync' };
+
+/** The tags and keyword of a URL as Places holds them (`fetchUrlMeta`). */
+export interface PlacesUrlMeta {
+  tags: string[];
+  /** null when the URL has none. */
+  keyword: string | null;
+  postData?: string;
+}
 
 declare global {
   namespace browser {
@@ -38,8 +49,8 @@ declare global {
         keyword?: string;
       }): Promise<string>;
       /**
-       * Puts a removed subtree back with its GUIDs, indexes, dates, tags and keywords. The parents
-       * of the nodes whose own parent is not in the list must exist.
+       * Puts a removed subtree back with its GUIDs, indexes, dates, tags and keywords (with their
+       * POST data). The parents of the nodes whose own parent is not in the list must exist.
        */
       insertTree(nodes: PlacesNode[]): Promise<void>;
       /** Folders go with their subtree. Roots are refused. */
@@ -50,8 +61,11 @@ declare global {
       reorder(parentGuid: string, guids: string[]): Promise<void>;
       /** Replaces the tags of every bookmark of `url`. */
       setTags(url: string, tags: string[]): Promise<void>;
-      /** `null` removes the keyword of `url`. */
+      /** `null` removes the keyword of `url`. A new keyword keeps the POST data of the one it
+       * replaces. */
       setKeyword(url: string, keyword: string | null): Promise<void>;
+      /** The tags and keyword `url` has now; a bookmark whose URL changed takes them. */
+      fetchUrlMeta(url: string): Promise<PlacesUrlMeta>;
       /** The folder new saves go to: `browser.bookmarks.defaultLocation` as Firefox reads it. */
       getDefaultFolder(): Promise<string>;
       setDefaultFolder(guid: string): Promise<void>;

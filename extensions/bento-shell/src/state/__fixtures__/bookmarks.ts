@@ -327,13 +327,14 @@ export function fakeChange(
   tabs: readonly { id: number; title: string; url: string }[] = SAMPLE_TABS,
 ): BookmarksChange | null {
   const siblings = (parentGuid: string) => childrenOf(data, parentGuid);
+  /** A node and everything below it. */
+  const below = (guid: string): string[] => [
+    guid,
+    ...(data.children.get(guid) ?? []).flatMap(below),
+  ];
   const withTags = (change: BookmarksChange): BookmarksChange => {
     const nodes = new Map(data.nodes);
-    const below = (guid: string): string[] => [
-      guid,
-      ...(data.children.get(guid) ?? []).flatMap(below),
-    ];
-    for (const guid of change.removed ?? []) for (const gone of below(guid)) nodes.delete(gone);
+    for (const guid of change.removed ?? []) nodes.delete(guid);
     for (const node of change.upserts ?? []) nodes.set(node.guid, node);
     return { ...change, tags: countTags(nodes.values()) };
   };
@@ -421,7 +422,9 @@ export function fakeChange(
             ),
           );
       }
-      return withTags({ removed: action.guids, ...(upserts.length ? { upserts } : {}) });
+      // Like tools, every removed node is listed, the descendants of a folder included.
+      const removed = [...new Set(action.guids.flatMap(below))];
+      return withTags({ removed, ...(upserts.length ? { upserts } : {}) });
     }
     case 'bookmarks/restore': {
       if (action.nodes.length === 0 || action.nodes.some((node) => data.nodes.has(node.guid))) {

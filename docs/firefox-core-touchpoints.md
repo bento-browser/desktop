@@ -2011,8 +2011,8 @@ token)` finds a live grant for that exact tab and token, deletes it, and
 - Files or patches:
   - `extensions/bento-tools/experiments/bento-places/api.js` and `schema.json`
     (`browser.bentoPlaces`: `getTree`, `fetchTags`, `insert`, `insertTree`, `remove`,
-    `moveToFolder`, `reorder`, `setTags`, `setKeyword`, `getDefaultFolder`, `setDefaultFolder`,
-    `getFavicons` and the `onChanged` event)
+    `moveToFolder`, `reorder`, `setTags`, `setKeyword`, `fetchUrlMeta`, `getDefaultFolder`,
+    `setDefaultFolder`, `getFavicons` and the `onChanged` event)
   - `extensions/bento-tools/manifest.json` (the `bentoPlaces` experiment; version bumped because
     the experiment schema is cached by version)
   - `extensions/bento-tools/src/places/` (the store that mirrors the tree; `global.d.ts` types the
@@ -2034,8 +2034,8 @@ token)` finds a live grant for that exact tab and token, deletes it, and
 - Vanilla Firefox surface touched or depended on (all in the parent process; each is a registry
   entry):
   - Reading the tree: `PlacesUtils.promiseBookmarksTree('root________')` (items carry `tags` as one
-    comma-separated string, `keyword`, `iconUri`, dates in microseconds and a `TYPE_X_MOZ_PLACE*`
-    type), `PlacesUtils.TYPE_X_MOZ_PLACE`, `_CONTAINER` and `_SEPARATOR`,
+    comma-separated string, `keyword` with its `postData`, `iconUri`, dates in microseconds and a
+    `TYPE_X_MOZ_PLACE*` type), `PlacesUtils.TYPE_X_MOZ_PLACE`, `_CONTAINER` and `_SEPARATOR`,
     `PlacesUtils.bookmarks.userContentRoots`, `getLocalizedTitle` (root titles are stored as
     "toolbar", "menu") and the fixed GUIDs `rootGuid`, `menuGuid`, `toolbarGuid`, `unfiledGuid`,
     `mobileGuid` and `tagsGuid` (the tags root is left out of the tree).
@@ -2048,17 +2048,26 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     `PlacesUtils.bookmarks.fetchTags`. Tags belong to a URL, so every bookmark of the URL shares
     them; `tagURI` with other casing renames an existing tag.
   - Keywords: `PlacesUtils.keywords.fetch`, `insert` and `remove`. One keyword maps to one URL; a
-    URL has several only when their post data differs, and the experiment manages the plain ones.
+    URL has several only when their post data differs. `setKeyword` replaces the URL's first
+    keyword (and the others with its post data) and the new keyword takes that post data. Post data
+    travels with a node, a keyword event and a restore, because `insert` without `postData` erases
+    the post data an existing keyword has. `fetchUrlMeta` reads a URL's tags and first keyword after
+    a bookmark's URL changed: `Bookmarks.update` awaits `keywords.reassign` and reports the moved
+    keyword before `bookmark-url-changed`.
   - Favicons: `PlacesUtils.favicons.getFaviconForPage(uri, width)` resolving to an `nsIFavicon`
     whose `dataURI` is read. The shell cannot load `page-icon:` URLs, so the parent hands over data
     URLs; the experiment drops one longer than 128 KB.
   - Events: `PlacesUtils.observers.addListener` and `removeListener` (the `PlacesObservers`
-    namespace) for `bookmark-tags-changed`, `bookmark-keyword-changed`, `favicon-changed` and
-    `bookmark-time-changed`, with the event fields `type`, `guid`, `url`, `isTagging`,
-    `lastModified`, `tags`, `keyword` and `dateAdded` (`PlacesBookmark`, `PlacesBookmarkChanged`,
+    namespace) for `bookmark-added`, `bookmark-guid-changed`, `bookmark-tags-changed`,
+    `bookmark-keyword-changed`, `favicon-changed` and `bookmark-time-changed`, with the event fields
+    `type`, `guid`, `url`, `itemType`, `isTagging`, `lastModified`, `tags`, `keyword` and
+    `dateAdded` (`PlacesBookmark`, `PlacesBookmarkAddition`, `PlacesBookmarkChanged`,
     `PlacesBookmarkTags`, `PlacesBookmarkKeyword`, `PlacesBookmarkTime`, `PlacesFavicon`). Events
-    for the bookmarks Places keeps under the tags root (`isTagging`) are dropped. The listeners
-    exist only while the extension listens to `onChanged`.
+    for the bookmarks Places keeps under the tags root (`isTagging`) are dropped. `bookmark-added`
+    is read only for a bookmark's `tags` string and its URL's keyword, because Sync's merge
+    (`SyncedBookmarksMirror`) reports a new bookmark's tags only there and sends no tags or keyword
+    event; `bookmark-guid-changed` (Sync deduplication) becomes a `resync`, after which tools reads
+    the whole tree. The listeners exist only while the extension listens to `onChanged`.
   - Restore: the observer topics `bookmarks-restore-begin`, `bookmarks-restore-success` and
     `bookmarks-restore-failed` (`Services.obs`), which bracket an HTML or JSON import and a
     restore and are forwarded as `restore` phases.
@@ -2080,7 +2089,10 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   keyword change arrive without its payload, so the view goes stale until the next reload). If
   `PlacesUtils.bookmarks` stops proxying `Bookmarks.sys.mjs`, the members move with it. A
   `moveToFolder` index that is counted after the removal instead of before shifts every drop by
-  one inside a folder. If `getFaviconForPage` stops resolving to a data URI, rows show no icons. If
+  one inside a folder. If Sync starts sending tags or keyword events for new bookmarks, or stops
+  putting tags on `bookmark-added`, the `bookmark-added` path is redundant or blind; if
+  `Bookmarks.update` stops reassigning keywords before `bookmark-url-changed`, `fetchUrlMeta` still
+  gives the right answer. If `getFaviconForPage` stops resolving to a data URI, rows show no icons. If
   the restore topics change, an import is not noticed as one event and the view follows it
   change by change, or not at all. If the default-location pref changes meaning, the popup saves
   to a different folder than the native star. A renamed module URL fails the experiment at load
@@ -2107,6 +2119,13 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   - Order and moves: drag within a folder and between folders, move several at once, and use Sort
     by name; the Library shows the same order. Delete a folder and undo it: the GUIDs, order, tags
     and keywords come back.
+  - Keyword post data and URL changes: give a bookmark a keyword with post data
+    (`PlacesUtils.keywords.insert({ keyword, url, postData })` in the Browser Toolbox), keep a
+    second bookmark of the URL, delete the first in the view and undo: `keywords.fetch(keyword)`
+    still has the post data. Change a bookmark's URL in the view: its keyword stays, matching the
+    Library.
+  - Sync (needs a Firefox account): a bookmark with tags and a keyword added on another device
+    shows them in the view after a sync; a deduplicated bookmark leaves no stale copy.
   - Private window: the view and the popup are refused; the native star and Library work.
 - Rollback or migration notes: removing the experiment removes the manager's data source: the
   store reports `loadFailed` and the view shows its retry state. Nothing is stored by the
@@ -5095,15 +5114,15 @@ below is generated; edit the registry, then run
 | `resource://gre/modules/PlacesUtils.sys.mjs` | module (runtime) | The Places API. The Bookmarks view and popup read and write bookmarks through bento-places, and the mount script reads bookmark state for the panel header star. | `getPlacesUtils`, `extensions/bento-tools/experiments/bento-places/api.js#PlacesUtils.sys.mjs` | `toolkit/components/places/PlacesUtils.sys.mjs:416` |
 | `resource://gre/modules/ExtensionUtils.sys.mjs` | module (runtime) | ExtensionError is the only error an experiment method can throw that its caller sees; a plain Error reaches the extension with a hidden message. | `extensions/bento-tools/experiments/bento-places/api.js#ExtensionUtils.sys.mjs` | `toolkit/components/extensions/ExtensionUtils.sys.mjs:44` |
 | `PlacesUtils.bookmarks` | source (engine only) | A lazy getter that returns a frozen Proxy over Bookmarks.sys.mjs, falling back to nsINavBookmarksService. Every PlacesUtils.bookmarks member below is looked up in Bookmarks.sys.mjs. | `extensions/bento-tools/experiments/bento-places/api.js#PlacesUtils.bookmarks` | `toolkit/components/places/PlacesUtils.sys.mjs:3038` |
-| `PlacesUtils.promiseBookmarksTree` | source (engine only) | getTree reads the whole bookmarks tree in one call: each item carries tags as one comma-separated string, the keyword, the icon URI and dates in microseconds, and the type as a TYPE_X_MOZ_PLACE* string. | `extensions/bento-tools/experiments/bento-places/api.js#promiseBookmarksTree` | `toolkit/components/places/PlacesUtils.sys.mjs:1736` |
+| `PlacesUtils.promiseBookmarksTree` | source (engine only) | getTree reads the whole bookmarks tree in one call: each item carries tags as one comma-separated string, the keyword with its postData (kept so a restore can put it back), the icon URI and dates in microseconds, and the type as a TYPE_X_MOZ_PLACE* string. | `extensions/bento-tools/experiments/bento-places/api.js#promiseBookmarksTree` | `toolkit/components/places/PlacesUtils.sys.mjs:1736` |
 | `PlacesUtils.isValidGuid` | source (engine only) | Checks every GUID an experiment method receives before it reaches Places. | `extensions/bento-tools/experiments/bento-places/api.js#isValidGuid` | `toolkit/components/places/PlacesUtils.sys.mjs:505` |
 | `PlacesUtils.{TYPE_X_MOZ_PLACE,TYPE_X_MOZ_PLACE_CONTAINER,TYPE_X_MOZ_PLACE_SEPARATOR}` | source (engine only) | The type strings promiseBookmarksTree puts on its items; getTree maps them to bookmark, folder and separator. | `extensions/bento-tools/experiments/bento-places/api.js#TYPE_X_MOZ_PLACE]`, `extensions/bento-tools/experiments/bento-places/api.js#TYPE_X_MOZ_PLACE_CONTAINER`, `extensions/bento-tools/experiments/bento-places/api.js#TYPE_X_MOZ_PLACE_SEPARATOR` | `toolkit/components/places/PlacesUtils.sys.mjs:418` |
-| `PlacesUtils.keywords.fetch` | source (engine only) | Lists the keywords of a URL (an entry with post data is not managed) before setKeyword replaces it. | `extensions/bento-tools/experiments/bento-places/api.js#keywords.fetch` | `toolkit/components/places/PlacesUtils.sys.mjs:2439` |
-| `PlacesUtils.keywords.insert` | source (engine only) | Sets a bookmark keyword (insert, setKeyword, restore). One keyword maps to one URL, so it moves from another URL that had it. | `extensions/bento-tools/experiments/bento-places/api.js#keywords.insert` | `toolkit/components/places/PlacesUtils.sys.mjs:2531` |
+| `PlacesUtils.keywords.fetch` | source (engine only) | Lists the keywords of a URL before setKeyword replaces the first (the new keyword takes its post data), and reads post data for keyword events, the keyword of a URL Sync added a bookmark for, and fetchUrlMeta. Resolves to the first entry; onResult sees each. | `extensions/bento-tools/experiments/bento-places/api.js#keywords.fetch` | `toolkit/components/places/PlacesUtils.sys.mjs:2439` |
+| `PlacesUtils.keywords.insert` | source (engine only) | Sets a bookmark keyword (insert, setKeyword, restore) with its post data when it has any: an insert without postData replaces the post data the keyword had. One keyword maps to one URL, so it moves from another URL that had it. | `extensions/bento-tools/experiments/bento-places/api.js#keywords.insert` | `toolkit/components/places/PlacesUtils.sys.mjs:2531` |
 | `PlacesUtils.keywords.remove` | source (engine only) | Removes the keyword a URL had when setKeyword clears or replaces it. | `extensions/bento-tools/experiments/bento-places/api.js#keywords.remove` | `toolkit/components/places/PlacesUtils.sys.mjs:2655` |
 | `PlacesUtils.tagging` | source (engine only) | A lazy service getter for @mozilla.org/browser/tagging-service;1. Tags belong to a URL, not to one bookmark. | `extensions/bento-tools/experiments/bento-places/api.js#tagging` | `toolkit/components/places/PlacesUtils.sys.mjs:3051` |
 | `PlacesUtils.favicons` | source (engine only) | A lazy service getter for @mozilla.org/browser/favicon-service;1. | `extensions/bento-tools/experiments/bento-places/api.js#favicons` | `toolkit/components/places/PlacesUtils.sys.mjs:3027` |
-| `PlacesUtils.observers` | source (engine only) | The PlacesObservers namespace. bento-places listens for tag, keyword, favicon and time changes only while the extension listens. | `extensions/bento-tools/experiments/bento-places/api.js#observers.addListener`, `extensions/bento-tools/experiments/bento-places/api.js#observers.removeListener` | `toolkit/components/places/PlacesUtils.sys.mjs:464` |
+| `PlacesUtils.observers` | source (engine only) | The PlacesObservers namespace. bento-places listens for bookmark additions, GUID changes and tag, keyword, favicon and time changes only while the extension listens. | `extensions/bento-tools/experiments/bento-places/api.js#observers.addListener`, `extensions/bento-tools/experiments/bento-places/api.js#observers.removeListener` | `toolkit/components/places/PlacesUtils.sys.mjs:464` |
 | `PlacesObservers.addListener` | source (engine only) | Registers one callback for a list of event types; it receives batches of events. | `extensions/bento-tools/experiments/bento-places/api.js#observers.addListener` | `dom/chrome-webidl/PlacesObservers.webidl:23` |
 | `PlacesObservers.removeListener` | source (engine only) | Removes the callback addListener registered, with the same type list. | `extensions/bento-tools/experiments/bento-places/api.js#observers.removeListener` | `dom/chrome-webidl/PlacesObservers.webidl:29` |
 | `bookmarks-restore-{begin,success,failed}` | source (engine only) | Observer topics (Services.obs) that bracket an HTML or JSON import and a restore. bento-places forwards them as restore phases; tools reloads the whole tree when a restore succeeds, because the individual changes are not all reported. | `extensions/bento-tools/experiments/bento-places/api.js#'bookmarks-restore-begin'`, `extensions/bento-tools/experiments/bento-places/api.js#'bookmarks-restore-success'`, `extensions/bento-tools/experiments/bento-places/api.js#'bookmarks-restore-failed'` | `toolkit/components/places/PlacesUtils.sys.mjs:460` |
@@ -5121,10 +5140,13 @@ below is generated; edit the registry, then run
 | `PlacesUtils.bookmarks.{TYPE_BOOKMARK,TYPE_FOLDER,TYPE_SEPARATOR}` | source (engine only) | The numeric item types bookmarks.insert takes. | `extensions/bento-tools/experiments/bento-places/api.js#TYPE_BOOKMARK`, `extensions/bento-tools/experiments/bento-places/api.js#TYPE_FOLDER`, `extensions/bento-tools/experiments/bento-places/api.js#TYPE_SEPARATOR` | `toolkit/components/places/Bookmarks.sys.mjs:79` |
 | `PlacesUtils.tagging.tagURI` | source (engine only) | Adds tags to a URL (every bookmark of it). Tagging an existing tag with other casing renames the tag. | `extensions/bento-tools/experiments/bento-places/api.js#tagging.tagURI` | `toolkit/components/places/TaggingService.sys.mjs:154` |
 | `PlacesUtils.tagging.untagURI` | source (engine only) | Removes tags from a URL. | `extensions/bento-tools/experiments/bento-places/api.js#tagging.untagURI` | `toolkit/components/places/TaggingService.sys.mjs:233` |
-| `PlacesUtils.tagging.getTagsForURI` | source (engine only) | Reads a URL's current tags so setTags changes only the difference. | `extensions/bento-tools/experiments/bento-places/api.js#tagging.getTagsForURI` | `toolkit/components/places/TaggingService.sys.mjs:271` |
+| `PlacesUtils.tagging.getTagsForURI` | source (engine only) | Reads a URL's current tags so setTags changes only the difference, and for fetchUrlMeta after a bookmark's URL changed. | `extensions/bento-tools/experiments/bento-places/api.js#tagging.getTagsForURI` | `toolkit/components/places/TaggingService.sys.mjs:271` |
 | `PlacesUtils.favicons.getFaviconForPage` | source (engine only) | Resolves a page's icon, at a preferred width, to an nsIFavicon or null. The shell cannot load page-icon: URLs, so the parent hands over data URLs. | `extensions/bento-tools/experiments/bento-places/api.js#favicons.getFaviconForPage` | `toolkit/components/places/nsIFaviconService.idl:137` |
 | `nsIFavicon.dataURI` | source (engine only) | The icon as a data: URL; bento-places drops one longer than 128 KB. | `extensions/bento-tools/experiments/bento-places/api.js#dataURI` | `toolkit/components/places/nsIFaviconService.idl:184` |
 | `PlacesEventType.{bookmark-tags-changed,bookmark-keyword-changed,favicon-changed,bookmark-time-changed}` | source (engine only) | The Places event types bento-places subscribes to for what browser.bookmarks does not report. favicon-changed fires for every page, not only bookmarked ones. | `extensions/bento-tools/experiments/bento-places/api.js#'bookmark-tags-changed'`, `extensions/bento-tools/experiments/bento-places/api.js#'bookmark-keyword-changed'`, `extensions/bento-tools/experiments/bento-places/api.js#'favicon-changed'`, `extensions/bento-tools/experiments/bento-places/api.js#'bookmark-time-changed'` | `dom/chrome-webidl/PlacesEvent.webidl:34` |
+| `PlacesEventType.{bookmark-added,bookmark-guid-changed}` | source (engine only) | bookmark-added is read only for a new bookmark's tags (Sync's merge puts them there and sends no tags or keyword event) and to look up its URL's keyword; tools takes the creation itself from browser.bookmarks. bookmark-guid-changed (Sync deduplication gives an item a new GUID, which browser.bookmarks does not report) makes tools read the whole tree again. | `extensions/bento-tools/experiments/bento-places/api.js#'bookmark-added'`, `extensions/bento-tools/experiments/bento-places/api.js#'bookmark-guid-changed'` | `dom/chrome-webidl/PlacesEvent.webidl:16` |
+| `PlacesBookmark.itemType` | source (engine only) | Tells a bookmark from a folder or separator on bookmark-added; only a bookmark has tags or a keyword. | `extensions/bento-tools/experiments/bento-places/api.js#event.itemType` | `dom/chrome-webidl/PlacesEvent.webidl:171` |
+| `PlacesBookmarkAddition.tags` | source (engine only) | A new bookmark's tags as one comma-separated string. Sync's merge reports a new bookmark's tags only here, so bento-places forwards them as a tags change. | `extensions/bento-tools/experiments/bento-places/api.js#splitTags(event.tags)` | `dom/chrome-webidl/PlacesEvent.webidl:240` |
 | `PlacesEvent.type` | source (engine only) | Tells the four event types apart in one listener. | `extensions/bento-tools/experiments/bento-places/api.js#event.type` | `dom/chrome-webidl/PlacesEvent.webidl:89` |
 | `PlacesBookmark.{guid,url,isTagging}` | source (engine only) | The bookmark an event is about: its GUID and URL, and isTagging for the bookmarks Places keeps under the tags root, which bento-places drops. | `extensions/bento-tools/experiments/bento-places/api.js#event.guid`, `extensions/bento-tools/experiments/bento-places/api.js#event.url`, `extensions/bento-tools/experiments/bento-places/api.js#event.isTagging` | `dom/chrome-webidl/PlacesEvent.webidl:176` |
 | `PlacesBookmarkChanged.lastModified` | source (engine only) | The new modified time (milliseconds) on tag, keyword and time events. | `extensions/bento-tools/experiments/bento-places/api.js#event.lastModified` | `dom/chrome-webidl/PlacesEvent.webidl:400` |

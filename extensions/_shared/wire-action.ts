@@ -142,13 +142,15 @@ const tag: Guard<string> = (v): v is string =>
   v === v.trim() &&
   !v.includes(',');
 const tags = list(tag, BOOKMARK_LIMITS.tags);
-/** A keyword as stored: trimmed and lowercased, 1 to 100 characters. */
-const keyword: Guard<string> = (v): v is string =>
-  typeof v === 'string' &&
-  v.length > 0 &&
-  v.length <= BOOKMARK_LIMITS.keyword &&
-  v === v.trim().toLowerCase();
+/** A keyword as stored: trimmed and lowercased, 1 to `max` characters. */
+const keywordOf =
+  (max: number): Guard<string> =>
+  (v): v is string =>
+    typeof v === 'string' && v.length > 0 && v.length <= max && v === v.trim().toLowerCase();
+const keyword = keywordOf(BOOKMARK_LIMITS.keyword);
 const placesNodeType = oneOf('bookmark', 'folder', 'separator');
+/** A node to put back, with the restore caps: Firefox can hold more tags and a longer keyword than
+ * the editors allow, and Undo must not drop them. */
 const placesNodeFields = shape<PlacesNode>({
   guid,
   parentGuid: guid,
@@ -158,16 +160,20 @@ const placesNodeFields = shape<PlacesNode>({
   url: optional(existingUrl),
   dateAdded: nat,
   lastModified: nat,
-  tags: optional(tags),
-  keyword: optional(keyword),
+  tags: optional(list(tag, BOOKMARK_LIMITS.restoreTags)),
+  keyword: optional(keywordOf(BOOKMARK_LIMITS.restoreKeyword)),
+  postData: optional(text(BOOKMARK_LIMITS.postData, false)),
 });
-/** A node to put back: a bookmark has a URL; a folder or separator has no URL, tags or keyword.
- * The parent is a node, never the root. */
+/** A node to put back: a bookmark has a URL, and POST data only beside a keyword; a folder or
+ * separator has no URL, tags, keyword or POST data. The parent is a node, never the root. */
 const restoredNode: Guard<PlacesNode> = (v): v is PlacesNode =>
   placesNodeFields(v) &&
   (v.type === 'bookmark'
-    ? v.url !== undefined
-    : v.url === undefined && v.tags === undefined && v.keyword === undefined);
+    ? v.url !== undefined && (v.postData === undefined || v.keyword !== undefined)
+    : v.url === undefined &&
+      v.tags === undefined &&
+      v.keyword === undefined &&
+      v.postData === undefined);
 const openWhere = oneOf('panel', 'tab');
 
 const ids = list(nat, MAX_TAB_IDS);

@@ -5,7 +5,7 @@
 // first child. `bookmarks/move` takes that slot and Places allows for the dragged nodes leaving
 // first, so a drop below the node's own place needs no correction here.
 
-import type { PlacesNode, PlacesNodeType } from '@shared/protocol';
+import { BOOKMARK_LIMITS, type PlacesNode, type PlacesNodeType } from '@shared/protocol';
 
 import type { ViewLayout } from './types';
 
@@ -114,4 +114,44 @@ export function isMoveNoop(
   const at = order.slice(0, slot).filter((guid) => !gone.has(guid)).length;
   const result = [...rest.slice(0, at), ...moving, ...rest.slice(at)];
   return result.every((guid, i) => guid === order[i]);
+}
+
+/** One `bookmarks/move` of a drop: its GUIDs, and the slot in the folder as it is right before
+ * this move (null appends). */
+export interface DropMove {
+  guids: string[];
+  index: number | null;
+}
+
+/**
+ * The `bookmarks/move` actions that drop `moving` at `slot` (null appends) of a folder whose
+ * children are `order`, in the order to send them, each with at most `size` GUIDs. Within the cap
+ * it is the one move. Above it the runs go last run first: the last lands before the first child
+ * that stays at or after the slot (or at the end), and each earlier run before the first node of
+ * the run sent just before it. Each index is that node's place in the folder as the moves sent
+ * before it left it, so the nodes land in `moving` order, from this folder or another.
+ */
+export function dropMoves(
+  order: readonly string[],
+  moving: readonly string[],
+  slot: number | null,
+  size: number = BOOKMARK_LIMITS.guids,
+): DropMove[] {
+  if (moving.length <= size) return [{ guids: [...moving], index: slot }];
+  const runs: string[][] = [];
+  for (let from = 0; from < moving.length; from += size) runs.push(moving.slice(from, from + size));
+  const going = new Set(moving);
+  let anchor = order.slice(slot ?? order.length).find((guid) => !going.has(guid)) ?? null;
+  // The folder's children as each move finds them.
+  let current = [...order];
+  const moves: DropMove[] = [];
+  for (const run of runs.reverse()) {
+    moves.push({ guids: run, index: anchor === null ? null : current.indexOf(anchor) });
+    const leaving = new Set(run);
+    const rest = current.filter((guid) => !leaving.has(guid));
+    const at = anchor === null ? rest.length : rest.indexOf(anchor);
+    current = [...rest.slice(0, at), ...run, ...rest.slice(at)];
+    anchor = run[0] ?? null;
+  }
+  return moves;
 }

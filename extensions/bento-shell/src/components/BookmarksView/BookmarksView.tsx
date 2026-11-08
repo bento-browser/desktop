@@ -35,7 +35,7 @@ import {
   type ContextTarget,
 } from './contextMenuModel';
 import { Content } from './Content';
-import { indexForSlot, isMoveNoop } from './drop';
+import { dropMoves, indexForSlot, isMoveNoop } from './drop';
 import { FailedView } from './FailedView';
 import { settleFollowups, type Followup } from './followups';
 import {
@@ -72,7 +72,6 @@ import {
   treeRows,
 } from './model';
 import {
-  gridColumns,
   isNavKey,
   move,
   press,
@@ -81,6 +80,7 @@ import {
   selectGuids,
   selectOnly,
   selectedInOrder,
+  type GridPosition,
   type Selection,
 } from './selection';
 import { TabsDrawer } from './TabsDrawer';
@@ -400,7 +400,10 @@ function ReadyView({
       ) {
         return;
       }
-      send({ type: 'bookmarks/move', guids: [...source.guids], parentGuid: into, index });
+      // More nodes than one move takes go as several, each landing before the one sent before it.
+      for (const move of dropMoves(siblings, source.guids, index)) {
+        send({ type: 'bookmarks/move', parentGuid: into, ...move });
+      }
     },
     [actions, send],
   );
@@ -529,20 +532,15 @@ function ReadyView({
 
     if (isNavKey(event.key) && !mod) {
       event.preventDefault();
-      const tops = Array.from(
-        event.currentTarget.querySelectorAll<HTMLElement>('[data-bm-guid]'),
-        (element) => element.offsetTop,
-      );
-      setSelection(
-        move(
-          selected,
-          shown,
-          event.key,
-          searching ? 'list' : layout,
-          gridColumns(tops),
-          event.shiftKey,
-        ),
-      );
+      let grid: Map<string, GridPosition> | null = null;
+      if (!searching && layout === 'grid') {
+        grid = new Map();
+        for (const element of event.currentTarget.querySelectorAll<HTMLElement>('[data-bm-guid]')) {
+          const guid = element.dataset.bmGuid;
+          if (guid) grid.set(guid, { left: element.offsetLeft, top: element.offsetTop });
+        }
+      }
+      setSelection(move(selected, shown, event.key, grid, event.shiftKey));
       return;
     }
     switch (event.key) {

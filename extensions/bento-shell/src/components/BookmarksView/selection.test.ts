@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   NO_SELECTION,
   cursorAfter,
-  gridColumns,
   isNavKey,
   move,
   press,
@@ -12,6 +11,8 @@ import {
   selectGuids,
   selectOnly,
   selectedInOrder,
+  type GridPosition,
+  type GridPositions,
 } from './selection';
 
 const order = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
@@ -60,41 +61,84 @@ describe('what stays selected', () => {
   });
 });
 
+/** Tile positions for a grid laid out row by row: each row lists its GUIDs, a separator spans
+ * the row alone. Tiles are 100 px wide and rows 90 px apart; a separator row is 20 px tall. */
+function gridOf(rows: readonly (readonly string[])[]): GridPositions {
+  const grid = new Map<string, GridPosition>();
+  let top = 0;
+  for (const row of rows) {
+    row.forEach((guid, column) => grid.set(guid, { left: column * 100, top }));
+    top += row[0]!.startsWith('sep') ? 20 : 90;
+  }
+  return grid;
+}
+
 describe('the arrow keys', () => {
-  it('count the first row of a grid from the tops of its tiles', () => {
-    expect(gridColumns([0, 0, 0, 90, 90])).toBe(3);
-    expect(gridColumns([0, 0])).toBe(2);
-    expect(gridColumns([])).toBe(1);
-  });
+  // a b c
+  // d e f
+  // g
+  const grid = gridOf([['a', 'b', 'c'], ['d', 'e', 'f'], ['g']]);
 
   it('move a grid by row with up and down and by tile with left and right', () => {
-    expect(cursorAfter(order, 'b', 'ArrowRight', 'grid', 3)).toBe('c');
-    expect(cursorAfter(order, 'b', 'ArrowDown', 'grid', 3)).toBe('e');
-    expect(cursorAfter(order, 'e', 'ArrowUp', 'grid', 3)).toBe('b');
-    expect(cursorAfter(order, 'g', 'ArrowDown', 'grid', 3)).toBe('g');
-    expect(cursorAfter(order, 'a', 'ArrowLeft', 'grid', 3)).toBe('a');
+    expect(cursorAfter(order, 'b', 'ArrowRight', grid)).toBe('c');
+    expect(cursorAfter(order, 'b', 'ArrowDown', grid)).toBe('e');
+    expect(cursorAfter(order, 'e', 'ArrowUp', grid)).toBe('b');
+    expect(cursorAfter(order, 'f', 'ArrowDown', grid)).toBe('g');
+    expect(cursorAfter(order, 'g', 'ArrowDown', grid)).toBe('g');
+    expect(cursorAfter(order, 'a', 'ArrowUp', grid)).toBe('a');
+    expect(cursorAfter(order, 'a', 'ArrowLeft', grid)).toBe('a');
+  });
+
+  it('go down and up through a leading separator by position', () => {
+    // sep0 (the whole row)
+    // a b c
+    // d e
+    const shown = ['sep0', 'a', 'b', 'c', 'd', 'e'];
+    const tiles = gridOf([['sep0'], ['a', 'b', 'c'], ['d', 'e']]);
+    expect(cursorAfter(shown, 'b', 'ArrowDown', tiles)).toBe('e');
+    expect(cursorAfter(shown, 'c', 'ArrowDown', tiles)).toBe('e');
+    expect(cursorAfter(shown, 'e', 'ArrowUp', tiles)).toBe('b');
+    expect(cursorAfter(shown, 'c', 'ArrowUp', tiles)).toBe('sep0');
+    expect(cursorAfter(shown, 'sep0', 'ArrowDown', tiles)).toBe('a');
+  });
+
+  it('cross a separator in the middle of a grid by position', () => {
+    // a b c
+    // d
+    // sep4 (the whole row)
+    // e f g
+    const shown = ['a', 'b', 'c', 'd', 'sep4', 'e', 'f', 'g'];
+    const tiles = gridOf([['a', 'b', 'c'], ['d'], ['sep4'], ['e', 'f', 'g']]);
+    expect(cursorAfter(shown, 'c', 'ArrowDown', tiles)).toBe('d');
+    expect(cursorAfter(shown, 'd', 'ArrowDown', tiles)).toBe('sep4');
+    expect(cursorAfter(shown, 'sep4', 'ArrowDown', tiles)).toBe('e');
+    expect(cursorAfter(shown, 'g', 'ArrowUp', tiles)).toBe('sep4');
+    expect(cursorAfter(shown, 'sep4', 'ArrowUp', tiles)).toBe('d');
+    expect(cursorAfter(shown, 'd', 'ArrowUp', tiles)).toBe('a');
+    expect(cursorAfter(shown, 'd', 'ArrowRight', tiles)).toBe('sep4');
   });
 
   it('move a list one row, and ignore left and right', () => {
-    expect(cursorAfter(order, 'b', 'ArrowDown', 'list', 3)).toBe('c');
-    expect(cursorAfter(order, 'b', 'ArrowRight', 'list', 3)).toBeNull();
+    expect(cursorAfter(order, 'b', 'ArrowDown', null)).toBe('c');
+    expect(cursorAfter(order, 'b', 'ArrowRight', null)).toBeNull();
   });
 
   it('start from the first (down) or last (up) node when the cursor is nowhere', () => {
-    expect(cursorAfter(order, null, 'ArrowDown', 'list', 1)).toBe('a');
-    expect(cursorAfter(order, null, 'ArrowUp', 'list', 1)).toBe('g');
-    expect(cursorAfter(order, 'c', 'Home', 'grid', 3)).toBe('a');
-    expect(cursorAfter(order, 'c', 'End', 'grid', 3)).toBe('g');
-    expect(cursorAfter([], null, 'Home', 'grid', 3)).toBeNull();
+    expect(cursorAfter(order, null, 'ArrowDown', null)).toBe('a');
+    expect(cursorAfter(order, null, 'ArrowUp', null)).toBe('g');
+    expect(cursorAfter(order, null, 'ArrowDown', grid)).toBe('a');
+    expect(cursorAfter(order, 'c', 'Home', grid)).toBe('a');
+    expect(cursorAfter(order, 'c', 'End', grid)).toBe('g');
+    expect(cursorAfter([], null, 'Home', grid)).toBeNull();
   });
 
   it('select the node moved to, or extend the range with Shift', () => {
     const from = selectOnly('b');
-    expect(list(move(from, order, 'ArrowRight', 'grid', 3, false).selected)).toEqual(['c']);
-    const extended = move(from, order, 'ArrowDown', 'grid', 3, true);
+    expect(list(move(from, order, 'ArrowRight', grid, false).selected)).toEqual(['c']);
+    const extended = move(from, order, 'ArrowDown', grid, true);
     expect(list(extended.selected)).toEqual(['b', 'c', 'd', 'e']);
     expect(extended.anchor).toBe('b');
-    expect(move(from, order, 'ArrowRight', 'list', 1, false)).toBe(from);
+    expect(move(from, order, 'ArrowRight', null, false)).toBe(from);
   });
 
   it('are told apart from other keys', () => {

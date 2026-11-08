@@ -1,7 +1,9 @@
 // The inspector's fields. `CommitField` is a text field that changes nothing until it is answered
 // (Enter or leaving the field): Esc puts the old text back, and a value the caller refuses goes
 // back too, marked invalid until the next keystroke. `TagsField` shows a bookmark's tags as
-// tokens, with a field to add one and the most used tags that are still free as suggestions.
+// tokens, with a field to add one and the most used tags that are still free as suggestions. The
+// typed tag is added on Enter or when focus leaves the whole field, not when it moves to a
+// suggestion, so choosing `design` after typing `de` adds `design` alone.
 
 import { useEffect, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, Ref } from 'react';
@@ -86,6 +88,14 @@ export function CommitField({
   );
 }
 
+/** Whether a blur inside the tag field answers the typed text: only when there is some and focus
+ * goes outside `field` (or nowhere). A suggestion or a token's button is inside it. */
+export const answersOnBlur = (
+  draft: string,
+  field: Pick<Node, 'contains'>,
+  next: Node | null,
+): boolean => draft.trim() !== '' && !field.contains(next);
+
 export interface TagsFieldProps {
   tags: readonly string[];
   /** Every tag Firefox knows, with its count. */
@@ -130,7 +140,12 @@ export function TagsField({
   const suggestions = suggestTags(known, tags, draft);
 
   return (
-    <div className="bento-bookmarks__tags-field">
+    <div
+      className="bento-bookmarks__tags-field"
+      onBlur={(event) => {
+        if (answersOnBlur(draft, event.currentTarget, event.relatedTarget)) commit(draft);
+      }}
+    >
       <Text variant="body" size="xs" color="muted">
         {label}
       </Text>
@@ -159,7 +174,6 @@ export function TagsField({
           data-bm-tags-input=""
           onChange={(event) => setDraft(event.currentTarget.value)}
           onKeyDown={onKeyDown}
-          onBlur={() => draft.trim() !== '' && commit(draft)}
         />
       </div>
       {suggestions.length > 0 ? (
@@ -172,6 +186,9 @@ export function TagsField({
               key={tag.name}
               variant="ghost"
               size="sm"
+              // Keeps focus in the input. macOS does not focus a clicked button, so the blur would
+              // name no target and answer the typed prefix before the suggestion.
+              onMouseDown={(event) => event.preventDefault()}
               onActivate={() => commit(tag.name)}
             >
               {tag.name}

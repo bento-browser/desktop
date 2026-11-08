@@ -3753,7 +3753,7 @@ export const MEMBERS = [
     how: 'calls',
     probe: 'E',
     sites: [`${BENTO_PLACES}#promiseBookmarksTree`],
-    use: 'getTree reads the whole bookmarks tree in one call: each item carries tags as one comma-separated string, the keyword, the icon URI and dates in microseconds, and the type as a TYPE_X_MOZ_PLACE* string.',
+    use: 'getTree reads the whole bookmarks tree in one call: each item carries tags as one comma-separated string, the keyword with its postData (kept so a restore can put it back), the icon URI and dates in microseconds, and the type as a TYPE_X_MOZ_PLACE* string.',
     at: [FF.placesUtils, '^\\s+async promiseBookmarksTree\\(', 1736],
   },
   {
@@ -3788,7 +3788,7 @@ export const MEMBERS = [
     how: 'calls',
     probe: 'E',
     sites: [`${BENTO_PLACES}#keywords.fetch`],
-    use: 'Lists the keywords of a URL (an entry with post data is not managed) before setKeyword replaces it.',
+    use: "Lists the keywords of a URL before setKeyword replaces the first (the new keyword takes its post data), and reads post data for keyword events, the keyword of a URL Sync added a bookmark for, and fetchUrlMeta. Resolves to the first entry; onResult sees each.",
     at: [FF.placesUtils, '^    fetch\\(keywordOrEntry, onResult = null\\)', 2439],
   },
   {
@@ -3797,7 +3797,7 @@ export const MEMBERS = [
     how: 'calls',
     probe: 'E',
     sites: [`${BENTO_PLACES}#keywords.insert`],
-    use: 'Sets a bookmark keyword (insert, setKeyword, restore). One keyword maps to one URL, so it moves from another URL that had it.',
+    use: 'Sets a bookmark keyword (insert, setKeyword, restore) with its post data when it has any: an insert without postData replaces the post data the keyword had. One keyword maps to one URL, so it moves from another URL that had it.',
     at: [FF.placesUtils, '^    insert\\(keywordEntry\\)', 2531],
   },
   {
@@ -3833,7 +3833,7 @@ export const MEMBERS = [
     how: 'reads',
     probe: 'E',
     sites: [`${BENTO_PLACES}#observers.addListener`, `${BENTO_PLACES}#observers.removeListener`],
-    use: 'The PlacesObservers namespace. bento-places listens for tag, keyword, favicon and time changes only while the extension listens.',
+    use: 'The PlacesObservers namespace. bento-places listens for bookmark additions, GUID changes and tag, keyword, favicon and time changes only while the extension listens.',
     at: [FF.placesUtils, '^\\s+observers: PlacesObservers,', 464],
   },
   {
@@ -4016,7 +4016,7 @@ export const MEMBERS = [
     how: 'calls',
     probe: 'E',
     sites: [`${BENTO_PLACES}#tagging.getTagsForURI`],
-    use: 'Reads a URL\'s current tags so setTags changes only the difference.',
+    use: 'Reads a URL\'s current tags so setTags changes only the difference, and for fetchUrlMeta after a bookmark\'s URL changed.',
     at: [FF.taggingService, '^  getTagsForURI: function TS_getTagsForURI\\(', 271],
   },
   {
@@ -4054,6 +4054,33 @@ export const MEMBERS = [
       '^\\s+"bookmark-keyword-changed",[\\s\\S]*?^\\s+"bookmark-tags-changed",[\\s\\S]*?^\\s+"bookmark-time-changed",[\\s\\S]*?^\\s+"favicon-changed",',
       34,
     ],
+  },
+  {
+    id: 'PlacesEventType.{bookmark-added,bookmark-guid-changed}',
+    kind: 'source',
+    how: 'listens',
+    probe: 'E',
+    sites: [`${BENTO_PLACES}#'bookmark-added'`, `${BENTO_PLACES}#'bookmark-guid-changed'`],
+    use: "bookmark-added is read only for a new bookmark's tags (Sync's merge puts them there and sends no tags or keyword event) and to look up its URL's keyword; tools takes the creation itself from browser.bookmarks. bookmark-guid-changed (Sync deduplication gives an item a new GUID, which browser.bookmarks does not report) makes tools read the whole tree again.",
+    at: [FF.placesEventIdl, '^\\s+"bookmark-added",[\\s\\S]*?^\\s+"bookmark-guid-changed",', 16],
+  },
+  {
+    id: 'PlacesBookmark.itemType',
+    kind: 'source',
+    how: 'reads',
+    probe: 'E',
+    sites: [`${BENTO_PLACES}#event.itemType`],
+    use: 'Tells a bookmark from a folder or separator on bookmark-added; only a bookmark has tags or a keyword.',
+    at: [FF.placesEventIdl, webidlFields('PlacesBookmark :', 'readonly attribute unsigned short itemType;'), 171],
+  },
+  {
+    id: 'PlacesBookmarkAddition.tags',
+    kind: 'source',
+    how: 'reads',
+    probe: 'E',
+    sites: [`${BENTO_PLACES}#splitTags(event.tags)`],
+    use: "A new bookmark's tags as one comma-separated string. Sync's merge reports a new bookmark's tags only here, so bento-places forwards them as a tags change.",
+    at: [FF.placesEventIdl, webidlFields('PlacesBookmarkAddition :', 'readonly attribute DOMString tags;'), 240],
   },
   {
     id: 'PlacesEvent.type',

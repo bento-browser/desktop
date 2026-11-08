@@ -658,7 +658,7 @@ export type Action =
   /** Remove nodes; a folder goes with its subtree. Undo is `bookmarks/restore`. */
   | { type: 'bookmarks/remove'; guids: string[] }
   /** Undo of a removal: re-insert the given subtree with its GUIDs, indexes, dates, tags and
-   * keywords. The parents of the top-level nodes must exist. */
+   * keywords (with their POST data). The parents of the top-level nodes must exist. */
   | { type: 'bookmarks/restore'; nodes: PlacesNode[] }
   /** Tags belong to a URL, so they change on every bookmark that has it. */
   | { type: 'bookmarks/setTags'; url: string; tags: string[] }
@@ -741,6 +741,9 @@ export interface PlacesNode {
   tags?: string[];
   /** Bookmarks only; omitted when there is none. */
   keyword?: string;
+  /** The keyword's POST data, kept opaque so a restore puts it back; never shown. Omitted when
+   * there is none. */
+  postData?: string;
 }
 
 export interface PlacesTag {
@@ -769,6 +772,11 @@ export const BOOKMARK_LIMITS = {
   keyword: 100,
   /** Nodes in `bookmarks/restore`. */
   restore: 2_000,
+  /** What `bookmarks/restore` takes back, which Firefox may hold beyond the editing caps above:
+   * tags on one node, keyword length and POST data length. */
+  restoreTags: 1_000,
+  restoreKeyword: 1_000,
+  postData: 16_384,
   /** GUIDs in `bookmarks/move` and `bookmarks/remove`. */
   guids: 500,
   /** URLs in `bookmarks/favicons/request`. */
@@ -797,6 +805,8 @@ export interface BookmarksSnapshot {
 /** A partial patch to the mirrored snapshot; every field is optional. */
 export interface BookmarksChange {
   upserts?: PlacesNode[];
+  /** Every removed node, a removed folder's descendants included; nothing else goes with them. A
+   * node in both lists was removed and put back, so `removed` applies first. */
   removed?: string[];
   tags?: PlacesTag[];
   defaultFolderGuid?: string;

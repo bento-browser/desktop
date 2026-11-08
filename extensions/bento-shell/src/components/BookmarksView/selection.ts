@@ -1,7 +1,6 @@
 // Selection in the content area: click, Shift range, Cmd toggle and the arrow keys. Pure: it
-// works on the shown order (a list of GUIDs), so it is the same for tiles and rows.
-
-import type { ViewLayout } from './types';
+// works on the shown order (a list of GUIDs), so it is the same for tiles and rows; Up and Down
+// in a grid also read where each tile sits.
 
 export interface Selection {
   selected: ReadonlySet<string>;
@@ -78,14 +77,6 @@ export function prune(current: Selection, order: readonly string[]): Selection {
 export const selectedInOrder = (current: Selection, order: readonly string[]): string[] =>
   order.filter((guid) => current.selected.has(guid));
 
-/** How many tiles sit in the first row of a grid, from the top of each tile in order. */
-export function gridColumns(tops: readonly number[]): number {
-  if (tops.length === 0) return 1;
-  const first = tops[0]!;
-  const end = tops.findIndex((top) => top > first);
-  return end === -1 ? tops.length : Math.max(1, end);
-}
-
 export type NavKey = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'Home' | 'End';
 
 const NAV_KEYS: ReadonlySet<string> = new Set([
@@ -99,16 +90,52 @@ const NAV_KEYS: ReadonlySet<string> = new Set([
 
 export const isNavKey = (key: string): key is NavKey => NAV_KEYS.has(key);
 
-/** Where an arrow key takes the cursor: a grid moves by row with up and down, a list ignores left
- * and right. Null when the key does nothing here. */
+/** Where a tile sits in the grid: its offsetLeft and offsetTop. */
+export interface GridPosition {
+  left: number;
+  top: number;
+}
+
+/** The position of each shown node of a grid, by GUID. */
+export type GridPositions = ReadonlyMap<string, GridPosition>;
+
+/** The node in the nearest row below (1) or above (-1) `from`, nearest to it across; null when
+ * there is no such row. A tie goes to the first in shown order. */
+function rowNeighbour(
+  order: readonly string[],
+  grid: GridPositions,
+  from: GridPosition,
+  direction: 1 | -1,
+): string | null {
+  let best: { guid: string; gap: number; across: number } | null = null;
+  for (const guid of order) {
+    const at = grid.get(guid);
+    if (!at) continue;
+    const gap = (at.top - from.top) * direction;
+    if (gap <= 0) continue;
+    const across = Math.abs(at.left - from.left);
+    if (!best || gap < best.gap || (gap === best.gap && across < best.across)) {
+      best = { guid, gap, across };
+    }
+  }
+  return best?.guid ?? null;
+}
+
+/** Where an arrow key takes the cursor. In a grid (`grid` holds the tiles' positions) Up and Down
+ * go to the nearest row by position, not by a column count, because a separator takes a whole row
+ * and leaves the rows around it short; Left and Right step through the shown order. A list (`grid`
+ * null) steps with Up and Down and ignores Left and Right. Null when the key does nothing here. */
 export function cursorAfter(
   order: readonly string[],
   cursor: string | null,
   key: NavKey,
-  layout: ViewLayout,
-  columns: number,
+  grid: GridPositions | null,
 ): string | null {
   if (order.length === 0) return null;
+  const from = cursor === null ? undefined : grid?.get(cursor);
+  if (grid && from && (key === 'ArrowDown' || key === 'ArrowUp')) {
+    return rowNeighbour(order, grid, from, key === 'ArrowDown' ? 1 : -1) ?? cursor;
+  }
   const last = order.length - 1;
   const at = cursor === null ? -1 : order.indexOf(cursor);
   let next: number;
@@ -120,17 +147,17 @@ export function cursorAfter(
       next = last;
       break;
     case 'ArrowDown':
-      next = at === -1 ? 0 : at + (layout === 'grid' ? columns : 1);
+      next = at === -1 ? 0 : at + 1;
       break;
     case 'ArrowUp':
-      next = at === -1 ? last : at - (layout === 'grid' ? columns : 1);
+      next = at === -1 ? last : at - 1;
       break;
     case 'ArrowRight':
-      if (layout !== 'grid') return null;
+      if (!grid) return null;
       next = at === -1 ? 0 : at + 1;
       break;
     case 'ArrowLeft':
-      if (layout !== 'grid') return null;
+      if (!grid) return null;
       next = at === -1 ? last : at - 1;
       break;
   }
@@ -143,11 +170,10 @@ export function move(
   current: Selection,
   order: readonly string[],
   key: NavKey,
-  layout: ViewLayout,
-  columns: number,
+  grid: GridPositions | null,
   shift: boolean,
 ): Selection {
-  const target = cursorAfter(order, current.cursor, key, layout, columns);
+  const target = cursorAfter(order, current.cursor, key, grid);
   if (target === null) return current;
   if (!shift) return selectOnly(target);
   const anchor = current.anchor ?? target;

@@ -508,6 +508,21 @@ describe('parseWireAction: malformed messages', () => {
     ]) {
       expect(parse(restore([node]))).toBeNull();
     }
+    // restore takes back what Firefox holds beyond the editing caps, and a keyword's POST data.
+    const heldTags = Array.from({ length: 1_000 }, (_, i) => `t${i}`);
+    const held = { ...NODE_BOOKMARK, tags: heldTags, keyword: 'k'.repeat(1_000), postData: 'q=%s' };
+    expect(parse(restore([held]))).not.toBeNull();
+    expect(parse(restore([{ ...held, postData: 'p'.repeat(16_384) }]))).not.toBeNull();
+    for (const node of [
+      { ...held, tags: [...heldTags, 'one more'] },
+      { ...held, keyword: 'k'.repeat(1_001) },
+      { ...held, postData: 'p'.repeat(16_385) },
+      { ...held, postData: '' },
+      { ...held, keyword: undefined }, // POST data needs a keyword
+      { ...NODE_FOLDER, postData: 'q=%s' },
+    ]) {
+      expect(parse(restore([node]))).toBeNull();
+    }
 
     // open, saveTabs, favicons and the view mode.
     expect(parse(withFields('bookmarks/open', { where: 'window' }))).toBeNull();
