@@ -1,4 +1,4 @@
-From 80846a9ffaa37ac6be4cdfe6bd393e6f1407b8ba Mon Sep 17 00:00:00 2001
+From a0d45b41b459fa038fd3d0b7add8f0079a8f1c8e Mon Sep 17 00:00:00 2001
 From: Bento Patch Stack <patch-stack@bentobrowser.invalid>
 Date: Wed, 24 Jun 2026 19:23:30 +1000
 Subject: [PATCH] Hide native Firefox tabs
@@ -10,10 +10,10 @@ Subject: [PATCH] Hide native Firefox tabs
  3 files changed, 13 insertions(+), 2 deletions(-)
 
 diff --git a/browser/components/preferences/config/tabs-browsing.mjs b/browser/components/preferences/config/tabs-browsing.mjs
-index 8dd2855e9dcbc8e260e14d1a522683529f8b639a..c41301678d03df4580a8250c6efb9d085a84f7e3 100644
+index 14e70a6166d75faedb0294ac44a5bc045837df18..1c54830c9d6e47162ba66ac8ccfc4b3cabe180b1 100644
 --- a/browser/components/preferences/config/tabs-browsing.mjs
 +++ b/browser/components/preferences/config/tabs-browsing.mjs
-@@ -653,6 +653,8 @@ SettingGroupManager.registerGroups({
+@@ -669,6 +669,8 @@ SettingGroupManager.registerGroups({
      l10nId: "browser-layout-header2",
      iconSrc: "chrome://browser/skin/sidebar-expanded.svg",
      headingLevel: 2,

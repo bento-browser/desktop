@@ -1,4 +1,4 @@
-From 57235151c08d8d1e7b76820f6a4d0b04d82d95bb Mon Sep 17 00:00:00 2001
+From 843409729e42a3a4d870df19138bc4f362869fa6 Mon Sep 17 00:00:00 2001
 From: Bento Patch Stack <patch-stack@bentobrowser.invalid>
 Date: Tue, 7 Jul 2026 16:00:00 +1000
 Subject: [PATCH] Theme about logins with Bento tokens
@@ -61,7 +61,7 @@ index 2771a6b03e0cd4605190c9f33678c346f1e7a52b..7e8de6111612cd07df79dd4b7454de19
  :host([hidden]),
  [hidden] {
 diff --git a/browser/components/aboutlogins/content/components/login-message-popup.css b/browser/components/aboutlogins/content/components/login-message-popup.css
-index c443a1e3acdec651882bac0a6297bfe74893837a..4e62961d0626bd92a6edd5d3493c23e7f5f04503 100644
+index e37717573f99a87d62397c0a09311c99d6978405..03da8b2fc702179867f5e073dd60ce8119b74309 100644
 --- a/browser/components/aboutlogins/content/components/login-message-popup.css
 +++ b/browser/components/aboutlogins/content/components/login-message-popup.css
 @@ -6,7 +6,7 @@
@@ -70,7 +70,7 @@ index c443a1e3acdec651882bac0a6297bfe74893837a..4e62961d0626bd92a6edd5d3493c23e7
    width: 232px;
 -  box-shadow: 2px 2px 10px 1px rgba(0, 0, 0, 0.18);
 +  box-shadow: var(--shadow-l);
-   top: 0;
+   inset-block-start: 0;
  }
  
 -- 

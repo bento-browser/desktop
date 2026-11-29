@@ -1,4 +1,4 @@
-From 4ea9b5b5b45ef68d2e90ccc7028f858fed608df8 Mon Sep 17 00:00:00 2001
+From 0a6d7628d661ebe8a7ae994d1cfad0bec64e408e Mon Sep 17 00:00:00 2001
 From: Bento Patch Stack <patch-stack@bentobrowser.invalid>
 Date: Wed, 24 Jun 2026 19:23:27 +1000
 Subject: [PATCH] Add Bento side panel host

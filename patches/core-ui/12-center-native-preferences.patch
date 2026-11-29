@@ -1,4 +1,4 @@
-From fb031e06cb0f1c9e78291b2f2b5805cb13ddc33d Mon Sep 17 00:00:00 2001
+From 316db4d2a0889878190d30ac22bf50ba07b73c0a Mon Sep 17 00:00:00 2001
 From: Bento Patch Stack <patch-stack@bentobrowser.invalid>
 Date: Wed, 1 Jul 2026 19:05:00 +1000
 Subject: [PATCH] Center and theme native preferences layout
@@ -116,7 +116,7 @@ index df1663c5a74c8486b3342a53a58bf62dc9e3963c..1c3cd09f2d0f4cbcef765d251b695bc3
        ],
        resizeCallback: async ({ title, frame }) => {
 diff --git a/browser/components/preferences/preferences.xhtml b/browser/components/preferences/preferences.xhtml
-index 8e0c6483d6edd587cc425abe16f4a756f88e492b..31b486b6e07e5ddc87d5738fb5a3cfc87d16d19a 100644
+index a91a2b0efd9888a7343ff9e348c333331bfd58d2..35719ff096a2619550a0a3b84934f8aea56bd45f 100644
 --- a/browser/components/preferences/preferences.xhtml
 +++ b/browser/components/preferences/preferences.xhtml
 @@ -8,7 +8,9 @@
@@ -138,7 +138,7 @@ index 8e0c6483d6edd587cc425abe16f4a756f88e492b..31b486b6e07e5ddc87d5738fb5a3cfc8
    <link
      rel="stylesheet"
      href="chrome://browser/skin/preferences/preferences.css"
-@@ -114,7 +117,7 @@
+@@ -112,7 +115,7 @@
                  src="chrome://browser/locale/browser.properties"/>
  
    <stack id="preferences-stack" flex="1">
@@ -147,7 +147,7 @@ index 8e0c6483d6edd587cc425abe16f4a756f88e492b..31b486b6e07e5ddc87d5738fb5a3cfc8
  
      <html:moz-page-nav id="categories" data-l10n-id="category-nav-heading" allownoselection="true">
        <html:moz-page-nav-button id="category-general"
-@@ -229,7 +232,7 @@
+@@ -227,7 +230,7 @@
        <key data-l10n-id="focus-search" key="" modifiers="accel" id="focusSearch1"/>
      </keyset>
  
@@ -157,7 +157,7 @@ index 8e0c6483d6edd587cc425abe16f4a756f88e492b..31b486b6e07e5ddc87d5738fb5a3cfc8
          <html:div id="search-container">
            <html:nav-notice
 diff --git a/browser/themes/shared/preferences/preferences.css b/browser/themes/shared/preferences/preferences.css
-index 7ad53ae00dc8e42e13c58fb00770ac487d0a4139..cd5c2ed985a953f38758ddf494fa404457f13025 100644
+index 4330a6dd08263cbd8175161154dfafaca9e9cd31..b10b091db65b8539ede3237c7b3420fb71ae824a 100644
 --- a/browser/themes/shared/preferences/preferences.css
 +++ b/browser/themes/shared/preferences/preferences.css
 @@ -22,7 +22,175 @@
@@ -337,8 +337,8 @@ index 7ad53ae00dc8e42e13c58fb00770ac487d0a4139..cd5c2ed985a953f38758ddf494fa4044
    }
  
    user-select: text;
-@@ -107,7 +275,12 @@
-   padding-top: 0;
+@@ -106,7 +274,12 @@
+   padding-block-start: 0;
    scroll-padding-top: calc(calc(2 * var(--page-space-block-start)) + var(--search-container-padding) + var(--search-container-margin));
  
 +  @media (min-width: 951px) {
@@ -350,7 +350,7 @@ index 7ad53ae00dc8e42e13c58fb00770ac487d0a4139..cd5c2ed985a953f38758ddf494fa4044
      padding-inline: var(--space-medium);
    }
  }
-@@ -125,6 +298,62 @@
+@@ -124,6 +297,62 @@
    width: 100%;
  }
  
@@ -413,7 +413,7 @@ index 7ad53ae00dc8e42e13c58fb00770ac487d0a4139..cd5c2ed985a953f38758ddf494fa4044
  html|div[data-category],
  groupbox[data-category],
  setting-group[data-category] {
-@@ -577,6 +806,15 @@ html|dialog,
+@@ -576,6 +805,15 @@ html|dialog,
    -moz-scrollbar-inset-block: 0 var(--dialog-resizer-inset);
  }
  
@@ -429,7 +429,7 @@ index 7ad53ae00dc8e42e13c58fb00770ac487d0a4139..cd5c2ed985a953f38758ddf494fa4044
  .dialogBox[resizable="true"] {
    resize: both;
    overflow: hidden;
-@@ -659,11 +897,11 @@ html|dialog,
+@@ -658,11 +896,11 @@ html|dialog,
  }
  
  .fxaProfileImage.actionable:hover {
@@ -443,7 +443,7 @@ index 7ad53ae00dc8e42e13c58fb00770ac487d0a4139..cd5c2ed985a953f38758ddf494fa4044
  }
  
  #useFirefoxSync {
-@@ -1270,12 +1508,12 @@ richlistitem .text-link:hover {
+@@ -1265,12 +1503,12 @@ richlistitem .text-link:hover {
  }
  
  @media (prefers-color-scheme: dark) {
@@ -459,7 +459,7 @@ index 7ad53ae00dc8e42e13c58fb00770ac487d0a4139..cd5c2ed985a953f38758ddf494fa4044
    }
  }
  
-@@ -1408,7 +1646,7 @@ setting-group[groupid="aiFeatures"] {
+@@ -1403,7 +1641,7 @@ setting-group[groupid="aiFeatures"] {
  
  .ai-controls-description {
    --ai-controls-description-image-margin: calc(64px + var(--space-large));
