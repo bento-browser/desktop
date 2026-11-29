@@ -163,7 +163,9 @@ test('artifact validation rejects a macOS TAR package that is not the staged app
     // A name alone is not a package: plain text and an archive cut inside application.ini are not readable.
     await fsp.writeFile(archive, 'application');
     assert.throws(() => validateArtifacts(built.root), /is not a readable TAR archive/);
-    await fsp.writeFile(archive, whole.subarray(0, 2570));
+    // Cut by the file's own offset: tar writes entries in directory order, which differs between hosts,
+    // and GNU tar reads an archive that ends between two entries as complete.
+    await fsp.writeFile(archive, whole.subarray(0, whole.indexOf(stagedBuild) + 10));
     assert.throws(() => validateArtifacts(built.root), /is not a readable TAR archive/);
 
     // A valid archive without the app bundle, with the bundle nested too deep, and with the wrong BuildID.
