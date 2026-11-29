@@ -1,4 +1,4 @@
-From f1e0003b478bfb96f661bc65893a5fb033deafdf Mon Sep 17 00:00:00 2001
+From 028bf844c84dcc67386b17f788b5d0d8b553f18c Mon Sep 17 00:00:00 2001
 From: Bento Patch Stack <patch-stack@bentobrowser.invalid>
 Date: Wed, 24 Jun 2026 19:23:35 +1000
 Subject: [PATCH] Skip Bento panel browsers in frame focus
@@ -8,10 +8,10 @@ Subject: [PATCH] Skip Bento panel browsers in frame focus
  1 file changed, 9 insertions(+)
 
 diff --git a/browser/components/tabbrowser/Tabbrowser.sys.mjs b/browser/components/tabbrowser/Tabbrowser.sys.mjs
-index b8dbcfda7392a220d8fd15a25a68f3962b2725d4..e66bca836cfd47599b5927271053ac95cc8177f2 100644
+index 1350f780c63ca7955242d192f9ca2ed734932836..5eaed2503817b3e4ef1b3a7649582d60bacc6c12 100644
 --- a/browser/components/tabbrowser/Tabbrowser.sys.mjs
 +++ b/browser/components/tabbrowser/Tabbrowser.sys.mjs
-@@ -9477,6 +9477,15 @@ export class Tabbrowser {
+@@ -9548,6 +9548,15 @@ export class Tabbrowser {
        // preventDefault(). It will still raise the window if appropriate.
        return;
      }

@@ -1,4 +1,4 @@
-From 46d19047af6433d2478682fa0b2752948e05a16a Mon Sep 17 00:00:00 2001
+From e51288b6765db0d147fca4ffb965e5bb5f263896 Mon Sep 17 00:00:00 2001
 From: Bento Patch Stack <patch-stack@bentobrowser.invalid>
 Date: Wed, 24 Jun 2026 19:23:46 +1000
 Subject: [PATCH] Preserve Bento behavior when closing the last tab
@@ -8,10 +8,10 @@ Subject: [PATCH] Preserve Bento behavior when closing the last tab
  1 file changed, 14 insertions(+), 5 deletions(-)
 
 diff --git a/browser/components/tabbrowser/Tabbrowser.sys.mjs b/browser/components/tabbrowser/Tabbrowser.sys.mjs
-index b98a91f6f69f2fdaac02144685d97dbfcc9a5771..53f4899f2b8339e832d004d7d33d91e0520e0d82 100644
+index 0019cc776558346fbfc1d087d1be90d4232255dc..a7b6496e70a80dee1e08486fc1a2e5eeed082a8b 100644
 --- a/browser/components/tabbrowser/Tabbrowser.sys.mjs
 +++ b/browser/components/tabbrowser/Tabbrowser.sys.mjs
-@@ -6278,12 +6278,18 @@ export class Tabbrowser {
+@@ -6326,12 +6326,18 @@ export class Tabbrowser {
        metricsContext,
      } = {}
    ) {
@@ -32,9 +32,9 @@ index b98a91f6f69f2fdaac02144685d97dbfcc9a5771..53f4899f2b8339e832d004d7d33d91e0
 -        Services.prefs.getBoolPref("browser.tabs.closeWindowWithLastTab"))
 +      (closeWindowWithLastTab ?? false)
      ) {
-       this.documentGlobal.closeWindow(
-         true,
-@@ -6765,7 +6771,10 @@ export class Tabbrowser {
+       this.#closeWindowForLastTabs(
+         suppressWarnAboutClosingWindow
+@@ -6834,7 +6840,10 @@ export class Tabbrowser {
      var newTab = false;
      if (this.#isLastTabInWindow(aTab)) {
        closeWindow =

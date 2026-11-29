@@ -1,4 +1,4 @@
-From ac6ae4943920f86991bf00d484729f5c78212cd4 Mon Sep 17 00:00:00 2001
+From c6556b16875dc9d8439418f517815baa8905241b Mon Sep 17 00:00:00 2001
 From: Bento Patch Stack <patch-stack@bentobrowser.invalid>
 Date: Wed, 24 Jun 2026 19:23:38 +1000
 Subject: [PATCH] Use transparent scrollbar tracks on macOS

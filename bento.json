@@ -7,12 +7,12 @@
   "brand": "bento",
   "firefox": {
     "product": "firefox",
-    "version": "160.0.1",
-    "candidate": "160.0.1",
+    "version": "161.0",
+    "candidate": "161.0",
     "candidateBuild": 1,
     "source": {
       "archiveBaseUrl": "https://archive.mozilla.org/pub/firefox/releases",
-      "sha256": "7b9d95ddf24f7bbf5d0d05698bc02a66dac1eca438f80e093c5c76af7648b06d"
+      "sha256": "c649de11e4dc6266bc905ce4b33eb8672a1947c2e210ec53dce285cb86296a5a"
     }
   },
   "build": {

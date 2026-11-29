@@ -1,4 +1,4 @@
-From ccf0f776cffa7210efc43d4f484040ee6d519fe3 Mon Sep 17 00:00:00 2001
+From d46f161e29712aaba520fd3df27207296207c04f Mon Sep 17 00:00:00 2001
 From: Bento Patch Stack <patch-stack@bentobrowser.invalid>
 Date: Sat, 27 Jun 2026 16:35:00 +1000
 Subject: [PATCH] Allow DOM fullscreen from split view browsers
@@ -8,10 +8,10 @@ Subject: [PATCH] Allow DOM fullscreen from split view browsers
  1 file changed, 17 insertions(+), 5 deletions(-)
 
 diff --git a/browser/base/content/browser-fullScreenAndPointerLock.js b/browser/base/content/browser-fullScreenAndPointerLock.js
-index 58b32cc90a3a0eaef01d83837ca7825d8624b90a..4e65f76b61a3f1aac1a3a13513bbd787f2928001 100644
+index ca4833a5e946005eaa2586d62f7cf7886b558bcb..67d5f30ab2fd4c2e0d3e8e750dbd77f0d9a57464 100644
 --- a/browser/base/content/browser-fullScreenAndPointerLock.js
 +++ b/browser/base/content/browser-fullScreenAndPointerLock.js
-@@ -633,13 +633,13 @@ var FullScreen = {
+@@ -640,13 +640,13 @@ var FullScreen = {
        }
      }
  
@@ -30,7 +30,7 @@ index 58b32cc90a3a0eaef01d83837ca7825d8624b90a..4e65f76b61a3f1aac1a3a13513bbd787
        // The top-level window has lost focus since the request to enter
        // full-screen was made. Cancel full-screen.
        Services.focus.activeWindow != window
-@@ -648,6 +648,12 @@ var FullScreen = {
+@@ -655,6 +655,12 @@ var FullScreen = {
        return;
      }
  
@@ -43,7 +43,7 @@ index 58b32cc90a3a0eaef01d83837ca7825d8624b90a..4e65f76b61a3f1aac1a3a13513bbd787
      // Remove permission prompts when entering full-screen.
      if (!FullScreen.permissionsFullScreenAllowed) {
        let notifications = PopupNotifications.getNotification(
-@@ -777,6 +783,12 @@ var FullScreen = {
+@@ -785,6 +791,12 @@ var FullScreen = {
        this._isChromeCollapsed
      );
  

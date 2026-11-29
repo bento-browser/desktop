@@ -1,4 +1,4 @@
-From 0032d4d15a5fd434c864a3126cf9a9e8b2aa1960 Mon Sep 17 00:00:00 2001
+From b3e2efa13fd4e87e7828f17be9ef76144d47381c Mon Sep 17 00:00:00 2001
 From: Bento Patch Stack <patch-stack@bentobrowser.invalid>
 Date: Wed, 24 Jun 2026 19:23:42 +1000
 Subject: [PATCH] Add mach build hang guards
@@ -12,10 +12,10 @@ Subject: [PATCH] Add mach build hang guards
  5 files changed, 13 insertions(+), 6 deletions(-)
 
 diff --git a/build/mach_initialize.py b/build/mach_initialize.py
-index fb0170ba89e4994ec41e35eeed9b01da0caf09a8..cbc4322f993d9028ddc38055dc14c32bfd31f795 100644
+index 219e9ae2aa9380ca752b9eaa5b81323405e08c9b..bc38a4e4d9c8c2e7af8a258e9e1c9299afd0a176 100644
 --- a/build/mach_initialize.py
 +++ b/build/mach_initialize.py
-@@ -298,7 +298,7 @@ def initialize(topsrcdir, args=()):
+@@ -304,7 +304,7 @@ def initialize(topsrcdir, args=()):
  
          # Wait for the background telemetry initialization to complete
          if context._telemetry_init_done is not None:
@@ -64,7 +64,7 @@ index 7325c8b4b8474571e616c21347163a6d41a367c8..5fb33cc49463763d477acac4a13c9708
          return self._metrics
  
 diff --git a/testing/mozbase/mozprocess/mozprocess/processhandler.py b/testing/mozbase/mozprocess/mozprocess/processhandler.py
-index 1802a021cf1a0fc1811fdfc57143cec97fbea877..fc41975591b4f18df49873ed9a47b7e6c97ccce0 100644
+index d18f95fd5a70929270106079d8ac703eb3881e00..6c2938d73e5f4567fd4c08015a6668d1214a9065 100644
 --- a/testing/mozbase/mozprocess/mozprocess/processhandler.py
 +++ b/testing/mozbase/mozprocess/mozprocess/processhandler.py
 @@ -98,7 +98,7 @@ class ProcessHandlerMixin:
@@ -76,7 +76,7 @@ index 1802a021cf1a0fc1811fdfc57143cec97fbea877..fc41975591b4f18df49873ed9a47b7e6
              shell=False,
              cwd=None,
              env=None,
-@@ -891,6 +891,7 @@ falling back to not using job objects for managing child processes""",
+@@ -900,6 +900,7 @@ falling back to not using job objects for managing child processes""",
              env=self.env,
              ignore_children=self._ignore_children,
          )
@@ -84,7 +84,7 @@ index 1802a021cf1a0fc1811fdfc57143cec97fbea877..fc41975591b4f18df49873ed9a47b7e6
  
          # build process arguments
          args.update(self.keywordargs)
-@@ -1006,7 +1007,13 @@ falling back to not using job objects for managing child processes""",
+@@ -1015,7 +1016,13 @@ falling back to not using job objects for managing child processes""",
                  while self.reader.is_still_reading(timeout=0.1):
                      time.sleep(0.1)
              else:

@@ -88,6 +88,12 @@ LLVM 21 tool and `package` failed the same way. Running `pnpm run mach configure
 `pnpm run build` and `pnpm run package`, fixed it. Source the env file before
 the first build of an upgrade to avoid the extra configure.
 
+Firefox 161.0 still needs it (2026-11-29): `browser/app/moz.build` still links
+with `-dyld_env`, and the `macosx64-aarch64-clang-22` alias is still 22.1.8. The
+160 toolchain and `.bento/firefox-160.env` were reused unchanged; sourcing the env
+file before the first 161 build left `STRIP` set in `autoconf.mk` without a
+separate configure.
+
 This recipe starts at the root of an already imported 159.0.1 worktree with
 Bento's normal native-build prerequisites installed. On this host it also requires
 Homebrew Python 3.14 at `/opt/homebrew/opt/python@3.14/libexec/bin/python3`

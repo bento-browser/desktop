@@ -1,4 +1,4 @@
-From a17c84e703988111865cd7aa4189e75fdb5c5009 Mon Sep 17 00:00:00 2001
+From 007bc46ce2f4ce663c29a611bf2effb25922d233 Mon Sep 17 00:00:00 2001
 From: Bento Patch Stack <patch-stack@bentobrowser.invalid>
 Date: Mon, 24 Aug 2026 14:13:08 +1000
 Subject: [PATCH] Use ThinLTO for hosted release Rust linking
@@ -31,7 +31,7 @@ index 8979a2e4e8d92e9aa4478c397cf4891211608f24..9bc43f7db4bf272b2d33a879a86f3980
  with only_when(target_has_linux_kernel & compile_environment):
      option(env="MOZ_NO_PIE_COMPAT", help="Enable non-PIE wrapper")
 diff --git a/python/mozbuild/mozbuild/rust_commands.py b/python/mozbuild/mozbuild/rust_commands.py
-index 445185b521237d17213cb5377b71b1f8287fa463..a91506bf777d35d3f330c3669e207ff19e8935d8 100644
+index b21b5db68e67c5df5c131498108703767c564f6c..f1bf23e1abe536d551d6e23ec139a3d514ca037b 100644
 --- a/python/mozbuild/mozbuild/rust_commands.py
 +++ b/python/mozbuild/mozbuild/rust_commands.py
 @@ -50,6 +50,7 @@ def _bool(v):
@@ -42,7 +42,7 @@ index 445185b521237d17213cb5377b71b1f8287fa463..a91506bf777d35d3f330c3669e207ff1
      "BINDGEN_EXTRA_CLANG_ARGS": _as_list,
      "CARGO": _as_str,
      "CARGOFLAGS": _as_args,
-@@ -434,7 +435,10 @@ def _rustc_flags(cmd, substs, invocation):
+@@ -440,7 +441,10 @@ def _rustc_flags(cmd, substs, invocation):
          flags += substs.get("MOZ_RUST_LIBRARY_RUSTCFLAGS")
  
      if applies_library_lto(cmd.kind, cmd.lto, substs):

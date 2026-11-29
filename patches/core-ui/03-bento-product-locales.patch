@@ -1,4 +1,4 @@
-From 614b8666cf9ddf317a79fdf11250fd4b86db9160 Mon Sep 17 00:00:00 2001
+From 3e7d774f6c673a73ac88eb3853d7f8ab80bf8d68 Mon Sep 17 00:00:00 2001
 From: Bento Patch Stack <patch-stack@bentobrowser.invalid>
 Date: Wed, 24 Jun 2026 19:23:31 +1000
 Subject: [PATCH] Set Bento product locale strings
@@ -8,7 +8,7 @@ Subject: [PATCH] Set Bento product locale strings
  1 file changed, 9 insertions(+), 9 deletions(-)
 
 diff --git a/toolkit/locales/en-US/toolkit/branding/brandings.ftl b/toolkit/locales/en-US/toolkit/branding/brandings.ftl
-index a7cd6c416c011c884f67d1f695b0066e72b09d21..1e220bee42eafa14d51af4829b85f60d6c6f07ee 100644
+index 5a6374deafea8814a4db8e3661a27a0c0262b56e..213999a7ebb3676c00138da4f10f9c11cb8eea26 100644
 --- a/toolkit/locales/en-US/toolkit/branding/brandings.ftl
 +++ b/toolkit/locales/en-US/toolkit/branding/brandings.ftl
 @@ -41,23 +41,23 @@
