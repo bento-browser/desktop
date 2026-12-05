@@ -431,7 +431,6 @@ export function engineStatus(repoRoot = DEFAULT_ROOT) {
     'browser/app/profile/firefox.js',
     'browser/extensions/moz.build',
     'mozconfig',
-    '.gitignore',
   ]) owned.add(prefix);
   const configPath = path.join(ctx.root, 'bento.json');
   const displayVersion = fs.existsSync(configPath)
@@ -446,7 +445,6 @@ export function engineStatus(repoRoot = DEFAULT_ROOT) {
     if ((displayVersion && fs.readFileSync(target, 'utf8').trim() === displayVersion)
       || recordedVersionFiles.get(file) === sha256File(target)) owned.add(file);
   }
-  if (isExactReadmeOverlay(ctx, path.join(ctx.engineDir, 'README.md'))) owned.add('README.md');
   if (fs.existsSync(path.join(ctx.root, 'patches'))) {
     const patchFiles = [];
     const collect = (directory) => {
@@ -678,30 +676,6 @@ function isGeneratedBrowserExtensionsMozBuild(ctx, config, target) {
   return fs.readFileSync(target, 'utf8') === generatedBrowserExtensionsMozBuild(ctx, config);
 }
 
-function generatedGitignore(ctx, config) {
-  const baseline = baselineText(ctx, '.gitignore', config);
-  if (baseline === undefined) return undefined;
-  const managed = sourceOverlayPaths(ctx);
-  const base = baseline.replace(/\r?\n+$/, '');
-  const existing = new Set(base.split(/\r?\n/));
-  const missing = managed.filter((relative) => !existing.has(relative));
-  return missing.length ? `${base}\n${missing.join('\n')}\n` : baseline;
-}
-
-function isGeneratedGitignore(ctx, config, target) {
-  const generated = generatedGitignore(ctx, config);
-  return generated !== undefined && sameKnownFinalNewline(fs.readFileSync(target, 'utf8'), generated);
-}
-
-function isExactReadmeOverlay(ctx, target) {
-  const source = path.join(ctx.srcDir, 'README.md');
-  if (!fs.existsSync(source) || !targetExistsSync(target)) return false;
-  const stat = fs.lstatSync(target);
-  return stat.isSymbolicLink()
-    ? fs.readlinkSync(target) === source
-    : stat.isFile() && sha256File(target) === sha256File(source);
-}
-
 // mach reads this line from engine/mozconfig to choose the object directory.
 const MOZ_OBJDIR_LINE = /^mk_add_options MOZ_OBJDIR=@TOPSRCDIR@\/(obj-[A-Za-z0-9._-]+)$/m;
 
@@ -823,11 +797,6 @@ function generatedMozconfigText(ctx, config, mode, objdir) {
   return `${lines.join('\n')}\n`;
 }
 
-function sameKnownFinalNewline(actual, expected) {
-  const normalize = (value) => value.replaceAll('\r\n', '\n').replace(/\n$/, '');
-  return normalize(actual) === normalize(expected);
-}
-
 function isGeneratedMozconfig(ctx, config, actual) {
   // Which obj-* name a build used (BENTO_OBJDIR) does not make the file hand-edited.
   const anyObjDir = actual.replace(MOZ_OBJDIR_LINE, `mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/${FIXED_OBJDIR}`);
@@ -917,6 +886,8 @@ export function verifyManagedEngine(ctx, files) {
   const config = loadConfig(ctx.root);
   const overlayManifest = fs.existsSync(ctx.overlayManifestPath) ? readJson(ctx.overlayManifestPath) : undefined;
   const overlayEntries = new Map((overlayManifest?.entries || []).map((entry) => [entry.destination, entry]));
+  // src/README.md documents the overlay tree and is never copied into the engine.
+  const overlayPaths = new Set(sourceOverlayPaths(ctx));
   const sourceExact = (relative) => {
     const source = path.join(ctx.srcDir, relative);
     const target = path.join(ctx.engineDir, relative);
@@ -996,8 +967,7 @@ export function verifyManagedEngine(ctx, files) {
         const target = path.join(ctx.engineDir, relative);
         return fs.existsSync(expected) && fs.existsSync(target) && sha256File(expected) === sha256File(target);
       }
-      if (relative === 'README.md') return isExactReadmeOverlay(ctx, path.join(ctx.engineDir, relative));
-      if (overlayEntries.has(relative) || fs.existsSync(path.join(ctx.srcDir, relative))) return sourceExact(relative);
+      if (overlayEntries.has(relative) || overlayPaths.has(relative)) return sourceExact(relative);
       if (relative.startsWith('browser/branding/bento/')) return brandingExact(relative);
       if (relative === 'browser/extensions/moz.build') {
         return isGeneratedBrowserExtensionsMozBuild(ctx, config, path.join(ctx.engineDir, relative));
@@ -1009,9 +979,6 @@ export function verifyManagedEngine(ctx, files) {
       }
       if (relative === 'mozconfig') {
         return isGeneratedMozconfig(ctx, config, fs.readFileSync(path.join(ctx.engineDir, relative), 'utf8'));
-      }
-      if (relative === '.gitignore') {
-        return isGeneratedGitignore(ctx, config, path.join(ctx.engineDir, relative));
       }
       return false;
     });

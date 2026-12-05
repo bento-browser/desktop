@@ -394,16 +394,15 @@ for (const [mode, objdir] of [['dev'], ['debug'], ['release'], ['release', 'obj-
   });
 }
 
-test('adopts an imported README and extension registry without accepting edits', async () => {
+test('adopts a generated extension registry without accepting edits', async () => {
   const root = await fixture();
   const ctx = createContext(root);
   const engine = path.join(root, 'engine');
+  const registry = path.join(engine, 'browser', 'extensions', 'moz.build');
+  const adopt = () => adoptExistingSource(ctx, JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')), '154.0');
   try {
-    await fsp.writeFile(path.join(root, 'src', 'README.md'), 'Bento source overlay\n');
-    await fsp.writeFile(path.join(engine, 'README.md'), 'Firefox source\n');
-    await fsp.writeFile(path.join(engine, '.gitignore'), 'base-ignore\n');
-    await fsp.mkdir(path.join(engine, 'browser', 'extensions'), { recursive: true });
-    await fsp.writeFile(path.join(engine, 'browser', 'extensions', 'moz.build'), 'DIRS = []\n');
+    await fsp.mkdir(path.dirname(registry), { recursive: true });
+    await fsp.writeFile(registry, 'DIRS = []\n');
     const git = (args) => {
       const result = spawnSync('git', args, { cwd: engine, encoding: 'utf8' });
       assert.equal(result.status, 0, result.stderr);
@@ -416,70 +415,17 @@ test('adopts an imported README and extension registry without accepting edits',
     git(['commit', '-m', 'Firefox 154.0']);
     git(['update-ref', 'refs/bento/firefox-base/154.0', 'HEAD']);
 
-    await fsp.rm(path.join(engine, 'README.md'));
-    await fsp.symlink(path.join(root, 'src', 'README.md'), path.join(engine, 'README.md'));
-    await fsp.writeFile(path.join(engine, '.gitignore'), 'base-ignore\nbrowser/base/one.js\n');
-    await fsp.writeFile(
-      path.join(engine, 'browser', 'extensions', 'moz.build'),
-      'DIRS = []\n\n# BEGIN BENTO BUILTIN ADDONS\nDIRS += []\n# END BENTO BUILTIN ADDONS\n',
-    );
-
-    await fsp.rm(path.join(engine, 'README.md'));
-    await fsp.writeFile(path.join(engine, 'README.md'), 'user README edit\n');
-    assert.throws(
-      () => adoptExistingSource(ctx, JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')), '154.0'),
-      /unverified changes/,
-    );
-    assert.equal(await fsp.readFile(path.join(engine, 'README.md'), 'utf8'), 'user README edit\n');
-    assert.equal(fs.existsSync(ctx.sourceStatePath), false);
-    assert.equal(fs.existsSync(path.join(ctx.stateDir, 'engine-state.json')), false);
-
-    await fsp.rm(path.join(engine, 'README.md'));
-    await fsp.symlink(path.join(root, 'src', 'README.md'), path.join(engine, 'README.md'));
-    await fsp.appendFile(path.join(engine, '.gitignore'), 'user-ignore-pattern\n');
-    assert.throws(
-      () => adoptExistingSource(ctx, JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')), '154.0'),
-      /unverified changes/,
-    );
-    assert.equal(await fsp.readFile(path.join(engine, '.gitignore'), 'utf8'), 'base-ignore\nbrowser/base/one.js\nuser-ignore-pattern\n');
-    assert.equal(fs.existsSync(ctx.sourceStatePath), false);
-    assert.equal(fs.existsSync(path.join(ctx.stateDir, 'engine-state.json')), false);
-
     const unexpectedRegistry = 'DIRS = []\n\nDIRS += ["unexpected-addon"]\n\n# BEGIN BENTO BUILTIN ADDONS\nDIRS += []\n# END BENTO BUILTIN ADDONS\n';
-    await fsp.writeFile(path.join(engine, 'browser', 'extensions', 'moz.build'), unexpectedRegistry);
-    assert.throws(
-      () => adoptExistingSource(ctx, JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')), '154.0'),
-      /unverified changes/,
-    );
-    assert.equal(await fsp.readFile(path.join(engine, 'browser', 'extensions', 'moz.build'), 'utf8'), unexpectedRegistry);
+    await fsp.writeFile(registry, unexpectedRegistry);
+    assert.throws(adopt, /unverified changes/);
+    assert.equal(await fsp.readFile(registry, 'utf8'), unexpectedRegistry);
     assert.equal(fs.existsSync(ctx.sourceStatePath), false);
     assert.equal(fs.existsSync(path.join(ctx.stateDir, 'engine-state.json')), false);
 
-    await fsp.writeFile(path.join(engine, '.gitignore'), 'base-ignore\nbrowser/base/one.js\n');
-    await fsp.writeFile(
-      path.join(engine, 'browser', 'extensions', 'moz.build'),
-      'DIRS = []\n\n# BEGIN BENTO BUILTIN ADDONS\nDIRS += []\n# END BENTO BUILTIN ADDONS\n',
-    );
+    await fsp.writeFile(registry, 'DIRS = []\n\n# BEGIN BENTO BUILTIN ADDONS\nDIRS += []\n# END BENTO BUILTIN ADDONS\n');
     assert.deepEqual(engineStatus(root).unrecognizedFiles, []);
-    assert.equal(adoptExistingSource(ctx, JSON.parse(await fsp.readFile(ctx.configPath, 'utf8')), '154.0'), true);
+    assert.equal(adopt(), true);
     assert.equal(verifyRecordedEngineState(root), true);
-    assert.equal(fs.existsSync(path.join(root, '.bento', 'engine-state.json')), true);
-
-    await fsp.rm(ctx.sourceStatePath);
-    await fsp.rm(path.join(ctx.stateDir, 'engine-state.json'));
-    await fsp.rm(path.join(engine, 'README.md'));
-    await fsp.copyFile(path.join(root, 'src', 'README.md'), path.join(engine, 'README.md'));
-    assert.deepEqual(engineStatus(root).unrecognizedFiles, []);
-    assert.equal(adoptExistingSource(ctx, JSON.parse(await fsp.readFile(ctx.configPath, 'utf8')), '154.0'), true);
-    assert.equal(verifyRecordedEngineState(root), true);
-
-    await fsp.rm(path.join(engine, 'README.md'));
-    await fsp.writeFile(path.join(engine, 'README.md'), 'user README edit\n');
-    assert.throws(
-      () => adoptExistingSource(ctx, JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')), '154.0'),
-      /unverified changes/,
-    );
-    assert.equal(await fsp.readFile(path.join(engine, 'README.md'), 'utf8'), 'user README edit\n');
   } finally {
     await fsp.rm(root, { recursive: true, force: true });
   }

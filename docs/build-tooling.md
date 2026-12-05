@@ -208,7 +208,10 @@ Source overlays under `src/` are copied or linked into `engine/` by
 [`scripts/import-sources.mjs`](../scripts/import-sources.mjs). Their exact
 destinations, link targets, or copied-file digests are recorded in
 `.bento/import-manifest.json`. This manifest lets repeated imports remove only
-stale Bento-owned overlays and refuse to overwrite user changes.
+stale Bento-owned overlays and refuse to overwrite user changes. `src/README.md`
+documents the overlay tree and is not copied. Bento writes neither `engine/README.md`
+nor `engine/.gitignore`, so engine verification treats a change to either as a
+user change.
 
 ## Supported commands
 
