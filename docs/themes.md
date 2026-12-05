@@ -232,7 +232,8 @@ Minimum required structure:
 ```
 
 That alone re-skins the accent (`--bento-workspace-accent`, which
-derives from `--color-60`, which aliases `--brand-60`).
+derives from `--muxui-semantic-color-color-60`, which the theme's generated Mux
+projection points at `--brand-60`).
 
 Add the neutral palette for a full UI re-skin:
 
@@ -289,9 +290,9 @@ A theme can override:
 
 | Token family          | Stops                                                                                                      | Effect                                                                                                    |
 | --------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `--brand-N`           | 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100                                                                 | Accent palette. Mux UI aliases `--color-N` to `--brand-N`, so this also retunes Bento's workspace accent. |
+| `--brand-N`           | 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100                                                                 | Accent palette. The generated projection points Mux's color-N at `--brand-N`, so this also retunes the accent. |
 | `--neutral-default-N` | 5, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 40, 50, 60, 70, 80, 82, 84, 86, 88, 90, 92, 94, 96, 98, 100 | Neutral palette. Drives sidebar bg, text colour, dividers, etc.                                           |
-| `--color-N-fg`        | per-stop, light + dark                                                                                     | Foreground contrast pairs against brand backgrounds (e.g. text on `--color-60`-tinted buttons).           |
+| `--color-N-fg`        | per-stop, light + dark                                                                                     | Foreground contrast pairs against brand backgrounds. The sync writes them as `--muxui-semantic-color-*-fg`. |
 | `--display-color`     | single                                                                                                     | Declared by theme sheets for completeness; nothing in Bento or Mux reads it today.                        |
 | `--text-color`        | single                                                                                                     | Body text colour alias.                                                                                   |
 | `--mono-color`        | single                                                                                                     | Declared by theme sheets for completeness; nothing in Bento or Mux reads it today.                        |
@@ -359,11 +360,7 @@ per-element themes:
 
 ```css
 :root {
-  --color-60: var(--brand-60); /* declared on :root */
-  --accent: var(--color-60); /* declared on :root */
-}
-[data-bento-theme='teal'] {
-  --brand-60: #1dccb8;
+  --accent: var(--muxui-semantic-color-color-60); /* declared on :root */
 }
 
 .avatar {
@@ -371,34 +368,31 @@ per-element themes:
 }
 ```
 
-When `<html data-bento-theme="rosewater">` and `<span class="avatar"
-data-bento-theme="teal">`:
+When `<html data-bento-theme="rosewater">` and an avatar carries the teal
+theme's scope attributes:
 
-1. `--accent` is declared only on `:root`. Computed at `:root`, it
-   resolves via `--color-60` → `--brand-60` → rosewater's hex (since
-   html matches `[data-bento-theme="rosewater"]`).
+1. `--accent` is declared only on `:root`, so it is computed there, as
+   rosewater's color-60.
 2. The avatar inherits `--accent` from `:root` as the already-resolved
-   rosewater color. The avatar's local `--brand-60: #1dccb8` never
-   reaches `--accent`.
+   rosewater color. The avatar's own teal Mux tokens never reach `--accent`.
 
-To fix, the chain must be redeclared _at the element_:
+The Mux tokens themselves re-resolve at the avatar: `getThemeScopeAttributes`
+(`theme/themeScope.ts`) puts `data-muxui-theme` and the other Mux scope
+attributes on it, and Mux declares its tokens on every element with those
+attributes. A Bento token derived from them must be redeclared _at the element_:
 
 ```css
 [data-bento-theme] {
-  --color-60: var(--brand-60);
-  --bento-workspace-accent: var(--color-60);
+  --bento-workspace-accent: var(--muxui-semantic-color-color-60);
 }
 ```
 
-With this rule, any element carrying a `data-bento-theme` attribute
-gets local declarations for the whole chain. Substitution now happens
-_at the element_, picking up the local `--brand-60` from the theme
-preset.
-
 This rule lives in [bento-tokens.css](../extensions/bento-shell/src/theme/bento-tokens.css)
-alongside the root `--bento-workspace-accent` declaration. If you add
-new derived tokens that should re-resolve per-theme (e.g. `--card-bg:
-var(--brand-10)`), add them to the `[data-bento-theme]` block too.
+alongside the root `--bento-workspace-accent` declaration (it also re-declares
+`--bento-workspace-accent-fg` and `--bento-brand-bg`). If you add new derived
+tokens that should re-resolve per-theme (e.g. `--card-bg:
+var(--muxui-semantic-color-color-10)`), add them to the `[data-bento-theme]`
+block too.
 
 ## Removing or renaming a theme
 
@@ -470,8 +464,8 @@ DEFAULT_THEME_ID}` explicitly** — without the fallback, undefined
    do this — verify if you've cloned the pattern elsewhere.
 3. **The `[data-bento-theme]` re-link rule in
    [bento-tokens.css](../extensions/bento-shell/src/theme/bento-tokens.css)
-   must be present.** It re-aliases `--color-N` and
-   `--bento-workspace-accent` at every themed element so the cascade
+   must be present.** It re-declares `--bento-workspace-accent(-fg)` and
+   `--bento-brand-bg` at every themed element so the cascade
    substitutes locally. Without it, custom-property inheritance
    carries the document-root theme's already-resolved values past
    per-element overrides — see "The per-element re-link rule" above.

@@ -10,7 +10,7 @@ This guide records the reusable rules for Bento's migrated UI. It complements
 - `extensions/bento-shell/src/components/primitives/` owns shared Bento
   layout, icon, and browser-specific adapters.
 - [bento-tokens.css](../extensions/bento-shell/src/theme/bento-tokens.css)
-  owns Bento-specific values and the staged legacy token surface.
+  owns Bento-specific values (`--bento-*`).
 - [themes.md](themes.md) covers workspace theme persistence and presentation
   scope resolution.
 - [chrome-tokens.md](chrome-tokens.md) covers the native token projection.
@@ -70,7 +70,7 @@ JavaScript at 386.09 KB gzipped and CSS at 91.41 KB. The RC measures 364.64 KB a
 107.41 KB respectively: JavaScript decreases 21.45 KB, while CSS increases
 16.00 KB. The ceilings are still exceeded; passing builds are not a claim
 that those budgets pass. Public Mux styles alone are 79.92 KB gzipped, with
-public themes at 30.83 KB and Bento's generated aliases at 17.54 KB; combined
+public themes at 30.83 KB and Bento's generated aliases (since removed) at 17.54 KB; combined
 compression means these source sizes do not add directly to the bundle size.
 Full public component/theme coverage is retained.
 
@@ -592,15 +592,12 @@ What follows the scope and what does not:
   per scheme resolve on the scoped element, so Mux components and any rule reading a
   semantic token render in the inverted scheme. Mux's scoped focus-ring variables
   follow too.
-- The `[data-bento-theme]` re-link rule in `bento-tokens.css` re-declares the legacy
-  aliases (`--neutral-*`, `--color-*`) and `--bento-workspace-accent(-fg)` and
-  `--bento-brand-bg` on every element that carries `data-bento-theme`, which the scope
-  attributes include, so those follow as well. Only the aliases the shell reads are
-  re-declared: `--color-10`, `--neutral-26/28/82/84/86/88/92/94/96/98`, `--display-color` and
-  `--mono-color` were dropped on 2026-11-15 because nothing read them (`--neutral-40` stays: the
-  about: page theme and patch 12 read it). A new read of one of
-  them inside a `[data-bento-theme]` element must add its line back, or it inherits the value
-  resolved at the document root.
+- The `[data-bento-theme]` re-link rule in `bento-tokens.css` re-declares
+  `--bento-workspace-accent(-fg)` and `--bento-brand-bg` on every element that carries
+  `data-bento-theme`, which the scope attributes include, so those follow as well. A new
+  `--bento-*` token declared on `:root` from a theme colour and read inside a
+  `[data-bento-theme]` element must be added there, or it inherits the value resolved at
+  the document root.
 - A token declared on `:root` that reads a colour is computed at the root and inherits
   as that value, so it keeps the page's mode inside the scope (measured: a
   `:root { --x: var(--muxui-semantic-surface-raised) }` read inside the inverted card
@@ -730,7 +727,7 @@ coloured only from public Mux semantic tokens (`surface-canvas`, `surface-backgr
 `surface-hover`, `surface-track` for the neutral bars, `border-default`,
 `border-subtle`, `content-muted` for the heading bar and toolbar squares,
 `action-background` for the button, and `color-color-60` with its `-fg` for the
-workspace circle and active tab, as the real tab row uses `--color-60`), and its
+workspace circle and active tab, as the real tab row uses `--muxui-semantic-color-color-60`), and its
 theme's sheet must be attached: `ThemeChooser` keeps every theme's sheet loaded with
 `useThemeSheets(ALL_THEME_IDS)` while the step shows. Its sizes are four small
 tokens (`--bento-welcome-theme-preview-unit`, `-gap`, `-radius`, `-bar`) or `calc()` of
@@ -817,7 +814,7 @@ instead, and the rules for doing it are in
   `--button-background-color`, `-hover`, `-active` and `--button-text-color`, `-hover`,
   `-active` and reads them back, because Firefox's `html|button:enabled:hover` outranks
   a one-class hover rule. The primary values are the `--button-*-primary*` mapping in
-  the host's `body` block (`--color-60`, `-50`, `-40` and their `-fg` pairs).
+  the host's `body` block (`--muxui-semantic-color-color-60`, `-50`, `-40` and their `-fg` pairs).
 - A Firefox popup (the wizard's XUL `<panel>`) takes the Mux popover roles through
   Firefox's `--panel-*` tokens: surface `--muxui-semantic-surface-raised`, border
   `border-popup`, radius `control-radius`, text `content-default`. Rows use
@@ -989,7 +986,7 @@ Separator), `TextField`, `SelectNative`, `Button`, `IconButton`, `Text` and `Too
   `.bento-bookmark-popup__edit`; the popover and the menus stay opaque, being floating). The strip's fill is a `color-mix` (`--bento-bookmarks-toolbar-fill`),
   so the toolbar's ghost buttons set Mux's `--muxui-button-background-hover` and
   `--muxui-button-background-pressed` to `--bento-surface-hover` and `--bento-surface-active`, both
-  `color-mix` tints of `--neutral-90`, and the open and pressed states paint `--bento-surface-active`.
+  `color-mix` tints of `--muxui-semantic-color-neutral-90`, and the open and pressed states paint `--bento-surface-active`.
   Mux's own ghost press (5%) is lighter than its hover (10%) and mixes a different colour.
 - **Tokens.** `--bento-bookmark-popup-width`, `--bento-bookmark-popup-menu-max-width` and
   `--bento-bookmarks-toolbar-button-max-width` in `bento-tokens.css` (and
@@ -1050,62 +1047,42 @@ transition rules are in the `muxui` layer, which precedes every `bento.*` layer,
 the fade is running (in a normal-motion session only the toggle button group's label, in Welcome;
 its content is a descendant and fades). Keep global selectors away from semantic elements and overlay
 internals. Use public Mux semantic roles for new theme decisions and Bento
-tokens for product-specific behavior. Existing CSS may use the generated
-legacy aliases such as `--neutral-*`, `--color-*`, `--space-*`, `--radius-*`,
-and `--shadow-*` while the native chrome and shell surfaces finish their
-compatibility transition.
+tokens for product-specific behavior. Read the public Mux tokens directly: there
+is no short-name alias layer.
 
 ```css
 @layer bento.components {
   .my-component {
-    color: var(--neutral-90);
-    background: var(--neutral-5);
-    border-radius: var(--radius-s);
-    box-shadow: var(--shadow-m);
+    color: var(--muxui-semantic-color-neutral-90);
+    background: var(--muxui-semantic-color-neutral-5);
+    border-radius: var(--muxui-reference-dimension-radius-s);
+    box-shadow: var(--muxui-reference-effect-shadow-m);
   }
 }
 ```
 
-### Legacy alias cap
+### Token names
 
-`pnpm run lint:aliases` (CI, extensions-checks job) counts the legacy alias uses in the
-shell's hand-written CSS (`var(--neutral-*)`, `--color-*`, `--space-*`,
-`--radius-*`, `--shadow-*` in `extensions/bento-shell/src/**/*.css`; the generated
-`theme/presets/` define the aliases and are skipped) and fails when a file, or the
-total, is above the committed `.legacy-alias-cap.json`. On 2026-10-12 that was 402
-uses of 90 aliases in 20 files; on 2026-11-15 it was 322 uses in 19 files (the cap stood
-at 350 until the dead WorkspaceSwitcher rules and unread alias re-links were removed). The
-cap is a ratchet like `.size-baseline.json`:
-`node scripts/check-legacy-aliases.mjs --write-cap` lowers it to the current counts
-and refuses to raise any file unless the change names it with
-`--accept-growth <file>`, so intended growth shows in the committed diff. A new file
-with alias uses is growth. Write new CSS with public Mux semantic tokens or
-`--bento-*` tokens; remove cap entries as files migrate.
+Bento used to generate a bridge of short names (`--neutral-*`, `--color-*`,
+`--space-*`, `--radius-*`, `--shadow-*`, about 700 of them) that pointed at the
+public Mux tokens, with a cap on new uses. It was removed on 2026-12-05: Bento CSS,
+chrome CSS, patches and the about: page generator now read the Mux token each name
+pointed at (`--neutral-90` became `--muxui-semantic-color-neutral-90`, `--color-60`
+became `--muxui-semantic-color-color-60`, `--space-s` became
+`--muxui-reference-dimension-space-s`, `--shadow-l` became
+`--muxui-reference-effect-shadow-l`). The removal was checked to change no computed
+value: every read resolves to the same value in every theme and mode, and the Ladle
+stories' computed styles are unchanged. Two changes: a chrome document whose root
+lacks the theme attributes now gets Mux's unscoped values where the short names
+computed to nothing, and, intended, patch core-ui/12's
+about:preferences overlay reads `--muxui-semantic-effect-scrim` (48%) in place of
+the 72% `--scrim-strong`.
 
-Whether an alias can be swapped for a public token without changing any pixel
-depends on the generated CSS, not on the alias name. The alias is a pass-through
-(`--radius-s: var(--muxui-reference-dimension-radius-s)`) only when every
-declaration of it in the shell CSS and theme sheets is that one `var()` and the
-target token is declared only in rules the alias bridge also covers (`:root` and the
-`:is([data-muxui-theme], [data-muxui-color-scheme], ...)` block), so both resolve on
-the same element in every theme and color scheme. Checked on 2026-10-12:
-
-- Exact: the 5 `--radius-*` aliases (31 uses), `--color-60-fg` (7 uses, the only
-  one whose target is a semantic-tier token), and 27 `--neutral-cool-*` names used
-  only inside `bento-tokens.css`.
-- Exact unless an element sets `data-muxui-responsive`, which Bento never does:
-  the 8 `--space-*` aliases (166 uses), because Mux's `[data-muxui-responsive]`
-  block also declares the space tokens. Their targets are reference-tier tokens.
-- Not exact: `--neutral-N` (15 aliases, 97 uses) and `--color-N` other than
-  `--color-60-fg` (7 aliases, 44 uses). The shell bridge points them at
-  `--muxui-semantic-color-*`, but `bento-tokens.css` also re-links them to Bento's
-  raw ladders (`--neutral-default-N`, `--brand-N`) on `[data-bento-theme]`
-  elements. The unlayered bridge wins where an element has a `data-muxui-*`
-  attribute, which the shell's theme scope always sets, but a stylesheet cannot
-  prove that for every element. The raw `--neutral-default-N` ladders themselves
-  (27 names, 30 uses) are Bento values with three declarations each, not
-  pass-throughs.
-- Every alias the shell CSS reads is declared (see "Undefined token reads" below).
+Ten Firefox design tokens keep Firefox's names in chrome, because Firefox's own CSS
+reads them (see [chrome-tokens.md](chrome-tokens.md)): `--font-size-root`,
+`--font-size-small`, `--space-large`, `--space-medium`, `--space-small`,
+`--space-xsmall`, `--space-xxsmall`, `--text-color`, `--popup-border-color` and
+`--popup-shadow`. Shell CSS does not read them.
 
 ### Undefined token reads
 
@@ -1122,7 +1099,7 @@ read (see `docs/technical/theming.md`).
 
 When a read names a step that does not exist (the neutral ladder is 5, 10, 12, ...,
 100; the radius ladder is none, xs, s, m, l, xl, 2xl, full), take the nearest real
-step and prefer its public semantic role over the legacy alias. The former welcome
+step and prefer its public semantic role. The former welcome
 tray and privacy summary (replaced by the selectable tiles above) used
 `--neutral-0`, `--neutral-6` and `--neutral-8`; they were moved to
 `--muxui-semantic-surface-background` (neutral-5) and
@@ -1152,7 +1129,7 @@ restoring the generator selectors. Do not add `contrast='more'` styling in
 Bento CSS while the plugin is active; it would be stripped.
 
 Firefox-owned chrome cannot import React components. Map native variables in
-`bento-chrome-theme.css` to the generated aliases from
+`bento-chrome-theme.css` to the public Mux tokens from
 `bento-chrome-tokens.css`; keep the existing `data-bento-theme` and
 `data-color-mode` hook boundary. Chrome loads one theme sheet per document from
 `bento-chrome-themes/` (see [chrome-tokens.md](chrome-tokens.md)).

@@ -2438,7 +2438,27 @@ token)` finds a live grant for that exact tab and token, deletes it, and
 ### Core UI And Window Sync Patch Stack
 
 - Status: Active
-- Last updated: 2026-11-15
+- Last updated: 2026-12-05
+- Token names (2026-12-05): Bento's short-name token bridge (`--neutral-*`,
+  `--color-*`, `--space-*`, `--radius-*`, `--shadow-*` and the rest) was removed.
+  The `+` lines of core-ui/12, core-ui/13 and core-ui/14 now read the public Mux
+  token each name pointed at (`--radius-s` became
+  `--muxui-reference-dimension-radius-s`, `--shadow-l` became
+  `--muxui-reference-effect-shadow-l`, `--neutral-10` became
+  `--muxui-semantic-color-neutral-10`), with the same computed values. Firefox's own
+  design tokens that Bento overrides keep their names (`--font-size-root`,
+  `--font-size-small`, `--space-large`, `--space-medium`, `--space-small`,
+  `--space-xsmall`, `--space-xxsmall`, `--text-color`, `--popup-border-color`,
+  `--popup-shadow`): `scripts/generate-chrome-tokens.mjs` writes them as their own
+  unlayered block (`FIREFOX_TOKEN_OVERRIDES`), and patch 12 still reads
+  `--space-large`, `--space-medium` and `--text-color`. One intended change: patch 12's
+  `--background-color-overlay` reads `--muxui-semantic-effect-scrim` (neutral-100 at 48%)
+  in place of the removed `--scrim-strong` (72%), so the about:preferences overlay is
+  lighter. A document that links `bento-chrome-tokens.css` without the root theme
+  attributes now gets Mux's unscoped values for the tokens these patches map, where the
+  bridge names computed to nothing before. Regression check: `about:preferences`,
+  `about:logins` and the Passwords sidebar look as before in light and dark (only the
+  preferences overlay is lighter), and the checks under Native Preferences Layout pass.
 - About: page theming (2026-11-15): core-ui/13 and core-ui/14 lose their colour
   blocks, `color-scheme: light`, the `<meta name="color-scheme" content="light">`
   changes and the static `data-bento-theme`/`data-color-mode`/`data-theme` root
@@ -2446,7 +2466,7 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   `aboutLogins.html`, `aboutLoginsImportReport.html` and `megalist.html`, a `:root,
   :host` block of shape and elevation tokens (`--border-radius-*`, `--border-width`,
   and in about:logins `--box-shadow-level-2` and `--popup-box-shadow`), and
-  `login-message-popup.css`'s `box-shadow: var(--shadow-l)`. The unused
+  `login-message-popup.css`'s `box-shadow: var(--muxui-reference-effect-shadow-l)`. The unused
   `--input-text-*` lines are gone (no Firefox 160 file reads them). chrome-layout/01
   adds the sheet's `jar.mn` line and chrome-layout/04 the actor; core-ui/20's index
   line follows the new `moz.build` blob. The series replays on the 160.0 base
@@ -2690,7 +2710,7 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   reach that shadow root, so the field took Firefox's
   `light-dark(#ffffff, #42414d)` under the document's `color-scheme: normal` and
   showed `#42414d` in light mode while the sidebar document preferred dark. The
-  host rule now sets the current names from the `--field-*` aliases. The
+  host rule now sets the current names from the `--bento-sidebar-field-*` values. The
   Bookmarks sidebar was not affected because the mount script replaces its
   `moz-input-search` with a plain input styled directly. The variable contract has a
   firefox-compat entry (`moz-input-text --input-background-color`).
@@ -3288,7 +3308,8 @@ var(--ext-theme-background-transition)` on `#nav-bar` only matters if a theme ch
   `background-color` and `border-radius` of the shadow `#input` of
   `#searchInput` on `about:preferences`, and of `#searchBox` in the Site Data
   dialog (`gSubDialog.open('chrome://browser/content/preferences/dialogs/siteDataSettings.xhtml')`).
-  They must equal `--neutral-10` and `--radius-s`, not `#ffffff`/`#42414d`, and
+  They must equal `--muxui-semantic-color-neutral-10` and
+  `--muxui-reference-dimension-radius-s`, not `#ffffff`/`#42414d`, and
   the `var(--input-*)` names in the new `moz-input-text.css` and
   `moz-input-search.css` must still be the ones this patch sets. Open Clear recent history from the
   browser window (`Sanitizer.showUI(window)`) in light and dark mode and flip the
@@ -3297,7 +3318,8 @@ var(--ext-theme-background-transition)` on `#nav-bar` only matters if a theme ch
   `preferences.css` in its sheets, and its controls and Delete button match the
   Settings copy. On `about:preferences` read the computed
   `--background-color-box`, `--border-radius-circle`, `--space-large` and
-  `--neutral-5` on the root (all must be non-empty), confirm
+  `--neutral-default-5` on the root (all must be non-empty; `--neutral-default-5` is
+  declared only under `[data-bento-theme='default']`), confirm
   `data-color-mode` follows the sidebar color mode control in both directions
   (the page's own `prefers-color-scheme` does not), also after moving the
   Settings tab to a new window (`gBrowser.replaceTabWithWindow`) and closing the
@@ -3316,7 +3338,7 @@ var(--ext-theme-background-transition)` on `#nav-bar` only matters if a theme ch
   warning/info boxes, and QR/AI promo surfaces; confirm forced colors still
   follows Firefox/system colors. Open Connection Settings and Delete browsing
   data in light and dark mode: the dialog root carries the page's
-  `data-bento-theme` and `data-color-mode`, `--border-color` and `--neutral-20`
+  `data-bento-theme` and `data-color-mode`, `--border-color` and `--neutral-default-20`
   are non-empty in the dialog document, radios, checkboxes, fields, the select
   and Cancel show borders or fills, the Delete button uses the Bento danger
   fill, and flipping the mode with a dialog open updates the dialog.

@@ -173,8 +173,8 @@ appended to `<body>`; its UA popover layout is overridden into a top strip
 (`position: fixed; top:0; left:0; right:0; bottom:auto`) with its `height` set
 on show from the live toolbar rect (the gap above `#browser`), so it dims
 exactly the toolbar strip and never overlaps the content backdrop. Its dim is
-`background-color: var(--scrim)` — the SAME token Mux UI's `Dialog.Backdrop`
-uses (`--modal-backdrop-bg: var(--scrim)`), so the toolbar dim matches the
+`background-color: var(--muxui-semantic-effect-scrim)` — the SAME token Mux UI's
+`Dialog.Backdrop` uses, so the toolbar dim matches the
 content dim exactly. The popover background represents the first active modal;
 when a modal is stacked over another modal, `bento-shell-mount.js` adds matching
 fading child scrim layers so the toolbar/urlbar receives the same compounded
@@ -384,9 +384,9 @@ surface: fill `--muxui-semantic-surface-raised`, border
 `--muxui-semantic-border-subtle` (dark mode:
 `--muxui-semantic-color-neutral-default-90`, because Mux's dark scope overrides
 the dialog's border), the measured radius (16 px), and the modal elevation, which
-is the same `--shadow-l` value as the card's own, so the shadow needs no
+is the same `--muxui-reference-effect-shadow-l` value as the card's own, so the shadow needs no
 animation. The card's sheen (the top gradient) is a layer of its own that fades in
-with the move; the radius falls to `--radius-m` (8 px) and the border to the
+with the move; the radius falls to `--muxui-reference-dimension-radius-m` (8 px) and the border to the
 wizard's. In the morph states the card drops its resting `min-height` (21.25rem),
 because a dialog shorter than that, as in a window about 320 px tall, would otherwise
 leave the card taller than the rectangle it has to match; the resting centred card keeps
@@ -749,9 +749,7 @@ it follows the dialog's Light or Dark), so only public Mux semantic tokens colou
 neutral bars are `surface-track` (the heading bar `content-muted`), so they stay tinted
 per theme, and the theme reads through the workspace circle and the active tab
 (`--muxui-semantic-color-color-60`, with `-fg` for the tab's square and bar), which is
-what the real tab row reaches through the legacy `--color-60`, and the button
-(`action-background`). No legacy alias is used; the cap in `.legacy-alias-cap.json` is
-unchanged. It is `aria-hidden`; the swatches and the name line carry the meaning. It
+what the real tab row reads too, and the button (`action-background`). It is `aria-hidden`; the swatches and the name line carry the meaning. It
 is `min(100%, --bento-welcome-theme-preview-width)` wide (22.5rem, about 55% of the
 dialog's content width) and centred. Every size inside it is one of four tokens in
 `bento-tokens.css` or a `calc()` of them: `--bento-welcome-theme-preview-unit` (an icon or

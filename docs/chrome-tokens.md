@@ -2,7 +2,8 @@
 
 Bento's Firefox chrome and the `bento-shell` extension have separate document
 trees. The native stylesheet therefore receives a generated copy of the
-public Mux token surface and Bento's compatibility aliases.
+public Mux token surface, Bento's token layer and Default theme, and the Firefox
+design tokens Bento overrides in chrome.
 
 ## Pipeline
 
@@ -67,8 +68,8 @@ PostCSS step (`extensions/bento-shell/contrast-more.mjs`).
 
 Themes are split so a window parses only the theme it shows. The base sheet
 (about 284 kB, 33 kB gzipped; it was 664 kB / 60 kB with every theme) holds the
-public Mux root, mode and closure blocks, the Bento token layer, and the Default
-theme with the legacy-token bridge. Each theme sheet holds that theme's light and
+public Mux root, mode and closure blocks, the Bento token layer, the Default
+theme, and the Firefox design tokens Bento overrides (below). Each theme sheet holds that theme's light and
 dark blocks, adapted from the shell sheet (`data-muxui-*` to the native
 attributes, the `muxui` layer wrapper removed because native chrome is
 unlayered). Base plus all theme sheets contains exactly the rules the single
@@ -78,20 +79,35 @@ sheet: preferences and the migration host never carry a non-Default
 `data-bento-theme`, and about:logins and megalist take only shapes and elevation
 from it (their colours come from the about: page sheet).
 Every such document must have `data-bento-theme` and `data-color-mode` on its
-root: the legacy alias bridge (`--neutral-*`, `--radius-*`, `--space-2xs`, ...) and
-the mode blocks apply only to elements that carry Bento attributes, and without
-them each alias computes to nothing. `data-color-mode` alone is not enough: the
-Default theme's ladders and APCA text colours select on `data-bento-theme='default'`.
+root: the mode, closure and Default theme blocks apply only to elements that carry
+Bento attributes. Without them the Mux tokens keep Mux's unscoped `:root` values
+(Mux's own light neutral ramp, for example neutral-5 `#f9f8f8` against Default's
+`#fbfaf8`), not Default's Harbour ladders, so the page
+renders in the wrong palette rather than visibly broken. `data-color-mode` alone is
+not enough: the Default theme's ladders and APCA text colours select on
+`data-bento-theme='default'`. To check a document, read `--neutral-default-5` on its
+root: it is declared only under `[data-bento-theme='default']`, so it is empty when
+the attributes are missing.
 The migration host sets them from its query, about:preferences sets
 `data-bento-theme` statically and copies its host window's `data-color-mode` in
 `preferences.js` (on the mount script's `bento-ui-color-mode` notification, and when the
 page becomes visible or focused), and about:logins, its import report and megalist
 get the window's theme and mode at runtime (below), so their markup carries neither.
 
-The Bento token layer supplies product-specific dimensions and surfaces. The
-generated preset index supplies the old short aliases used by existing Bento
-CSS and native chrome. The aliases are derived from public Mux declarations,
-so the bridge does not depend on a private Mux compiler or catalog.
+The Bento token layer supplies product-specific dimensions and surfaces. Bento CSS
+and native chrome read the public Mux tokens (`--muxui-*`) directly; there is no
+short-name alias layer.
+
+The generator appends one more unlayered section, the Firefox design tokens Bento
+overrides (`FIREFOX_TOKEN_OVERRIDES`): `--font-size-root` (16px), `--font-size-small`,
+`--space-large`, `--space-medium`, `--space-small`, `--space-xsmall` and
+`--space-xxsmall` (Mux text and space sizes), and `--text-color`,
+`--popup-border-color` and `--popup-shadow` (Mux roles). They keep Firefox's names
+because Firefox's own CSS in the chrome documents that link the sheet reads them;
+Bento's own chrome CSS and patches may read them under those names, the shell does
+not. The size tokens are also declared on `:root`, so a document whose root carries
+no theme attribute still gets them; the three role tokens are declared only on
+elements with Bento attributes.
 
 The generator omits package font-face rules because native chrome has no
 package URL base. Extension entry points consume Mux's self-hosted font assets
@@ -104,7 +120,7 @@ continues to provide its own widget styling while sharing the token values.
 ## Shell-sized lengths
 
 A rem token is a different length in the two documents: the shell's root font size
-is `--font-size-root` (16px) and chrome's is the system UI font (11px on macOS).
+is 16px (`--font-size-root` in the chrome sheet) and chrome's is the system UI font (11px on macOS).
 Most chrome layout is its own, tuned at chrome's rem. Geometry the shell lays
 itself out inside is the exception. Two chrome hosts hold a shell document:
 
@@ -123,7 +139,7 @@ Type is the same problem. Mux's typography tokens are rem tokens too
 (`--muxui-semantic-typography-text-m-font-size` resolves to `1rem`), so used
 directly in chrome `text-m` renders at 11px, 11/16 of its shell size, and `text-s`
 at 9.1px. Two chrome rules want Mux's real size at the shell's scale, so each reads
-an alias token that the generator pins in px: the panel header URL field
+a Bento token that the generator pins in px: the panel header URL field
 (`.bento-panel-header-url`) reads `--bento-panel-url-font-size` (`text-s`, 13.3px), and
 the panel navigator menu items (`.bento-panel-nav-menu__item`) read
 `--bento-panel-nav-menu-font-size` (`text-s`, 13.3px). The same treatment applies to
@@ -202,7 +218,7 @@ macOS Increase Contrast, which turns on `prefers-contrast: more` without them:
   Default;
 - `color-scheme` per mode, so the pages' own `light-dark()` tokens follow the UI mode;
 - one map block on `:root[data-bento-theme][data-color-mode]` that points the Firefox
-  tokens at the aliases with `!important`, plus the same values on `moz-page-nav` and
+  tokens at those literals with `!important`, plus the same values on `moz-page-nav` and
   `moz-toggle`, whose shadow stylesheets redeclare their tokens on `:host`;
 - page rules, each in its own `@-moz-document` for the pages that have it, including
   replacements for the pages' `prefers-color-scheme` rules, which follow the content
@@ -211,7 +227,7 @@ macOS Increase Contrast, which turns on `prefers-contrast: more` without them:
   about:privatebrowsing in a private window (with Nova off, Firefox paints it a purple
   gradient with purple panels and search field). A page rule sits under the themed
   root, except a `shadow` rule for an element in a shadow tree (the about:logins search
-  field), whose selector stands alone and whose alias values are invalid, so inherited,
+  field), whose selector stands alone and whose `--bento-about-*` values are invalid, so inherited,
   on an unthemed page.
 
 It is a USER sheet so it reaches shadow trees and its `!important` wins over the
@@ -230,7 +246,7 @@ node scripts/sync-theme-presets.mjs
 node scripts/generate-chrome-tokens.mjs --output "$tmp_dir/bento-chrome-tokens.css"
 ```
 
-The base file should contain `--shadow-l`, `--font-size-root`, and
+The base file should contain `--muxui-reference-effect-shadow-l`, `--font-size-root`, and
 `[data-bento-theme='default']`, and no `@import`, remote font URL,
 `data-muxui-*` selector, or theme other than Default. `$tmp_dir/bento-chrome-themes/`
 should hold one file per other theme (for example `standard-harbour.css`), each

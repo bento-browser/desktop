@@ -103,7 +103,7 @@ same varied upward paths as panel navigator particles; an audio-off update stops
 new emissions while existing notes complete their fade-out (each note removes
 itself through `afterMotion` on its animation end, with a timer fallback sized from
 the computed animation, so a note never outlives a changed duration). Menu particles use
-`--neutral-30` so they contrast with the menu surface.
+`--muxui-semantic-color-neutral-30` so they contrast with the menu surface.
 
 The workspace editor is a chrome-mounted `Dialog` frame that reads
 `useWorkspacesStore`, dispatches `workspace/update`, `workspace/activate`,
@@ -267,7 +267,7 @@ folder, reorder, and collapsed-peek changes still produce a new layout key and
 retain the folder-anchor suppression path above.
 The active/current sidebar tab row is styled in
 `extensions/bento-shell/src/components/TabRow/TabRow.css` with Mux UI
-`--color-60` and `--color-60-fg`, not neutral surface tokens, so the browser
+`--muxui-semantic-color-color-60` and its `-fg`, not neutral surface tokens, so the browser
 current tab remains visually distinct from hover and multi-selection states.
 The foreground override for active-row text and icons must stay unlayered
 because Mux UI text, button, and icon utility styles are also unlayered; keeping
@@ -1472,7 +1472,7 @@ workspaces.
   reveals it, and at the settle the rail layout (text hidden) drops nothing that was still
   visible. The band's block fills the sidebar width and is wiped by the same edge. Its slot
   starts `--bento-panel-top-inset` below the frame's top, so the band is level with the main
-  panels, which start one gutter token (`--space-3xs`, rounded as the no-panels frame margin
+  panels, which start one gutter token (Mux `space-3xs`, rounded as the no-panels frame margin
   is) below the toolbar. The token is a rem length and chrome's rem (11px) is not the shell's
   (16px), so chrome stamps its root font size on a private window's sidebar frame URL
   (`#bentoChromeRem`, `chromeRemPx` in the mount script) and `boot.js` turns it into
@@ -1608,7 +1608,7 @@ workspaces.
   transitioned either (instant since 2026-12-07), so the active fill and its title
   colour switch in one frame.
 - Do not paint an opaque backstop (a gradient of `--bento-surface-hover-solid`,
-  the selected tint or `--color-60`) behind a tab row's hover actions. With the
+  the selected tint or the accent) behind a tab row's hover actions. With the
   former sliding highlight it showed solid hover-colored blocks ahead of and behind
   the highlight, and it would cover a status or selected tint. Mask the title instead
   (see above). The mask width must match the actions' real width: if the action

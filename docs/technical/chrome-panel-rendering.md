@@ -829,7 +829,7 @@ rule). Chrome bridge: none. Persistence: none. Pitfalls:
   transparent border, `z-index: 10`, the panel radius), as
   `box-shadow: var(--bento-panel-frame-outline-shadow)`, outside the frame edge exactly where
   the frame's own ring was. It paints above the page, so the page clip's snapping cannot cover it. The
-  frame keeps only the elevation shadow: `--bento-panel-frame-shadow` is `var(--shadow-l)`, and
+  frame keeps only the elevation shadow: `--bento-panel-frame-shadow` is `var(--muxui-reference-effect-shadow-l)`, and
   `none` under `bento-panel-shadows-disabled`, which still shows the outline because the
   overlay always draws it. With no panels the frame is `.browserSidebarContainer` inside the
   main tabbox, and the tabbox (same box and radius, its margins are the gutter) carries the

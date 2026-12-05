@@ -288,7 +288,7 @@ pull requests, on the free `ubuntu-24.04` runner only.
 | `security-gate` (Security gate)                                    | none                       | `pnpm run security:check`, `pnpm run release:security-check`, `pnpm audit --audit-level high`. Installs no dependencies.                                                                                                                                                                                                     |
 | `changes` (Detect import inputs)                                   | none                       | Decides whether `source-import` runs. On a pull request it pipes the changed paths (merge commit against its first parent) into `scripts/import-inputs.mjs`; any other event, a failed job, diff or script, or an unexpected answer means run. Installs no dependencies (the script runs on the runner's preinstalled Node). |
 | `static-checks` (JSON, shell, prefs sanity)                        | none                       | ShellCheck on `scripts/*.sh`, syntax, lint, generated-file and test suites outside the extensions (including `scripts/release-security.test.mjs` and `scripts/import-inputs.test.mjs`), the competitor-reference boundary, the build driver config check, and `pnpm run lc`.                                                 |
-| `extensions-checks` (Extensions — typecheck, lint, test)           | none                       | Typecheck, lint, `pnpm run lint:aliases`, `pnpm run lint:tokens`, `pnpm run lint:motion`, Vitest. The two typecheck steps are CI's only type gate, because `ext:bundle` skips `tsc`.                                                                                                                                         |
+| `extensions-checks` (Extensions — typecheck, lint, test)           | none                       | Typecheck, lint, `pnpm run lint:tokens`, `pnpm run lint:motion`, Vitest. The two typecheck steps are CI's only type gate, because `ext:bundle` skips `tsc`.                                                                                                                                                                     |
 | `extensions-build` (Extensions — bundle, release gate, size-limit) | none                       | `BENTO_RELEASE=1 pnpm run ext:bundle` (`ext:build` without the `tsc` gate), `pnpm run release:security-check:shell`, `pnpm run size:check`, `pnpm run check:product-identity:built` (the forbidden-identity scan the import check also runs on the installed add-ons).                                                       |
 | `source-import` (Source import (linux-x64))                        | `security-gate`, `changes` | Skipped when `changes` says `false`. Pristine Firefox source, `ext:bundle` (started in the background during the cache restore), `import` twice with a snapshot comparison, `check-import-output`, `pnpm run release:security-check:shell`. Stops there: no bootstrap, build, or package.                                    |
 
@@ -301,8 +301,8 @@ as long as its slowest job). It has a 20-minute bound.
 
 A pull request skips `source-import` when every changed file is under `docs/`, a
 root markdown file, `.agents/`, `scripts/*.test.mjs`, `extensions/bento-shell/src/`
-or `extensions/bento-tools/src/` (outside an experiments directory), the size and
-legacy-alias baseline JSON files, or the CodeQL config.
+or `extensions/bento-tools/src/` (outside an experiments directory), the size
+baseline JSON files, or the CodeQL config.
 `scripts/import-inputs.mjs` holds the rule and `scripts/import-inputs.test.mjs`
 pins it. Every push to `main` runs the job and seeds the engine cache. A path the
 rule does not recognise runs the job, and so does an empty `changes` output. A
@@ -1380,8 +1380,8 @@ change.
 generated theme files, so none of them needs a separate step.
 
 - **Theme sheets.** `pnpm run theme:sync` ([`scripts/sync-theme-presets.mjs`](../scripts/sync-theme-presets.mjs))
-  writes `extensions/bento-shell/src/theme/presets/index.{css,ts}` (Default, the
-  legacy token bridge, and the registry) and one tracked sheet per other theme in
+  writes `extensions/bento-shell/src/theme/presets/index.{css,ts}` (Default and
+  the registry) and one tracked sheet per other theme in
   `extensions/bento-shell/public/themes/<id>.css`. Vite copies `public/` into
   `dist/`, so every shell page can link `./themes/<id>.css`. `theme:sync` removes sheets for themes that no longer
   exist; commit the result. [`scripts/generate-chrome-tokens.mjs`](../scripts/generate-chrome-tokens.mjs)

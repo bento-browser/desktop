@@ -136,7 +136,7 @@ shadow token globally. Keep
 `scripts/check-chrome-resize-guard.mjs` wired into token import paths so token
 bumps cannot suppress full elevation shadows during live resize.
 All panel-like chrome surfaces that should respect the setting must use
-`var(--bento-panel-frame-shadow)` rather than `var(--shadow-l)` directly.
+`var(--bento-panel-frame-shadow)` rather than `var(--muxui-reference-effect-shadow-l)` directly.
 The no-side-panels main-content frame must not add a live window/sidebar resize
 override; its `.browserSidebarContainer` keeps the same
 `var(--bento-panel-frame-shadow)` declaration before, during, and after the
@@ -144,7 +144,7 @@ gesture. The scoped no-panel resize guard enforces that full-shadow path.
 This includes ordinary split-view panel frames, subdivided-panel descendants, and
 the absolute layout chooser wrapper
 `#bento-side-panel-host > .bento-layout-chooser`. The chooser wrapper is the
-surface shown after `Subdivide panel`; if it uses `var(--shadow-l)` directly,
+surface shown after `Subdivide panel`; if it uses the Mux shadow token directly,
 the bottom chooser area keeps a drop shadow even when Panel shadows is off.
 The same chooser is focusable and participates in panel cycling. It receives the
 same `bento-panel--focused` / `bento-panel--cycle-focused` classes as panel

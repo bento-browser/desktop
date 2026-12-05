@@ -98,7 +98,7 @@ Top-level panel resizing:
   the visible Bento window. Keep the selected-browser `docShellIsActive`
   false/true repaint poke after the resize gesture settles; running it during
   macOS live resize made no-panel resizing visibly rougher.
-- Working solution: keep the flat-layout computed gap at `var(--space-2xs)`.
+- Working solution: keep the flat-layout computed gap at `var(--muxui-reference-dimension-space-2xs)`.
   Do not let `.bento-flat-panel-layout` compute `gap: 0`, because geometry reads
   that value and panels will visually touch. The add-panel trailer also needs an
   explicit width plus a `getTrailerLayoutWidth` measurement fallback so the

@@ -611,7 +611,7 @@ row has exactly the trigger's rect, peeked or not, and an open starts from, and
 a close returns to, wherever the trigger is. The row's own background, radius and
 ring therefore draw correctly on every frame and the icon in its leading column
 rides the left edge (its inset moves from the trigger's 8px to the field's
-`--space-2xs` as it grows). Its `overflow: hidden` clips the grid while the row
+Mux `space-2xs` as it grows). Its `overflow: hidden` clips the grid while the row
 is narrower than its columns, and its `opacity` fades in over the
 `state` role on open and out, after the spring's visual duration, once the slide
 has all but covered the trigger on close (the spring's tail is 3% of the move and
