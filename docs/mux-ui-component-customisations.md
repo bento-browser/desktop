@@ -223,9 +223,7 @@ place of `ItemMeta`), and a `Footer` of `<span>Label <Shortcut keys /></span>` h
   shared with the Bookmarks view, which passes its own block class) sized to Mux's
   `--muxui-command-palette-icon-size`, and a Mux `Avatar` for a workspace, in the
   workspace's theme scope with the workspace switcher's `color-60` pair (neutral for an
-  emoji) at `--muxui-command-palette-icon-box`. Both reads carry a Bento token fallback
-  (`--bento-favicon-size`, `--bento-settings-palette-lead-size`) because the pinned npm
-  Mux release does not declare the palette geometry properties yet.
+  emoji) at `--muxui-command-palette-icon-box`.
 - A leading search icon: a `BentoIcon` in a span inside `SearchField`, the address bar's
   pattern, in a `--muxui-command-palette-icon-box` box, with the field's start padding
   set to twice `inset-small` so the icon sits in the rows' icon column.
