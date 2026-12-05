@@ -1,5 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MAX_TITLE_LENGTH } from '@shared/export-schema';
+import {
+  MAX_ID_LENGTH,
+  MAX_NAME_LENGTH,
+  MAX_PANELS_PER_WORKSPACE,
+  MAX_PINNED_PANELS_PER_WORKSPACE,
+  MAX_SAVED_PANELS,
+  MAX_STRIP_SCROLL_PX,
+  MAX_TABS_PER_WORKSPACE,
+  MAX_TABS_TOTAL,
+  MAX_TITLE_LENGTH,
+  MAX_WIDTH_PX,
+  MAX_WORKSPACES,
+} from '@shared/export-schema';
 import type { BentoExportSchema } from '@shared/protocol';
 import { DEFAULT_SETTINGS } from '../settings/SettingsStore';
 import { BackupStore, type BackupContext } from './BackupStore';
@@ -259,4 +271,160 @@ describe('portable backup snapshots', () => {
     ).toBeNull();
     expect(validateExportSchema(withPanel({ panelKey: 'p0' }))).toBeNull();
   });
+
+  it('gives a chooser whose owner was dropped to the panel left in its top', () => {
+    // Panel A was subdivided, then split: A and B side by side over A's unfilled chooser.
+    const snapshot = snapshotOf([
+      workspaceOf({
+        panels: [
+          { panelKey: 'a', url: 'view-source:https://a.test/' },
+          { panelKey: 'b', url: 'https://b.test/' },
+        ],
+        panelLayout: {
+          root: [
+            {
+              kind: 'group',
+              axis: 'vertical',
+              id: 'v',
+              ratio: 0.5,
+              children: [
+                {
+                  kind: 'group',
+                  axis: 'horizontal',
+                  id: 'h',
+                  ratio: 0.5,
+                  children: [
+                    { kind: 'panel', panelKey: 'a' },
+                    { kind: 'panel', panelKey: 'b' },
+                  ],
+                },
+                { kind: 'chooser', id: 'c', ownerPanelKey: 'a' },
+              ],
+            },
+          ],
+        },
+      }),
+    ]);
+
+    const portable = toPortableSnapshot(snapshot);
+    expect(validateExportSchema(portable)).toBe(portable);
+    expect(portable.workspaces[0]!.panelLayout).toEqual({
+      root: [
+        {
+          kind: 'group',
+          axis: 'vertical',
+          id: 'v',
+          ratio: 0.5,
+          children: [
+            { kind: 'panel', panelKey: 'b' },
+            { kind: 'chooser', id: 'c', ownerPanelKey: 'b' },
+          ],
+        },
+      ],
+    });
+    expect(toPortableSnapshot(portable)).toEqual(portable);
+  });
+
+  it('cuts every count to its limit, keeping the first entries, and clamps every value', () => {
+    const range = (count: number) => Array.from({ length: count }, (_, i) => i);
+    const tabs = (count: number) =>
+      range(count).map((i) => ({ url: `https://t.test/${i}`, title: '', pinned: false }));
+    const panelCount = MAX_PANELS_PER_WORKSPACE + 1;
+    const first = workspaceOf({
+      id: 'i'.repeat(MAX_ID_LENGTH + 1),
+      name: 'n'.repeat(MAX_NAME_LENGTH + 1),
+      themeId: 't'.repeat(MAX_ID_LENGTH + 1),
+      icon: '\u{1F600}'.repeat(MAX_ID_LENGTH),
+      createdAt: -1,
+      mainWidthPx: 0.5,
+      stripScrollLeft: MAX_STRIP_SCROLL_PX + 1,
+      tabs: tabs(MAX_TABS_PER_WORKSPACE + 1),
+      panels: range(panelCount).map((i) => ({
+        panelKey: `p${i}`,
+        url: `https://p.test/${i}`,
+        widthPx: [0.5, MAX_WIDTH_PX + 1, Infinity][i % 3],
+      })),
+      panelLayout: { root: range(panelCount).map((i) => ({ kind: 'panel', panelKey: `p${i}` })) },
+      pinnedPanels: range(MAX_PINNED_PANELS_PER_WORKSPACE + 1).map((i) => ({
+        url: `https://pin.test/${i}`,
+        order: i,
+      })),
+    });
+    const snapshot: BentoExportSchema = {
+      ...snapshotOf([
+        first,
+        ...range(MAX_WORKSPACES).map((i) =>
+          workspaceOf({ id: `w${i}`, tabs: tabs(i < 4 ? MAX_TABS_PER_WORKSPACE : 1) }),
+        ),
+      ]),
+      settings: {
+        panelShadowsEnabled: false,
+        tabSleepAfterMinutes: 99_999,
+        removedSetting: true,
+      } as BentoExportSchema['settings'],
+      savedPanels: range(MAX_SAVED_PANELS + 1).map((i) => ({
+        title: '',
+        url: `https://saved.test/${i}`,
+      })),
+    };
+    expect(validateExportSchema(snapshot)).toBeNull();
+
+    const portable = toPortableSnapshot(snapshot);
+    expect(validateExportSchema(portable)).toBe(portable);
+    const { workspaces } = portable;
+    expect(workspaces).toHaveLength(MAX_WORKSPACES);
+    expect(workspaces.map((ws) => ws.tabs.length).slice(0, 6)).toEqual([
+      MAX_TABS_PER_WORKSPACE,
+      MAX_TABS_PER_WORKSPACE,
+      MAX_TABS_PER_WORKSPACE,
+      MAX_TABS_PER_WORKSPACE,
+      MAX_TABS_TOTAL - 4 * MAX_TABS_PER_WORKSPACE,
+      0,
+    ]);
+    const [ws] = workspaces;
+    expect(ws).toMatchObject({
+      id: 'i'.repeat(MAX_ID_LENGTH),
+      name: 'n'.repeat(MAX_NAME_LENGTH),
+      createdAt: 0,
+      mainWidthPx: 1,
+      stripScrollLeft: MAX_STRIP_SCROLL_PX,
+    });
+    expect(ws!.themeId).toBeUndefined();
+    expect(ws!.icon).toBeUndefined();
+    expect(ws!.tabs.at(-1)!.url).toBe(`https://t.test/${MAX_TABS_PER_WORKSPACE - 1}`);
+    expect(ws!.panels).toHaveLength(MAX_PANELS_PER_WORKSPACE);
+    expect(ws!.panels.slice(0, 3)).toEqual([
+      { panelKey: 'p0', url: 'https://p.test/0', widthPx: 1 },
+      { panelKey: 'p1', url: 'https://p.test/1', widthPx: MAX_WIDTH_PX },
+      { panelKey: 'p2', url: 'https://p.test/2' },
+    ]);
+    expect(ws!.panelLayout.root).toHaveLength(MAX_PANELS_PER_WORKSPACE);
+    expect(ws!.panelLayout.root.at(-1)).toEqual({
+      kind: 'panel',
+      panelKey: `p${MAX_PANELS_PER_WORKSPACE - 1}`,
+    });
+    expect(ws!.pinnedPanels).toHaveLength(MAX_PINNED_PANELS_PER_WORKSPACE);
+    expect(portable.settings).toEqual({ panelShadowsEnabled: false });
+    expect(portable.savedPanels).toHaveLength(MAX_SAVED_PANELS);
+    expect(portable.savedPanels.at(-1)!.url).toBe(`https://saved.test/${MAX_SAVED_PANELS - 1}`);
+  });
 });
+
+function workspaceOf(
+  fields: Partial<BentoExportSchema['workspaces'][number]>,
+): BentoExportSchema['workspaces'][number] {
+  return {
+    id: 'w',
+    name: 'W',
+    createdAt: 1,
+    tabs: [],
+    panels: [],
+    panelLayout: { root: [] },
+    pinnedPanels: [],
+    ...fields,
+  };
+}
+
+function snapshotOf(workspaces: BentoExportSchema['workspaces']): BentoExportSchema {
+  return { schemaVersion: 2, bentoVersion: '0.0.0', exportedAt: 1, workspaces, savedPanels: [] };
+}

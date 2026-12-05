@@ -10,8 +10,8 @@ import type { WorkspaceStore } from './WorkspaceStore';
  * window stays as it is, and its UI reconciles on the next workspaces delta because no
  * `activated` delta fired.
  *
- * A null `windowId` falls back to the store's legacy global activation, for a caller
- * whose window is unknown.
+ * A null `windowId` activates the store's current single-window fallback
+ * (`#fallbackActiveId`), for a caller whose window is unknown.
  */
 export function activateWorkspaceInWindow(
   workspaces: Pick<WorkspaceStore, 'activate' | 'findOwningWindow'>,

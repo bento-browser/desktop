@@ -1867,9 +1867,9 @@
   // otherwise the spam can starve other startup work and the chrome
   // window's shell never paints (observed: blank chrome from infinite
   // retry loop). After this many failures, give up and load the URL
-  // WITHOUT the windowId param. The shell document then dispatches with
-  // __windowId=null and bento-tools falls back to legacy global semantics
-  // — degraded but still functional (matches pre-A.1 behaviour).
+  // without the bentoWindowId hash. The shell document then dispatches with
+  // __windowId=null and bento-tools uses its current single-window fallback
+  // (WorkspaceStore's #fallbackActiveId): degraded but still functional.
   const SET_FRAME_SRC_MAX_RETRIES = 20; // ~1s @ 50ms
   // The extension policy can register well after a slow cold start, so that
   // branch backs off (50 ms doubling to a 2 s ceiling) and only gives up after

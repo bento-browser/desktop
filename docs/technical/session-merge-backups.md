@@ -346,7 +346,8 @@ layout snapshot; workspace-level main width and strip scroll are separate
 
 `collectSnapshot` ends with `toPortableSnapshot`
 (`extensions/bento-tools/src/backup/portableSnapshot.ts`), so every export and
-auto-backup is something the validator accepts and a restore can open:
+auto-backup passes `validateExportSchema` (`extensions/_shared/export-schema.ts`,
+whose limits the normalizer imports) and a restore can open it:
 
 - An empty panel (bento-shell's `moz-extension://<uuid>/dist/panel-newtab.html`,
   whose origin differs per profile, or `about:newtab`) is written as
@@ -358,10 +359,27 @@ auto-backup is something the validator accepts and a restore can open:
   (`view-source:`, `data:`, an add-on page) is dropped; a dropped panel leaves
   `panelLayout` through `removePersistedPanel`, as a closed panel does, and its
   pin goes with it unless the pin's own URL can be opened.
+- A chooser whose owner panel was dropped is given to the first panel of its
+  top, as a read of the layout (`fromPersistenceRootNode`) does. Pitfall:
+  `removePersistedPanel` keeps the old owner when it takes that panel out of a
+  split top (panel A subdivided, then split into A and B over A's chooser, with
+  A dropped), and the validator refuses a chooser owner that is not a kept
+  panel, so without this step the whole backup fails to restore.
+- Over-limit counts are cut, keeping the first entries in order: 256
+  workspaces, 5,000 tabs per workspace and 20,000 in all (taken workspace by
+  workspace), 512 panels per workspace (a panel past the limit leaves the
+  layout like a dropped one), 512 pins per workspace and 10,000 saved panels.
 - Pins are renumbered from 0 per workspace in their current order (import adds
   them in array order and does not read `order`).
 - Tab titles, custom titles and saved-panel titles are clipped to the
-  validator's 4,096 characters.
+  validator's 4,096 characters, workspace names to 1,024 and workspace ids
+  to 256. A theme id or icon longer than 256 characters is dropped, since a
+  cut one names nothing.
+- Panel, pin and main widths are clamped to 1 to 10,000 px, the strip scroll
+  to 0 to 1,000,000 px and `createdAt` to 0 or more; a non-finite width or
+  scroll is dropped.
+- Settings overrides are kept one key at a time when the validator accepts
+  that key and value, so a setting another build does not know is left out.
 
 A stored backup restore runs `toPortableSnapshot` again before
 `validateExportSchema`, because auto-backups written before it existed can hold

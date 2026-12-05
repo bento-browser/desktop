@@ -83,9 +83,12 @@ draft state until Save dispatches `workspace/update`, while
 edited row. The shared `Workspace.icon` schema remains an optional string stored
 in `bento.workspaces`, and it holds only emoji: the picker writes only emoji, and
 `WorkspaceStore` passes every icon it takes in (stored workspaces, an imported
-Zen set, `create`, `update`) through `emojiIcon` (`workspaces/icon.ts`), which
-drops any other value, such as a Zen icon path, so the workspace shows its
-initial. The picker trigger shows the stored emoji in the emoji square, and the
+Zen set, `create`, `update`) through `emojiIcon` (`workspaces/icon.ts`). It
+keeps the trimmed value only when it is exactly one grapheme (`Intl.Segmenter`)
+and that grapheme is an emoji: flags, keycaps, ZWJ sequences and skin tones
+count, and a text-default symbol such as the copyright or trade mark sign
+counts only with U+FE0F. Any other value, such as a Zen icon path or text with
+an emoji in it, is dropped, so the workspace shows its initial. The picker trigger shows the stored emoji in the emoji square, and the
 overlaid clear button or a new pick replaces it. The emoji search field uses
 `slot={null}`, and the popover contains Escape so the first Escape closes only
 the icon picker before a second Escape can close the workspace editor dialog.

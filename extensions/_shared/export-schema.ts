@@ -9,13 +9,16 @@ import type {
 } from './protocol';
 import { isUiScale } from './ui-scale';
 
-const MAX_WORKSPACES = 256;
-const MAX_TABS_TOTAL = 20_000;
-const MAX_TABS_PER_WORKSPACE = 5_000;
-const MAX_PANELS_PER_WORKSPACE = 512;
-const MAX_PINNED_PANELS_PER_WORKSPACE = 512;
-const MAX_SAVED_PANELS = 10_000;
+export const MAX_WORKSPACES = 256;
+export const MAX_TABS_TOTAL = 20_000;
+export const MAX_TABS_PER_WORKSPACE = 5_000;
+export const MAX_PANELS_PER_WORKSPACE = 512;
+export const MAX_PINNED_PANELS_PER_WORKSPACE = 512;
+export const MAX_SAVED_PANELS = 10_000;
 const MAX_LAYOUT_ROOTS = 512;
+/** Upper bound of a panel, pin or main content width in CSS pixels; the lower bound is 1. */
+export const MAX_WIDTH_PX = 10_000;
+export const MAX_STRIP_SCROLL_PX = 1_000_000;
 const MAX_CUSTOM_PANEL_SIZES = 64;
 export const MAX_ID_LENGTH = 256;
 export const MAX_NAME_LENGTH = 1_024;
@@ -61,7 +64,7 @@ function isOptionalBoundedString(value: unknown, maxLength: number): boolean {
 }
 
 function isPanelWidth(value: unknown): boolean {
-  return value === undefined || isFiniteNumber(value, 1, 10_000);
+  return value === undefined || isFiniteNumber(value, 1, MAX_WIDTH_PX);
 }
 
 function isRatio(value: unknown): value is number {
@@ -273,12 +276,15 @@ export function validateExportSchema(raw: unknown): BentoExportSchema | null {
       panelKeys.add(panel.panelKey);
     }
 
-    if (workspace.mainWidthPx !== undefined && !isFiniteNumber(workspace.mainWidthPx, 1, 10_000)) {
+    if (
+      workspace.mainWidthPx !== undefined &&
+      !isFiniteNumber(workspace.mainWidthPx, 1, MAX_WIDTH_PX)
+    ) {
       return null;
     }
     if (
       workspace.stripScrollLeft !== undefined &&
-      !isFiniteNumber(workspace.stripScrollLeft, 0, 1_000_000)
+      !isFiniteNumber(workspace.stripScrollLeft, 0, MAX_STRIP_SCROLL_PX)
     ) {
       return null;
     }
