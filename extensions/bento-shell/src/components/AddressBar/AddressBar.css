@@ -92,7 +92,7 @@ html[data-bento-address-bar='true'] #root {
 
 /* Anchored: the popup is the sidebar address row grown (docs/technical/address-entry.md). Its
  * top-left corner is the row's, and it takes the row's border colour; the header below is the
- * row. Its radius is Mux's container radius, the command palette's (no override here); the row's
+ * row. Its radius is Mux's overlay radius, the command palette's (no override here); the row's
  * radius is kept only as the grow's start-frame clip radius. It never fades in here: chrome's host
  * fade is the open, and the grow (useAddressBarGrow.ts) replays on every open, so Mux's one-time
  * entry opacity and `data-entering` must not hide the start frame.
@@ -125,7 +125,7 @@ html[data-bento-address-bar='true'] #root {
   box-sizing: border-box;
   width: var(--bento-address-bar-fit-width);
   height: var(--bento-address-bar-fit-height);
-  border-radius: var(--muxui-semantic-shape-container-radius);
+  border-radius: var(--muxui-semantic-shape-overlay-radius);
   box-shadow: var(--muxui-semantic-elevation-modal);
   transform-origin: 0 0;
   pointer-events: none;
@@ -275,8 +275,8 @@ html[data-bento-address-bar='true'] #root {
 }
 
 /* The engine picker is a plain control in the header, not a field of its own, until it is
- * hovered, focused or open. */
-.bento-address-bar__toolbar--anchored
+ * hovered, focused or open: the search input beside it draws no field box either. */
+.bento-address-bar__toolbar
   .bento-address-bar__engine-trigger:not(
     :hover,
     :focus-visible,
@@ -360,8 +360,9 @@ html[data-bento-address-bar='true'] #root {
   }
 }
 
-/* Empty suggestions use the approved six-row density; the same list still scrolls
- * when chrome constrains the popup, or optional suggestions follow the groups. */
+/* Empty suggestions keep their groups tight: rows are Mux's one-line palette rows, and the
+ * same list still scrolls when chrome constrains the popup, or optional suggestions follow
+ * the groups. */
 .bento-address-bar__listbox--recents .muxui-command-palette__section {
   flex: 0 0 auto;
   margin: 0;
@@ -372,24 +373,10 @@ html[data-bento-address-bar='true'] #root {
   padding-block: var(--muxui-semantic-layout-inset-tight);
 }
 
-.bento-address-bar__listbox--recents .muxui-command-palette__item {
-  box-sizing: border-box;
-  min-block-size: 0;
-  margin: 0;
-  padding-block: var(--muxui-semantic-layout-inset-tight);
-}
-
-.bento-address-bar__listbox--recents .muxui-command-palette__item-content {
-  gap: 0;
-}
-
-.bento-address-bar__listbox--recents [data-kind='topSite'] .muxui-command-palette__item-content {
-  flex-direction: row;
-  align-items: baseline;
-  gap: var(--muxui-semantic-layout-action-gap);
-}
-
-.bento-address-bar__listbox--recents [data-kind='topSite'] .muxui-command-palette__item-title {
+/* One line, title then URL or action: a title up to half the row stays whole and the text
+ * after it gives way, and a longer title ends in an ellipsis at half, so the URL always shows.
+ * Mux's shrink ratio alone lets a long title push the URL out of a sidebar-width popup. */
+.bento-address-bar__listbox .muxui-command-palette__item-title {
   flex-shrink: 0;
   max-width: 50%;
 }

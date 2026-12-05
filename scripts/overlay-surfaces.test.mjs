@@ -1865,7 +1865,7 @@ test('merge palette then palette: the palette wins in both readiness orders', ()
 
     assert.equal(world.isShown('palette'), true);
     assert.equal(world.isShown('merge-palette'), false);
-    assert.deepEqual([...world.events.scrim], ['palette']);
+    assert.deepEqual([...world.events.scrim], [], 'the command palette dims no toolbar');
     assert.deepEqual(world.mergeOpenNonces(), [], 'the superseded nonce is never sent');
   }
 });
@@ -1900,11 +1900,41 @@ test('a shown palette closes when a cold merge palette is requested, not when it
   assert.equal(world.isShown('merge-palette'), true);
 });
 
-test('a ready palette opens synchronously', () => {
+test('a ready palette opens synchronously, without a toolbar scrim', () => {
   const world = warmWorld();
   world.showPalette();
   assert.equal(world.isShown('palette'), true);
-  assert.deepEqual([...world.events.scrim], ['palette']);
+  assert.deepEqual(world.events.scrimShown, [], 'not a modal: the toolbar is not dimmed');
+});
+
+test('Esc in the command palette frame is left to the document, which closes it itself', () => {
+  // The parent process sees the keys of a remote <browser> first. The document closes a row
+  // actions menu before the palette, so a shown palette whose frame has focus keeps its Esc.
+  const world = warmWorld();
+  world.showPalette();
+  assert.equal(world.pressEscape('bento-palette-frame'), false);
+  world.advance(1000);
+  assert.equal(world.isShown('palette'), true);
+
+  // The document's own close, its BENTO_CLOSE_PALETTE title, hides it.
+  world.titleChanged('bento-palette-frame', 'BENTO_CLOSE_PALETTE_1');
+  world.advance(1000);
+  assert.equal(world.isShown('palette'), false);
+
+  // With focus somewhere else in the window, chrome closes it.
+  world.showPalette();
+  assert.equal(world.pressEscape('bento-shell-frame'), true);
+  world.advance(1000);
+  assert.equal(world.isShown('palette'), false);
+});
+
+test('Esc in the command palette frame still cancels an open that waits for the document', () => {
+  const world = makeWorld();
+  world.showPalette();
+  assert.equal(world.pressEscape('bento-palette-frame'), true);
+  world.ready('palette');
+  world.advance(10_000);
+  assert.equal(world.isShown('palette'), false);
 });
 
 // ─── Settings palette ────────────────────────────────────────────────────────
@@ -2307,7 +2337,7 @@ test('an overlay over the Bookmarks view takes Esc first, and the view stays', (
   world.ready('palette');
   world.showBookmarksView();
   world.showPalette();
-  assert.equal(world.pressEscape('bento-palette-frame'), true);
+  assert.equal(world.pressEscape('bento-shell-frame'), true);
   world.advance(1000);
   assert.equal(world.isShown('palette'), false);
   assert.equal(world.isShown('bookmarks'), true);
@@ -4940,11 +4970,14 @@ test('Esc goes to the top-most shown overlay by stacking, for every overlay', ()
   assert.equal(menuOverConfirm.pressEscape('bento-menu-frame'), false);
   assert.equal(menuOverConfirm.isWorkspaceLayerShown('confirm'), true);
 
-  // The command palette (99999) opened over a confirmation (99998) closes first.
+  // The command palette (99999) opened over a confirmation (99998) closes first. Its document
+  // handles the Esc while its frame has focus, and the confirmation under it does not take it.
   const paletteOverConfirm = warmWorld();
   paletteOverConfirm.showConfirm(RID);
   paletteOverConfirm.showPalette();
-  assert.equal(paletteOverConfirm.pressEscape('bento-palette-frame'), true);
+  assert.equal(paletteOverConfirm.pressEscape('bento-palette-frame'), false);
+  assert.equal(paletteOverConfirm.isWorkspaceLayerShown('confirm'), true);
+  paletteOverConfirm.titleChanged('bento-palette-frame', 'BENTO_CLOSE_PALETTE_1');
   assert.equal(paletteOverConfirm.host('palette').style.opacity, '0');
   assert.equal(paletteOverConfirm.isWorkspaceLayerShown('confirm'), true);
   assert.equal(paletteOverConfirm.pressEscape(), true);

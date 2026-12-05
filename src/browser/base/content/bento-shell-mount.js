@@ -2619,8 +2619,8 @@
     }
     dismissMergePalette();
     dismissSettingsPalette();
+    // The command palette is not a modal: it leaves the toolbar undimmed (no toolbar scrim).
     openOverlay('palette', () => {
-      showOverlayToolbarScrim('palette');
       cancelMotion(host, 'hide');
       host.style.display = 'flex';
       host.removeAttribute('hidden');
@@ -2637,11 +2637,7 @@
   function hidePalette() {
     overlays.cancel('palette');
     const host = document.getElementById('bento-palette-host');
-    if (!host) {
-      hideOverlayToolbarScrim('palette');
-      return;
-    }
-    hideOverlayToolbarScrim('palette');
+    if (!host) return;
     host.style.opacity = '0';
     hideOverlayHostAfterFade(host);
   }
@@ -19347,8 +19343,8 @@
   // Chrome-side Esc handler, for focus anywhere in the chrome window. Capture phase so it wins
   // over any default handler. Esc follows what is on screen (topEscapeOverlay). Each overlay
   // keeps what Esc does to it: the welcome and the import card take it without closing (the
-  // onboarding is mandatory); the menu, Settings, the bookmark popup and the Bookmarks view
-  // handle their own once shown and focused; the rest close.
+  // onboarding is mandatory); the menu, the command palette, Settings, the bookmark popup and the
+  // Bookmarks view handle their own once shown and focused; the rest close.
   function attachPaletteEscListener() {
     window.addEventListener(
       'keydown',
@@ -19396,6 +19392,11 @@
           case 'merge-palette':
             return consume(hideMergePalette);
           case 'palette':
+            // Like Settings, the command palette document handles its own Esc while its frame has
+            // focus (an open row actions menu closes first; then the palette sends
+            // BENTO_CLOSE_PALETTE). Chrome takes Esc for an open still waiting for its document,
+            // and for focus left elsewhere in the window.
+            if (top.shown && targetId === 'bento-palette-frame') return;
             return consume(hidePalette);
           case 'bookmarks-popup':
             // The bookmark popup handles its own Esc while its frame has focus (an unsaved name is

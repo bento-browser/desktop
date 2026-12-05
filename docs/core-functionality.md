@@ -493,38 +493,59 @@ neutral surface colour instead of the workspace colour, near white in light mode
 near black in dark mode. Deleting a non-empty workspace uses
 Bento's confirmation dialog before closing its tabs.
 
-Chrome-level menus and modals should preserve visual context. A command palette,
-workspace editor, confirmation, or welcome dialog may draw its intended modal
-scrim, but the overlay page itself should not cover the browser with an opaque
-surface. Bento modal scrims cover the full chrome window, including the toolbar
-and address bar. Stacked modals add matching stacked toolbar scrim layers, so a
-confirmation opened over the workspace editor dims the native address bar by the
-same amount as the content behind it. The floating address/search bar is not a
-modal scrim; it leaves the native toolbar visible and does not dim or blur the
-content behind it.
+Chrome-level menus and modals should preserve visual context. A workspace editor,
+confirmation, or welcome dialog may draw its intended modal scrim, but the overlay
+page itself should not cover the browser with an opaque surface. Bento modal scrims
+cover the full chrome window, including the toolbar and address bar. Stacked modals
+add matching stacked toolbar scrim layers, so a confirmation opened over the
+workspace editor dims the native address bar by the same amount as the content
+behind it. The command palette and the floating address/search bar are not modal
+scrims; they leave the native toolbar and the page behind them undimmed.
 
 When several of these are open at once, Esc goes to the one on top: an open menu
 first, then a command palette over a confirmation, then the confirmation over the
 workspace editor. Nothing under the top one closes. The onboarding dialog still
 ignores Esc while it is on top.
 
-Open the command palette from the footer or with `Cmd/Ctrl+Alt+P`. It separates
+Open the command palette from the footer or with `Cmd/Ctrl+Alt+P`. It is a
+bar over the page, with no dimming behind it, led by a search field with a
+search icon. It separates
 normal tabs from side panels and lists the tabs and panels held by the current
 window; sidebar search finds them across regular workspaces, including those held by
 other windows. Choosing a tab opens
 that tab in the main content slot, switching to its workspace first when needed.
 Choosing a panel switches to the panel's workspace, scrolls the panel strip to
 that panel, and focuses the panel without moving it into the main content slot.
+With an empty search, the active workspace's pinned tabs in the window sit above the
+list under a Pinned header, as tiles (a favicon and a one-line name); Tab reaches them
+from the search field, Left and Right move between them, and clicking one or pressing
+Enter switches to that tab. While a tile has keyboard focus it looks selected, no row
+does, and the footer names the tile's action (Switch to tab, or Current tab); `Cmd+K`
+opens nothing there. A search lists pinned tabs with the other tabs.
 The command palette search field and command rows show clear hover, focus, and
 active states so mouse and keyboard navigation both have visible feedback: one
 highlight slides between rows, and the pointer and the arrow keys move that same
-highlight, so there is never a second one. Enter in the command palette runs the
-row you moved the highlight to, with an arrow, Home, End or Page key or by moving the pointer
-over the list; until then, and again after the search text changes, it runs the first row, so
-a row that lands under a resting pointer is never run by accident. The command palette, address bar and Settings
-palette use a darker row highlight in both colour modes. Rows
-include command titles, supporting descriptions, icons, and contextual metadata
-such as current/active markers or workspace shortcut hints where applicable.
+highlight, so there is never a second one. While the search field has focus one row is
+always selected, also at rest: the first row when the palette opens or is shown again
+after running a command, and again after the search text changes or Esc clears it,
+until an arrow, Home, End or Page key or a real pointer move over the list selects
+another. Enter runs the selected row. A row that lands under a resting pointer as the
+results change is never selected, so it is never run by accident. The command palette,
+address bar and Settings palette share one soft neutral row highlight in both colour
+modes. Rows are one line: a
+title followed by short muted details. Tab and panel rows show the site's favicon
+(a globe without one) and the site and workspace; workspace rows show the
+workspace's own mark in its colours, its tab count and its `Cmd+Option+number`
+shortcut; commands keep their icons. Only the selected row names what Enter does to
+it (Switch to tab, Current tab, Focus panel, Switch workspace, Current workspace,
+Run, Open, Open setting), and the footer repeats that action, beside an Actions
+`Cmd+K` hint when that row has actions. `Cmd+K` opens the actions menu of the
+selected row: for a tab, Switch to tab, Open in side panel (tabs of the
+active workspace), Pin tab or Unpin tab, Copy link (when the tab has an address) and
+Close tab; for a panel, Focus panel and Close panel. Running an action closes the
+palette, except Copy link, which closes only the menu. Wherever the focus is (the
+search field, a tile, Close, Clear or the actions menu), Esc closes an open actions
+menu first, then clears a typed search, then closes the palette.
 Command-palette search fields use a visible "Clear" button instead of an
 icon-only clear affordance. While you type, a Settings group lists the settings
 that match by name, category or search words (not in the empty palette, and without
@@ -596,12 +617,12 @@ mode, hovering the left edge of the browser window slides the collapsed rail
 over the page without pushing content; pressing the shortcut again restores the
 expanded sidebar.
 
-Opening the address entry with an empty field refreshes Recently Closed, Recent
-History, and Top Sites, in that order, with up to two rows each. Recently Closed
+Opening the address entry with an empty field refreshes Recently closed, Recent
+history, and Top sites, in that order, with up to two rows each. Recently closed
 contains tabs closed in the current window and reopens the selected native
 session, including its back/forward history. History and top-site rows navigate
-to their addresses. Recently Closed and Recent History rows show how long ago they
-happened (now, Nm, Nh or Nd), and a Recently Closed row shows Reopen while it is
+to their addresses. Recently closed and Recent history rows show how long ago they
+happened (now, Nm, Nh or Nd), and a Recently closed row shows Reopen while it is
 hovered or focused. Reopening an ordinary closed tab or pinned panel preserves
 its workspace, folder and custom title while they still exist. If its workspace
 was deleted, it joins the current window's workspace; deleted or moved folders
@@ -642,8 +663,8 @@ has moved the highlight, Enter opens the highlighted row instead, until the text
 again (the pointer does not count). With an empty field, Enter opens the highlighted row.
 If an empty workspace created from the workspace manager triggers the new-tab
 address/search bar, the workspace manager remains above it and keeps focus.
-History, Recent History and bookmark rows show a generic clock or bookmark icon;
-open tab, panel, Recently Closed, Top Sites and saved panel rows show the page's
+History, Recent history and bookmark rows show a generic clock or bookmark icon;
+open tab, panel, Recently closed, Top sites and saved panel rows show the page's
 favicon when it has one.
 
 ### Main content
@@ -1286,17 +1307,20 @@ Pointer gestures:
 
 ### Command palette
 
-The palette lists these commands by group:
+The palette lists these rows by section, in this order with an empty search (a search
+orders the rows by how well they match):
 
-- Navigation: Open Settings, Open Bookmarks (while the Bookmarks manager is on, in a
-  regular window) and Open Bento Privacy Settings.
+- Pinned tiles (above the list, empty search only): the active workspace's pinned tabs
+  in the window.
+- Tabs and Panels: the current window's tabs and side panels, by title with the site
+  and workspace. The site is searchable too.
+- Workspaces (regular windows only): each workspace by name with its tab count; Enter
+  switches to it.
+- Commands: New tab, Close current tab, Reload current tab, Pin or Unpin current tab,
+  Add current tab to side panels, Close all side panels, Open Settings, Open Bookmarks
+  (while the Bookmarks manager is on, in a regular window), Open Bento Privacy
+  Settings, and in regular windows Merge browser session and New workspace.
 - Settings: the settings that match the query, only while typing.
-- Workspaces (regular windows only): Switch to the name of each other workspace, shown
-  as Current workspace for the current one, and New workspace.
-- Tabs and Panels: the current window's tabs and side panels.
-- Actions: New tab, Close current tab, Reload current tab, Pin or Unpin current tab,
-  Add current tab to side panels, Merge browser session (regular windows only) and
-  Close all side panels.
 
 New tab opens a blank tab at once, unlike the New menu's New tab, which opens address
 entry. Close all side panels removes every side panel from the active workspace:

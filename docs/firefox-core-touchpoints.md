@@ -647,8 +647,8 @@ The source review covered every active touchpoint:
   sidebar's right edge as the sidebar is resized, mounts a shared modal
   toolbar scrim as a top-layer manual popover so native toolbar/urlbar controls
   do not paint above Bento modal scrims, leaves that toolbar scrim disabled for
-  the floating address bar, keeps the address palette on an opaque neutral
-  CommandPalette surface without content scrim or chrome-side frost capture,
+  the floating address bar and the command palette, keeps the address palette
+  on an opaque neutral CommandPalette surface without content scrim or chrome-side frost capture,
   reads global clipboard text for empty new-tab address opens, only while
   Firefox's `browser.urlbar.suggest.clipboard` pref is true, and forwards only
   validated `http`/`https` clipboard URL specs into the extension frame,
@@ -987,9 +987,9 @@ The source review covered every active touchpoint:
   search-mode switcher popup inherit Bento token colors in light and dark modes,
   verify notification bars such as the popup-blocked banner inherit Bento token
   colors in light and dark modes,
-  verify command palette, manual browser-session merge, edit-workspace, confirm,
+  verify manual browser-session merge, edit-workspace, confirm,
   and first-run welcome scrims cover the full chrome window including the address
-  bar, verify the sidebar merge card opens the merge palette, refreshes
+  bar, verify the command palette does not dim the native toolbar/address bar, verify the sidebar merge card opens the merge palette, refreshes
   sources on every open, closes on Esc or close action, and never leaves the
   command palette and merge palette visible at the same time, verify the rail
   merge card's tooltip (`BENTO_RAIL_TOOLTIP`, shown in the panel navigator tooltip
@@ -1105,8 +1105,8 @@ document`), then in a built app open the command palette, address bar, a sidebar
   workspaces (the workspace palette opens, the layers host fades out), Delete from
   the workspace palette (the confirmation opens over it and the palette stays);
   `Cmd+Alt+P` with the confirmation open shows the command palette above it, and
-  Esc closes the palette first; a click outside the edit dialog closes it, a click
-  outside the confirmation does not; repeat in a private window and a second
+  Esc closes the palette first (its document closes it; the confirmation stays);
+  a click outside the edit dialog closes it, a click outside the confirmation does not; repeat in a private window and a second
   window, and switch the colour mode with each layer open.
 - Host presentation gate (2026-10-31): `setFrameSrc` merges a hosted-overlay hint
   into the existing hash; hidden shell overlays default to unpresented before
@@ -1420,8 +1420,9 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   `event.target`. The capturing Esc listener (`attachPaletteEscListener`) therefore returns
   for a key whose target is `bento-settings-palette-frame` and lets the document step back,
   and consumes it only for an open waiting for its document or with focus elsewhere in the
-  window. If a Firefox update delivers such keys differently (a different target, or only
-  after the document), Esc would close Settings from every stage again or never reach
+  window. The command palette (`bento-palette-frame`) follows the same rule, so its document
+  closes an open row actions menu before the palette. If a Firefox update delivers such
+  keys differently (a different target, or only after the document), Esc would close Settings from every stage again or never reach
   chrome. The registry entry `remote <browser> key events reach the parent first` checks
   that `EventStateManager::HandleCrossProcessEvent` still forwards keyboard events with
   `SendRealKeyEvent`; the order itself is only visible at runtime, so after a Firefox bump
@@ -4264,7 +4265,7 @@ below is generated; edit the registry, then run
 | `DOMWindowClose` | source (engine only) | Chrome-only event the window receives before a script close (window.close(), windows.remove, Cmd+Shift+W after WindowIsClosing) tears it down, and on a quit. Nothing after it can cancel the close once it passes, so the window's live tabs are handed to a window that stays here. | `attachWindowCloseHandover`, `handOverTabsBeforeClose` | `dom/base/nsGlobalWindowOuter.cpp:6140` |
 | `BrowserElementParent DOMWindowClose` | source (engine only) | A tab's window.close() reaches the chrome window as a DOMWindowClose that bubbles from the browser element and is not cancelable. Bento acts only on one targeted at the window; notePageClose records the tab that asked, which is not handed over when the tabbrowser then closes the window for it (the window's only tab). | `notePageClose`, `handOverTabsBeforeClose` | `toolkit/actors/BrowserElementParent.sys.mjs:25` |
 | `window.onclose WindowIsClosing` | source (engine only) | The OS close button dispatches a cancelable close event, answered by window.onclose = WindowIsClosing (closing-tabs warning, beforeunload prompts). Bento adds its own listener after that handler and acts only when the event is not already cancelled. | `attachWindowCloseHandover`, `handOverTabsBeforeClose` | `browser/base/content/browser-main.js:44` |
-| `remote <browser> key events reach the parent first` | source (engine only) | The chrome process sees a key event for a remote <browser> before that browser's document does: EventStateManager dispatches it in the parent, with the <browser> element as event.target, and only then forwards it to the child with SendRealKeyEvent. The capture-phase Esc listener relies on this to skip an Esc aimed at the Settings frame (event.target.id) and leave it to the Settings document; if the order changed, it would either miss the frame or consume Esc for every stage. | `attachPaletteEscListener` | `dom/events/EventStateManager.cpp:2311` |
+| `remote <browser> key events reach the parent first` | source (engine only) | The chrome process sees a key event for a remote <browser> before that browser's document does: EventStateManager dispatches it in the parent, with the <browser> element as event.target, and only then forwards it to the child with SendRealKeyEvent. The capture-phase Esc listener relies on this to skip an Esc aimed at the Settings or command palette frame (event.target.id) and leave it to that document; if the order changed, it would either miss the frame or consume Esc for every stage. | `attachPaletteEscListener` | `dom/events/EventStateManager.cpp:2311` |
 | `DOMWillOpenModalDialog` | source (engine only) | Chrome-only bubbling event that PromptParent fires on the prompting <browser> (on its Window for a prompt in this process) just before a prompt opens, the Leave page prompt of a tab or window close included. Tab-modal prompts are drawn inside the page's .browserSidebarContainer, which the Bookmarks view hides, so the window listens in the capture phase and, for a browser the window shows, closes the view at once (no fade, no focus move) and cancels a pending open; the event comes before the dialog exists. A prompt of a background tab is left alone and looked at again after the event: tabbrowser's own capture listener for it (Tabbrowser.sys.mjs) selects the tab of a Leave page prompt right after Bento's, firing TabSelect before TabDialogBox sets tabDialogShowing, so by the second look that tab is shown and has the attribute. | `attachBookmarksViewDialogListener`, `closeBookmarksViewForDialog` | `browser/actors/PromptParent.sys.mjs:207` |
 | `dialogopen` | source (engine only) | Bubbling event SubDialog dispatches on a dialog's overlay once it is sized and shown, after TabDialogBox set tabDialogShowing. Every tab dialog fires it, also those that fire no DOMWillOpenModalDialog (print preview, share, screenshots), so the Bookmarks view closes for any dialog whose overlay sits in the .browserSidebarContainer of a browser the window shows. A window-level dialog (gDialogBox) is outside that container and leaves the view open, and so does a dialog of a background tab. | `attachBookmarksViewDialogListener`, `closeBookmarksViewForDialog` | `toolkit/modules/SubDialog.sys.mjs:501` |
 | `tabDialogShowing` | source (engine only) | Attribute on a <browser> while its TabDialogBox has a dialog open, tab-modal prompts and content prompts included: _onFirstDialogOpen sets it when the first dialog opens and _onLastDialogClose removes it with the last. Firefox reads it for the selected browser the same way (popup notification suppression, tab-switch focus). The Bookmarks view refuses to open while a browser the window shows has it, cancels a pending open at its reveal, and closes when a tab that has it is selected (TabSelect) or joins the split view, because the prompt is drawn in the .browserSidebarContainer that the view hides. Firefox focuses an existing dialog on selection and fires no dialog event for it. | `isTabDialogShowing` | `browser/base/content/browser.js:4599` |

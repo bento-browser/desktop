@@ -7,7 +7,7 @@ export interface OpenAddressRow {
   kind: OpenAddressRowKind;
   title: string;
   subtitle: string;
-  group: 'Open Tabs' | 'Open Panels';
+  group: 'Open tabs' | 'Open panels';
   tabId: number;
   workspaceId?: string;
   url?: string;
@@ -82,8 +82,8 @@ export function buildOpenRows({
       id: isPanel ? `panel:${activeWorkspaceId}:${tab.id}` : `tab:${tab.id}`,
       kind: isPanel ? 'panel' : 'tab',
       title,
-      subtitle: isPanel ? 'Focus Panel' : 'Switch to Tab',
-      group: isPanel ? 'Open Panels' : 'Open Tabs',
+      subtitle: isPanel ? 'Focus panel' : 'Switch to tab',
+      group: isPanel ? 'Open panels' : 'Open tabs',
       tabId: tab.id,
       keywords: isPanel ? ['panel', title] : ['tab', title],
       favIconUrl: tab.favIconUrl,

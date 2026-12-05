@@ -703,7 +703,7 @@ export const MEMBERS = [
     how: 'listens',
     probe: 'E',
     sites: ['attachPaletteEscListener'],
-    use: "The chrome process sees a key event for a remote <browser> before that browser's document does: EventStateManager dispatches it in the parent, with the <browser> element as event.target, and only then forwards it to the child with SendRealKeyEvent. The capture-phase Esc listener relies on this to skip an Esc aimed at the Settings frame (event.target.id) and leave it to the Settings document; if the order changed, it would either miss the frame or consume Esc for every stage.",
+    use: "The chrome process sees a key event for a remote <browser> before that browser's document does: EventStateManager dispatches it in the parent, with the <browser> element as event.target, and only then forwards it to the child with SendRealKeyEvent. The capture-phase Esc listener relies on this to skip an Esc aimed at the Settings or command palette frame (event.target.id) and leave it to that document; if the order changed, it would either miss the frame or consume Esc for every stage.",
     at: [FF.eventStateManager, 'remote->SendRealKeyEvent\\(\\*keyboardEvent\\)', 2311],
   },
   {

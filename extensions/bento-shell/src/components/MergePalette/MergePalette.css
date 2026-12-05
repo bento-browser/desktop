@@ -2,7 +2,9 @@
  * so Bento's popup sizing and in-palette import overlay overrides stay
  * unlayered with scoped selectors. */
 
-.muxui-command-palette__popup {
+/* Scoped to this palette's popup: all shell CSS ships as one sheet, so a bare popup selector
+ * would size every palette. */
+.muxui-command-palette__popup:has(> .bento-merge-palette__dialog) {
   width: min(var(--bento-command-palette-width), var(--bento-command-palette-max-inline));
   height: min(var(--bento-command-palette-height), var(--bento-command-palette-max-block));
 }
@@ -183,8 +185,10 @@
   overflow-wrap: anywhere;
 }
 
+/* Mux's footer is a row of hints with no space-between, so Close takes the end itself. */
 .muxui-command-palette__popup .bento-merge-palette__close-button {
   flex: 0 0 auto;
+  margin-inline-start: auto;
 }
 
 @layer bento.components {

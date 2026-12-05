@@ -27,14 +27,19 @@ the overlay paints. Subscribe to stable store references such as
 `usePanelsStore((s) => s.byWorkspace)` and derive object arrays with `useMemo`.
 
 Palette command records carry Mux UI `title`, `subtitle`, `keywords`, `group`,
-`shortcut`, and `action` fields. The full command palette remains title-oriented
-even though `TabSnapshot.url` exists for address autocomplete; do not add URL
-matching here unless the command-palette UX is intentionally widened.
+`shortcut`, and `action` fields, plus Bento's `kind`, `actionLabel`, the row mark
+(`favIconUrl`, `workspace` or `icon`) and the optional Cmd+K `menu`. `buildCommands`
+(pure, tested in `CommandPalette.test.tsx`) makes them from the store reads in
+`usePaletteData`; `useCommands` memoizes it. A tab or panel row's `subtitle` is
+"host · Workspace" (`hostOf(TabSnapshot.url)` for http and https only, the workspace
+name only when known), and Mux's default filter matches the subtitle, so the host is
+searchable. Full URLs are not: do not add URL matching here unless the command-palette
+UX is intentionally widened.
 
 Commands that act on chrome write a `BENTO_*` sentinel through `sendChromeTitle`
 from the palette overlay document, and the mount script routes it in
 `handlePaletteFrameTitle` (`bento-palette-frame`): the Settings commands send
-`BENTO_OPEN_SETTINGS_` and `BENTO_OPEN_SETTINGS_PRIVACY_`, and the Actions-group
+`BENTO_OPEN_SETTINGS_` and `BENTO_OPEN_SETTINGS_PRIVACY_`, and the Commands-group
 "Merge browser session" command sends `BENTO_OPEN_MERGE_PALETTE_`. That handler
 accepts the merge title from the palette frame as well as from the shell frame,
 and `showMergePalette()` dismisses the command palette itself. The Settings
@@ -72,27 +77,174 @@ to the mount script's `SETTINGS_BACK_TO_PALETTE_PREFIX` by `settings-palette/tit
 the settings-frame title handler calls `showPalette()`, which dismisses Settings. The command
 palette document stays loaded, so it shows with the query it had.
 
+### Structure: tiles, rows, footer
+
+From top to bottom inside the Mux popup (`CommandPalette.tsx`):
+
+- The search field (`size` md; Mux's input is `text-l` at every size), led by a lucide
+  search icon (`BentoIcon` md in a `--muxui-command-palette-icon-box` span, the address
+  bar's pattern of a span inside `CommandPalette.SearchField`); the field's start padding
+  is the list's inset plus the row's (twice `inset-small`), so the icon sits in the rows'
+  icon column.
+- Pinned tiles, only while the query is empty and the window has some: a "Pinned"
+  header (Mux's `SectionHeader` part outside the list, `aria-hidden` since the toolbar
+  names itself, with the list's inset as a margin so it lines up with the list's
+  headers), then a public Mux `Toolbar` (`aria-label="Pinned tabs"`) of ghost `Button`s,
+  each a favicon square and a one-line label. `pinnedTilesFor` picks the active workspace's pinned tabs in this
+  window, in tab order, without panels (the sidebar's pinned run); `buildCommands` leaves
+  those tabs out of the Tabs section while the tiles show them, and lists them as tabs
+  in a search. A tile dispatches `tab/activate` and closes. The tiles are outside the Mux
+  `ListBox`, because its arrow navigation cannot move over a row of tiles followed by
+  full-width rows: React Aria's toolbar gives Left and Right between tiles, Tab enters the
+  row from the field (after Close) and leaves it. The toolbar's surface, border and
+  button sizing are reset in `CommandPalette.css`, and the tile's stacking targets the
+  button's public `__label` part, which wraps its children.
+- The `ListBox`, in sections Tabs, Panels, Workspaces, Commands, then Settings while
+  searching (Mux's grouping keeps first-seen order, so a ranked search can reorder
+  them). Each row is an `Item` with a leading mark in `ItemIcon` (the `Favicon`
+  primitive for tabs and panels, a Mux `Avatar` in the workspace's own theme scope for
+  workspaces, a lucide icon for commands), `ItemTitle` and an optional
+  `ItemDescription`, `ItemMeta` (the workspace shortcut, or "Current" on the current tab)
+  and an `ItemAction` with the row's `actionLabel`. Mux shows `ItemAction` only on the
+  focused row and hides that row's `ItemMeta` meanwhile; the focused row is the row Enter
+  runs (see "The row Enter runs" below). Each `Item` carries
+  `data-command-id`, which React Aria's DOM filter passes through, so the focused
+  option maps back to its command.
+- The `Footer`: a hint with the target's `actionLabel` and an Enter key cap, and an
+  "Actions" `Cmd+K` hint when the target is a row with a `menu` (`footerHints`). While
+  the actions menu is open it owns Enter, so the footer shows only the Actions hint, the
+  menu's anchor: the same span as before the menu opened, since the Enter hint is a
+  separate earlier child, so the popup does not move. Otherwise the target is the pinned
+  tile holding DOM focus (Switch to tab, or Current tab for the active tab; no Actions
+  hint), else the focused row. A
+  `MutationObserver` on the list's `data-muxui-state-focused` keeps `focusedId` for the
+  footer, and a document `focusin` listener keeps the focused tile (`data-tile-id`); key
+  handlers read the DOM directly. The footer stays while there are results, with no
+  hints when nothing is focused (focus on Close or Clear), so the bar keeps its height.
+
+### The row Enter runs
+
+The focused row is the row Enter runs, so the slab, the row's `ItemAction`, the footer and
+Enter all follow Mux's virtual focus. `CommandPalette.Content` sets `autoFocusFirst` (a Mux
+prop): while the search input has DOM focus, the first enabled row is focused when the
+list mounts and after each query change (typed, deleted, cleared by Clear or Esc), and the
+focus follows whatever row is first as data arrives, until an arrow key or the pointer
+moves it; a caret move (ArrowLeft, ArrowRight) or a press in the input keeps the row.
+React Aria's own Autocomplete does less (its `disableAutoFocusFirst`, default off,
+focuses the first row only after typed text, and clears the focus after a deletion, a
+paste, a query the application sets, a caret move or a press in the input), which is why
+Mux owns this. Mux applies the reset
+only while the input has DOM focus, because the Autocomplete moves DOM focus back to the
+input when a row takes virtual focus; with focus on a tile, Close, Clear or the actions
+menu the reset waits for the input's next focus. Enter is Mux's: the Autocomplete
+activates the focused row, and Bento has no Enter handler.
+
+What keeps a resting pointer out (the rule under "Enter and the highlighted row"):
+
+- `useRowHighlight(undefined, hoverRearmKey(query, menuOpen))` closes the list's hover
+  gate again on each query change and as the actions menu opens and closes (`rearmOn`).
+  Rows that move under a stationary pointer as the results change, or that the closing
+  menu uncovers, get a synthesized `pointerover` (Firefox) or a fake mouse move
+  (Chromium), which the closed gate stops before React; the first real movement reopens
+  it and hands the hover to the row under the pointer. Without the rearm, a gate opened by
+  an earlier real move (also one over the open menu: the tracker is per document) lets
+  `tellPointer` restore pointer modality, and that row would take the focus and Enter.
+- `close()` remounts the `ListBox` (`key={listKey}`), so the next show starts on the
+  first row with a fresh, closed gate. Chrome hides the frame without unmounting, and the
+  window `focus` handler refocuses the input, which applies a reset that waited (a
+  command run from a tile).
+
+Checked in Chromium and Playwright's Firefox against Ladle (Default story): at rest;
+ArrowDown from rest lands on row 2; Enter runs the focused row (the shell-bus action); a
+real move onto row 3, then typing with the pointer resting there and a dispatched
+`pointerover` on the row under it, keeps the first result focused; Esc clearing a query;
+`close()` then a window `focus`, also after a tile ran; Esc from a tile, Close, Clear, the
+input and the open actions menu. Not yet in the built browser.
+
+Workspace marks render each workspace's theme scope (`getThemeScopeAttributes` with the
+resolved colour scheme), so `CommandPalette.tsx` keeps those theme sheets attached with
+`useThemeSheets` for the listed workspaces. `themeScopeSheets.test.ts` requires the call
+in the file that renders the scope; registering the sheets in `palette/main.tsx` alone
+fails it.
+
+### Scrimless and opaque
+
+The command palette is not a modal: `showPalette()` does not take the toolbar scrim
+(`showOverlayToolbarScrim`), so the native toolbar and address bar are not dimmed while
+it is open. The merge, workspace and Settings palettes, the confirmation, edit-workspace
+and the welcome still own it. In the document, `CommandPalette.Backdrop` keeps
+`dismissable` without `scrim` (Mux's default is transparent; the backdrop still covers
+the frame, so an outside press dismisses), and `CommandPalette.Popup` is Mux's default
+opaque popup.
+
+Pitfall: the popup cannot blur the page. With `translucent` (Mux's `__popup--translucent`),
+the built browser computed `backdrop-filter: blur(12px) saturate(1.24)` over a background at
+alpha 0.44, yet a screen capture showed the page's text crisp and readable through the
+popup: the filter blurred nothing, and the transparent fill only made the rows harder to
+read over the page. Do not set `translucent` on this popup.
+
+The popup's size rule is scoped to this palette
+(`.muxui-command-palette__popup:has(> .bento-command-palette__dialog)`): every palette
+uses the Mux popup class and the shell's CSS ships as one sheet, so the former unscoped
+rule sized the other palettes too. Width is `--bento-command-palette-width` (40rem);
+height is `auto` up to `--bento-command-palette-height`, which the Settings and merge
+palettes keep as their fixed height.
+
+### Cmd+K actions menu
+
+Firefox binds accel+K to `key_search` (`Tools:Search`), a key with no `reserved`
+attribute, so a focused remote palette document gets the key first. The document's
+keydown `preventDefault()` stops the shortcut: the child drops the keypress and the
+parent ignores the stopped reply. After a Firefox update, check that `key_search` is
+still not reserved.
+
+The listener is a capturing `keydown` on the window, so it sees Cmd+K wherever the
+focus is (search field, a tile, Close, the open menu), and it calls `preventDefault()`
+on every Cmd+K, also for a row with no menu. With the menu closed it opens a public Mux
+`Menu` (controlled `open`, `anchorRef` on the footer's Actions hint, `placement`
+top-end) for the focused row, captured at that moment; with the menu open it closes it.
+A focused tile (or Close, Clear) leaves no row focused, so Cmd+K opens nothing there,
+matching the footer, which shows no Actions hint for a tile.
+Tabs offer Switch to tab (`tab/activate`), Open in side panel (`panel/add`, only for a
+tab of the active workspace, since `panel/add` adds to the active workspace), Pin tab or
+Unpin tab (`tab/togglePin`), Copy link (`navigator.clipboard.writeText`, inside the menu
+item's activation, which the Clipboard API needs; only with a URL) and Close tab
+(`tab/close`); panels offer Focus panel (`panel/focus`) and Close panel (`tab/close`);
+workspaces and commands have no menu. Running an item closes the palette, except Copy
+link (`keepsPaletteOpen`), which closes only the menu.
+
+The `Menu` is rendered inside the palette's `Popup`, so the dialog's focus scope and
+React Aria's overlay stack treat it as nested: Esc reaches the menu first and closes
+only it, and the focus returns to the element that had it when the menu opened (the
+search field) once the menu's exit has played, and the Autocomplete puts the virtual
+focus back on the row. Checked in Chromium and Playwright's Firefox against Ladle (Esc
+closes the menu, the query stays, the input has the focus and the row is focused again).
+
 ### Row highlight
 
 The command palette, address bar and Settings palette share one highlight
 (`components/primitives/useRowHighlight.ts`, `RowHighlight.css`): rows paint no fill of their
 own, and the list carries a single slab, a pseudo-element of the scrolling list, that slides
 (transform and block/inline size at half the Mux `state` duration, 125 ms in rc.6, with the
-same spring easing) to the row holding the virtual focus. Colour and opacity keep the full
+same spring easing) to the row holding the virtual focus. Its radius is Mux's `--muxui-semantic-control-radius`, the palette row's own,
+so the slab is the row's shape. Colour and opacity keep the full
 state pair (250 ms in rc.6), including coordinated mode fades. First placement and stage
 changes are instant; reduced motion disables the transition.
-The hook only measures: a `MutationObserver` on `data-muxui-state-focused` writes the row's box
-into `--bento-row-highlight-*` custom properties, from `offsetTop` and `offsetLeft` so the
+The hook only measures: a `MutationObserver` on `data-muxui-state-focused` (or the
+attributes the caller's selector names) writes the row's box into `--bento-row-highlight-*`
+custom properties, from `offsetTop` and `offsetLeft` so the
 popup's enter transform does not skew it. The slab anchors at the physical `left: 0` because
 those offsets are physical: a logical inline-start anchor sat at the right edge in RTL, shifted by
 the row's offset (`RowHighlight.test.ts` keeps the rule). Pointer hover moves that same focus through React
 Aria's `shouldFocusOnHover` (passed as a props object, `FOCUS_ON_HOVER`), so the pointer
-and the keyboard never show two highlights. Its colour is `--bento-palette-highlight-bg`
-(light neutral-30, pressed neutral-40; dark neutral-14, pressed neutral-18), resolved at each
-explicit theme scope for a darker fill in both modes. Higher semantic neutral steps darken
-light mode but lighten dark mode. The slab takes its height from the row
+and the keyboard never show two highlights. Its colour is `--bento-palette-highlight-bg`,
+Mux's palette focus fill (`--muxui-item-focus-bg`, neutral-16, in both modes), pressed
+`--bento-palette-highlight-pressed-bg` (neutral-20, Mux's press step), resolved at each
+explicit theme scope. The semantic neutral steps darken light mode and lighten dark mode,
+so one step reads as a step off the surface in both. The light fill was neutral-30, much
+heavier than the approved mock. The slab takes its height from the row
 (`offsetHeight`), so rows of different heights need nothing more: the Settings palette's
-two-line option rows and the focused protection level, which grows by its benefits and
+described option rows and the focused protection level, which grows by its benefits and
 caveats, make the slab change size as it moves, on the same half-duration geometry timing.
 
 Pitfalls:
@@ -132,8 +284,10 @@ Pitfalls:
   - When the gate opens, the hover the stopped events never made is made: a synthetic
     `pointerover` on the row under the pointer (`elementFromPoint`), so it takes the focus at
     once, also when the pointer only moved a pixel inside it.
-    The command palette keeps its hover: its list is one element that opens on the first real move,
-    and under a pointer already in place no row takes the focus until then.
+    The command palette's list is one element whose rows change in place, so it closes its gate
+    again on each query change and as its actions menu opens and closes (`useRowHighlight`'s
+    `rearmOn`) and remounts on `close()`; under a pointer already in place the first row keeps the
+    focus until the first real move. `RowHighlight.test.ts` covers the rearm.
     `scripts/check-palette-hover.mjs` runs these cases in Chromium against Ladle (not in CI); the
     tracker's logic is in `pointerGate.test.ts`.
 - Rows must sit above the slab (`position: relative`, also the section headings), or the
@@ -156,6 +310,24 @@ said "Esc back". Chrome now takes Esc for the Settings host only for an open sti
 for its document, or when the event's target is not `bento-settings-palette-frame`
 (focus left elsewhere in the window); otherwise it returns and the document steps back or
 clears a search, and closes from its first list.
+
+The command palette follows the Settings rule. Chrome's capture-phase Esc listener takes
+Esc for the palette only for an open still waiting for its document, or when the key's
+target is not `bento-palette-frame`. Otherwise it returns, and the document handles Esc:
+an open row actions menu closes first, a typed query is cleared, and an empty query
+closes the palette through `BENTO_CLOSE_PALETTE`. Consuming Esc in chrome would close the
+palette under an open row menu. In the document, a capturing window `keydown` listener
+lets Esc through only while the menu is open (React Aria gives it to the topmost
+overlay, the menu). Otherwise it owns the key (`preventDefault`, `stopPropagation`):
+a typed query is cleared, and an empty query calls `close()`, which writes the parent's
+close title.
+
+Pitfall: letting an empty-query Esc through to the modal did not close the palette in
+Chromium after an Esc had cleared a query: something before the modal took the key. The
+likely taker is React Aria's SearchField, whose own value the controlled clear does not
+reset (not confirmed). Do not rely on the SearchField's or the modal's Esc here. A query
+cleared this way (or by Clear) focuses the first row again through Mux's `autoFocusFirst`
+(before it, the Autocomplete kept the row it had, and the next arrow key moved from there).
 
 How to test it: key events sent inside the content process (a frame script, `content`
 `dispatchEvent`) skip the chrome listener and cannot show this. Send the key from the
@@ -201,29 +373,30 @@ its value) runs.
 Mux wraps the search field in a React Aria Autocomplete, which keeps virtual focus on one
 row and publishes it as the input's `aria-activedescendant`. `CommandPaletteInput` calls
 our `onKeyDown` first and skips its own handling when the event is default-prevented; its
-handling is what activates the highlighted row on Enter. Both palettes therefore answer
-Enter through `enterActivatesHighlight` (`components/primitives/enterOnHighlight.ts`):
-when it is true the handler returns without preventing default and Mux opens the row.
+handling is what activates the highlighted row on Enter.
 
-`aria-activedescendant` alone cannot tell a row the user chose from one the list chose:
-the Autocomplete highlights the first result while the user types, and hover moves the
-highlight, including a row that lands under a resting pointer. Each palette therefore
-records whether the user moved the highlight on purpose since the query last changed and
-passes it as `moved`; a row is Mux's only when `moved` is set and the row is still in the
-document. `movesHighlight` is the key test: ArrowUp, ArrowDown, Home, End, PageUp and
-PageDown (the keys React Aria's list navigation moves focus with), with no Alt, Ctrl, Meta
-or Shift held (Cmd+ArrowDown is not navigation) and outside IME composition.
+The rule for both palettes: a row that lands under a resting pointer (Firefox synthesizes
+`pointerover` when content shifts, never `pointermove`) must not become the Enter row;
+only a real pointer move or a navigation key moves it.
 
-- Command palette: `moved` is set by one of those keys or by a real pointer move over the
-  list (a trusted `pointermove` whose target is inside the list, from a capturing
-  document listener), and cleared by `changeQuery` (typing and Clear) and by `close()`.
-  Window focus does not clear it: arrowing to a row, switching apps and returning keeps
-  the choice. Chrome hides the palette without calling `close()` for the toggle shortcut
-  and an outside click, so the flag then survives a reshow, which is fine: the highlight
-  survives too, so Enter runs the row the user can see, and typing clears the flag
-  (the text is selected on reshow). Without `moved`, Bento runs `filteredCommands[0]`
-  itself, as before.
-- Address bar: `moved` is set by those keys only (the pointer is ignored) and cleared by
+- Command palette: the focused row is the Enter row (see "The row Enter runs"), and Bento
+  adds no Enter handler. Mux's `autoFocusFirst` focuses the first row at rest and after
+  each query change; the list's hover gate, closed again on each query change and as the
+  actions menu opens and closes, and new on each `close()`, keeps a resting pointer from moving that focus. Window focus does not
+  reset it: arrowing to a row, switching apps and returning keeps the choice. Chrome
+  hides the palette without calling `close()` for the toggle shortcut, so the row then
+  survives a reshow, which is fine: Enter runs the row the user can see, and typing
+  focuses the first result (the text is selected on reshow).
+- Address bar: answers Enter through `enterActivatesHighlight`
+  (`components/primitives/enterOnHighlight.ts`): when it is true the handler returns
+  without preventing default and Mux opens the row. `aria-activedescendant` alone cannot
+  tell a row the user chose from one the list chose (the Autocomplete highlights the first
+  result while the user types), so the bar records whether the user moved the highlight
+  since the query last changed and passes it as `moved`; a row is Mux's only when `moved`
+  is set and the row is still in the document. `movesHighlight` is the key test: ArrowUp,
+  ArrowDown, Home, End, PageUp and PageDown (the keys React Aria's list navigation moves
+  focus with), with no Alt, Ctrl, Meta or Shift held (Cmd+ArrowDown is not navigation)
+  and outside IME composition. The pointer is ignored, and `moved` is cleared by
   `changeQuery` and on each open. Without `moved`, typed text submits.
 
 Pitfalls:
@@ -231,10 +404,10 @@ Pitfalls:
 - Do not run `palette.filteredCommands[0]` (or the synthetic row) from `onKeyDown` and
   call `preventDefault` unconditionally: Mux then never sees Enter, and the first row
   wins over an arrowed-to later row. This was the bug in both components.
-- Do not let the highlight alone choose the row in the command palette. Opening it with
-  the keyboard while the pointer is parked over the list, then typing and pressing Enter,
-  would run whatever row the filtered list put under the cursor (Close all side panels,
-  say), because hover moves the highlight. Gecko reports the element under a stationary
+- Do not let hover from a synthesized boundary event move the command palette's focus.
+  Opening it with the keyboard while the pointer is parked over the list, then typing and
+  pressing Enter, would run whatever row the filtered list put under the cursor (Close all
+  side panels, say), because hover moves the focus and the focus is the Enter row. Gecko reports the element under a stationary
   pointer after a layout change through a synthesized move
   (`PresShell::ProcessSynthMouseOrPointerMoveEvent`, a `ePointerMove` with
   `WidgetMouseEvent::eSynthesized`). `WidgetEvent::IsAllowedToDispatchDOMEvent` returns
@@ -251,12 +424,21 @@ Pitfalls:
   highlight after a key press. Caveat: `useRowHighlight` sends its own `pointermove` to the
   document (`tellPointer`) from a `pointerover` or `pointerout` that touches the list once
   the list's hover gate has opened, which restores the pointer modality, so after the pointer
-  has really moved once in this document that protection no longer holds. The `moved` flag
-  (cleared when the query changes) is what covers the command palette then.
+  has really moved once in this document that protection no longer holds. The hover gate,
+  closed again when the query changes and when the actions menu opens or closes, is what
+  covers the command palette then. Closing the menu with Esc while the pointer rests over
+  it changes neither the query nor the list, so without the menu rearm the row the menu
+  uncovers would take the focus and Enter.
 - The id in `aria-activedescendant` can outlive its row: after typing, the Autocomplete
-  keeps naming the old highlight until it highlights the new first row (it delays that
-  by 500 ms), and Mux activates nothing for an id that is not in the document. The
-  helper checks that the row exists, so a fast type-then-Enter still runs the first row.
+  keeps naming the old highlight until it highlights the new first row (it delays the
+  attribute by 500 ms for screen readers, while its own Enter already uses the new row),
+  and Mux activates nothing for an id that is not in the document. The address bar's
+  helper checks that the row exists, so a fast type-then-Enter still submits the text.
+- Earlier, the command palette kept the Enter row (`data-bento-enter-target`, from a
+  `moved` flag) apart from Mux's focus, copied Mux's focused-row CSS onto it and sent a
+  synthetic second ArrowDown from rest; after Esc cleared a query, or a close and reshow,
+  the next ArrowDown started from React Aria's stale hidden focus. Do not separate the two
+  again; fix focus in Mux (`autoFocusFirst`).
 - Manual check: in each palette, press ArrowDown twice then Enter (the third row opens or
   runs); with a typed query in the address bar, press Enter with no arrow key (the typed
   text submits, also with the pointer resting on another row), then ArrowDown and Enter
@@ -627,7 +809,7 @@ appears.
 The overlay uses the same shell-to-tools port as the rest of Bento. Query
 actions use `addrbar/query`; `addrbar/results` echoes both query and opaque
 request id. The store accepts only the latest registered pair. Empty queries
-independently fetch Recently Closed, Recent History and Top Sites, capped at two
+independently fetch Recently closed, Recent history and Top sites, capped at two
 rows each in that order; unavailable/empty groups have no headings. Closed tabs
 are scoped to the trusted current window/private status, retain separate session
 ids even at equal URLs, and use native session restoration after revalidation.
@@ -640,14 +822,16 @@ Typed queries retain history/bookmark normalized-URL deduplication and ranking
 by host prefix, recency, visit count and bookmark matches. They also include
 active-workspace open tabs/panels and the synthetic search/open row. Favicons are
 best-effort: open tabs and top sites can provide them, while history/bookmark
-APIs do not. Empty new-tab opens append Clipboard and Saved Panels after the
+APIs do not. Empty new-tab opens append Clipboard and Saved panels after the
 three primary groups; saved panels still dispatch `panel/openAt`. No open-tab or
 open-panel rows are built for empty input.
 
-All rows use public Mux `CommandPalette` parts and the shared highlight. Recent
-rows show domains and compact elapsed timestamps, with Reopen on the focused
-closed row. Top Sites use one line so six primary rows fit the 512-by-378 anchored
-popup; the list scrolls in shorter windows or for optional suggestions. Empty
+All rows use public Mux `CommandPalette` parts and the shared highlight. Group
+titles are sentence case. Every row is Mux's one-line 40px palette row, its title
+capped at half the row so the URL or action after it always shows. Recent rows show
+domains and compact elapsed timestamps, with Reopen on the focused closed row. The
+list scrolls when the groups do not fit the 512-by-378 anchored popup or a shorter
+window, or for optional suggestions. Empty
 Enter honors Mux's focused option. Typed Enter submits the synthetic search/open row
 until a navigation key (arrows, Home, End, Page keys) moves the highlight (see [Enter and
 the highlighted row](#enter-and-the-highlighted-row)).

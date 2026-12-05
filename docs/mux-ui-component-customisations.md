@@ -207,6 +207,43 @@ handler closes the controlled dialog, since the RC SearchField can otherwise
 consume Escape while the controlled leaf query remains unchanged. Preserve IME
 composition before handling that key.
 
+The command palette (`components/CommandPalette`) uses the public palette props and parts
+as published: `Backdrop dismissable` without `scrim`, the default opaque `Popup` (`translucent` blurred nothing over the page, see [palettes-and-address-bar.md](technical/palettes-and-address-bar.md#scrimless-and-opaque)),
+`Content autoFocusFirst` (the first row is focused at rest and after each query change, so
+the focused row is the one Enter runs), root size md, `ItemAction` on every row (the action label and Enter cap Mux shows on the focused row in
+place of `ItemMeta`), and a `Footer` of `<span>Label <Shortcut keys /></span>` hints
+(`['↵']`, `['⌘', 'K']`; Shortcut shows key text as given, so keys are macOS caps, not
+`Mod`). Bento adds:
+
+- The popup's size, scoped through its dialog
+  (`.muxui-command-palette__popup:has(> .bento-command-palette__dialog)`, unlayered so it
+  beats the merge palette's unscoped popup rule): width `--bento-command-palette-width`,
+  `height: auto` up to `--bento-command-palette-height` and the max tokens.
+- Row marks in `ItemIcon`: the `Favicon` primitive (`components/primitives/Favicon.tsx`,
+  shared with the Bookmarks view, which passes its own block class) sized to Mux's
+  `--muxui-command-palette-icon-size`, and a Mux `Avatar` for a workspace, in the
+  workspace's theme scope with the workspace switcher's `color-60` pair (neutral for an
+  emoji) at `--muxui-command-palette-icon-box`. Both reads carry a Bento token fallback
+  (`--bento-favicon-size`, `--bento-settings-palette-lead-size`) because the pinned npm
+  Mux release does not declare the palette geometry properties yet.
+- A leading search icon: a `BentoIcon` in a span inside `SearchField`, the address bar's
+  pattern, in a `--muxui-command-palette-icon-box` box, with the field's start padding
+  set to twice `inset-small` so the icon sits in the rows' icon column.
+- A "Pinned" heading above the tiles: the public `SectionHeader` part outside the
+  `ListBox` (React Aria's `Header` renders outside a collection), `aria-hidden` because
+  the toolbar has its own label, with the list's inset as its margin.
+- Pinned tiles: a public Mux `Toolbar` of ghost `Button`s with the toolbar's surface,
+  border and padding reset, and the tile's column stacking on the Button's public
+  `__label` part, which wraps its children. Tile geometry is
+  `--bento-command-palette-tile-width`, `-tile-size` and `-tile-favicon-size`.
+- The Cmd+K actions menu: a public Mux `Menu` with controlled `open` and `anchorRef`
+  (the footer's Actions hint), rendered inside the `Popup` so it nests in the dialog.
+- `data-command-id` on each `Item` (React Aria passes `data-*` through) to map the
+  focused option back to its command for the footer, and `data-tile-id` on each tile
+  `Button` for the focused tile the footer names.
+- A `key` on `CommandPalette.ListBox` that `close()` changes, so the next show starts on
+  a new list (first row, hover gate closed).
+
 The Settings palette (`components/SettingsPalette`) is a staged quick pick on the same
 CommandPalette parts and adds these customisations. Its unfiltered root contains category
 openers, reusing the existing title, described second line and chevron composition, with
@@ -278,11 +315,12 @@ box is written into `--bento-row-highlight-*` properties by the hook; it transit
 easing (125 ms in rc.6). Colour and opacity retain the full state pair (250 ms in rc.6),
 including during coordinated mode fades. First placement and a stage change are instant,
 and reduced motion disables the transition. Its colour is
-`--bento-palette-highlight-bg` (light neutral-30, pressed neutral-40; dark neutral-14,
-pressed neutral-18) in `bento-tokens.css`, for a darker fill in both modes. Higher semantic
-neutral steps darken light mode but lighten dark mode. The tokens resolve at each explicit theme
-scope to use its local palette. The hook observes `data-muxui-state-focused` and
-`data-muxui-state-current`, and row transparency and pressed fill use the same public
+`--bento-palette-highlight-bg` in `bento-tokens.css`: Mux's palette focus fill
+(`--muxui-item-focus-bg`, neutral-16) in both modes, pressed
+`--bento-palette-highlight-pressed-bg` at neutral-20 (Mux's press step). Semantic neutral
+steps darken light mode and lighten dark mode, so one step reads in both. The tokens resolve at each explicit theme
+scope to use its local palette. The hook observes the attribute its selector names
+(`data-muxui-state-focused`, or `data-muxui-state-current` for the number editor), and row transparency and pressed fill use the same public
 state names. Selecting only the former React Aria attributes hides the slab and leaves
 Mux's own pale row fill visible. Verify real rendered palette rows when upgrading Mux.
 
@@ -335,7 +373,7 @@ below the placement's height that the shadow is sized from) with a width and hei
 `--bento-address-bar-anchor-margin` at the right and bottom, equal to chrome's
 `ADDRBAR_ANCHOR_MARGIN_PX`), and no `box-shadow` of its own, because the grow's `clip-path`
 would cut it; a `bento-address-bar__shadow` sibling draws the elevation and scales from the
-row's box with the clip, both from the popup's measured size. Its radius is not overridden: it keeps Mux's `shape-container-radius`, the same as
+row's box with the clip, both from the popup's measured size. Its radius is not overridden: it keeps Mux's `shape-overlay-radius`, the same as
 the command palette and the centered address popup, and the shadow sibling sets the same
 token. The row's `--bento-sidebar-address-field-radius` reaches the popup only as the registered
 `<length>` `--bento-address-bar-grow-from-radius`, which the grow reads as px for its
@@ -1315,12 +1353,22 @@ Chrome-only notes:
 ### Address palette grouped recents
 
 `AddressBar` uses public `CommandPalette.Section`, `SectionHeader`, `ItemContent`
-and `ItemMeta` for its empty-input groups. The recents-only list modifier removes
-row/section trailing margins, uses Mux's tight inset, and keeps Top Sites on one
-line so all six primary rows fit the anchored popup. Timestamp metadata uses
-tabular numerals and the existing sidebar-row height for alignment; focused
-closed rows reveal their Reopen text. The shared `useRowHighlight` still owns
-all hover/focus/pressed fills, and constrained lists retain native scrolling.
+and `ItemMeta` for its empty-input groups, with sentence-case group titles
+("Recently closed", "Recent history", "Top sites"). Every row is Mux's one-line
+palette row (40px, `--muxui-command-palette-item-size`); the recents-only list
+modifier only removes the section margins and tightens the section headers. In
+every address list the title is capped at half the row (`max-width: 50%`, no
+shrink), so a long title ends in an ellipsis and the URL or action after it always
+shows. Timestamp metadata uses tabular numerals and the existing sidebar-row
+height for alignment; focused closed rows reveal their Reopen text. The shared
+`useRowHighlight` still owns all hover/focus/pressed fills, and constrained lists
+retain native scrolling.
+
+The Settings and Merge palettes pass `scrim` on their `Backdrop`, because chrome
+still dims the toolbar for them (`showOverlayToolbarScrim`); the command palette
+and the address bar stay scrimless. Mux's `Footer` is a row of hints with no
+`space-between`, so the Merge footer's Close takes the end with
+`margin-inline-start: auto`.
 
 The footer mode cycle and Settings mode preference rows carry Bento's
 `data-bento-mode-control` marker. It preserves continuous shared-presentation

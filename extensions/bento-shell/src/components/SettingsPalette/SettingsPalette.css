@@ -28,7 +28,7 @@
   align-items: center;
   gap: var(--muxui-semantic-layout-control-gap);
   padding: var(--muxui-semantic-layout-inset-tight);
-  border-bottom: 1px solid var(--muxui-semantic-color-neutral-18);
+  border-bottom: 1px solid var(--muxui-semantic-color-neutral-20);
   background-color: var(--muxui-semantic-color-neutral-10);
 }
 
@@ -93,7 +93,7 @@
   margin: 0;
   padding-block: var(--muxui-semantic-layout-inset-medium);
   padding-inline: var(--muxui-semantic-layout-inset-large);
-  border-bottom: 1px solid var(--muxui-semantic-color-neutral-18);
+  border-bottom: 1px solid var(--muxui-semantic-color-neutral-20);
   color: var(--muxui-semantic-color-neutral-90);
   font-size: var(--muxui-semantic-typography-small-size);
   line-height: var(--muxui-semantic-typography-supporting-line-height);
@@ -127,7 +127,7 @@
   flex: 0 0 auto;
   padding-block: var(--muxui-semantic-layout-inset-large);
   padding-inline: var(--muxui-semantic-layout-inset-large);
-  border-bottom: 1px solid var(--muxui-semantic-color-neutral-18);
+  border-bottom: 1px solid var(--muxui-semantic-color-neutral-20);
 }
 
 /* The readout above the track: the value in the primary colour, then the unit. Hidden from
@@ -343,21 +343,19 @@
   color: var(--muxui-semantic-feedback-invalid-content);
 }
 
-/* Rows: label left, value and the way on right. */
+/* Rows: label left, value and the way on right. A group heading keeps Mux's type (sentence
+ * case, small and semibold) and starts where the row labels start. */
 .muxui-command-palette__popup .bento-settings-palette__heading {
   padding-inline: var(--muxui-semantic-layout-inset-medium);
   padding-block: var(--muxui-semantic-layout-inset-tiny);
-  color: var(--muxui-semantic-color-neutral-60);
-  font-size: var(--muxui-semantic-typography-small-size);
-  font-weight: var(--muxui-semantic-typography-control-weight);
 }
 
+/* A row is at least Mux's one-line palette row and grows with a description or detail. */
 .muxui-command-palette__item.bento-settings-palette__item {
   gap: var(--muxui-semantic-layout-action-gap);
-  min-block-size: 0;
   /* A row keeps the height of its content. The list is a flex column under the dialog's
-   * max-height, and a shrinking row (its minimum is 0) would squash the focused protection
-   * level's detail text over the rows below instead of letting the list scroll. */
+   * max-height, and a shrinking row would squash the focused protection level's detail text
+   * over the rows below instead of letting the list scroll. */
   flex-shrink: 0;
 }
 
@@ -403,7 +401,7 @@
 
 .bento-settings-palette__item[data-separated] {
   margin-block-start: var(--muxui-semantic-layout-inset-tiny);
-  border-block-start: 1px solid var(--muxui-semantic-color-neutral-18);
+  border-block-start: 1px solid var(--muxui-semantic-color-neutral-20);
   border-start-start-radius: 0;
   border-start-end-radius: 0;
 }
@@ -482,10 +480,11 @@
   line-height: 1;
 }
 
-/* A row with a description keeps it under its label, always visible: the row wraps, and the
- * second line takes the full width, indented past the leading mark. Its colour is Mux's own
- * item description (muted, one step lighter on the focused and hovered row). The row's height
- * is its content's; the single highlight measures it. */
+/* A row with a description keeps it under its label, always visible, unlike Mux's one-line
+ * row: a Settings description is a sentence that can wrap. The row wraps, and the second line
+ * takes the full width, indented past the leading mark, in the supporting size the row's
+ * value and note use. Its colour is Mux's own item description (muted). The row's height is
+ * its content's; the single highlight measures it. */
 .muxui-command-palette__item.bento-settings-palette__item:is([data-described], [data-detail]) {
   flex-wrap: wrap;
   row-gap: var(--muxui-semantic-layout-micro-gap);
@@ -495,6 +494,8 @@
   box-sizing: border-box;
   flex: 1 0 100%;
   overflow: visible;
+  font-size: var(--muxui-semantic-typography-small-size);
+  line-height: var(--muxui-semantic-typography-supporting-line-height);
   white-space: normal;
 }
 
@@ -567,9 +568,11 @@
   color: var(--muxui-semantic-feedback-invalid-content);
 }
 
+/* Mux's footer is a row of hints with no space-between, so the count takes the end itself. */
 .bento-settings-palette__status {
   flex: 0 0 auto;
   align-self: flex-end;
+  margin-inline-start: auto;
   white-space: nowrap;
 }
 

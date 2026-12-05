@@ -742,7 +742,8 @@ export default function SettingsPalette({
         if (!next) close();
       }}
     >
-      <Palette.Backdrop dismissable>
+      {/* A modal scrim: chrome dims the toolbar to match (showOverlayToolbarScrim). */}
+      <Palette.Backdrop scrim dismissable>
         <Palette.Popup aria-label="Settings" className="bento-settings-palette__dialog">
           <Palette.Content
             className="bento-settings-palette__content"

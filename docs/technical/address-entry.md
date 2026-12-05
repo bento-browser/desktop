@@ -75,7 +75,7 @@ slot and the space right of the icon (icon to text) equals the space left of it
 (inner border edge to icon): each is the icon's half-slack in its slot plus
 `--space-4xs`, at every fluid token value. The popup takes the row's border
 colour; its radius is not the row's `--bento-sidebar-address-field-radius` but Mux's
-`--muxui-semantic-shape-container-radius` (radius-l, 12px), the command palette's,
+`--muxui-semantic-shape-overlay-radius` (radius-xl, 16px), the command palette's,
 because the anchored rule sets no `border-radius` and the elevation sibling uses the same
 token. The row's radius survives only as the grow's start-frame clip radius (see "Grow
 motion"). The Clear button and the engine
@@ -153,8 +153,8 @@ visual duration.
 ### Row border fade
 
 The palette is a separate overlay document over the shell, and the row it grows from
-lives in the shell document under it. The palette's top-left corner is rounder (12px,
-Mux's container radius) than the row's (6px, `--bento-sidebar-address-field-radius`), so
+lives in the shell document under it. The palette's top-left corner is rounder (16px,
+Mux's overlay radius) than the row's (6px, `--bento-sidebar-address-field-radius`), so
 the row's 1px border (`--neutral-18`) would show in the crescent between the two
 curves as a faint second arc outside the palette. While the anchored palette is open
 over the row, the row's border fades out, and it fades back in as the palette closes.
@@ -624,7 +624,7 @@ capture before opening.
 populates it from `tab.url` or `pendingUrl`, emits URL update deltas, and emits
 URL-clearing deltas when Firefox no longer exposes a usable URL for the tab. The
 address helpers do not build open tab/panel rows while `query.trim()` is empty.
-For empty floating opens, Recently Closed, Recent History and Top Sites come
+For empty floating opens, Recently closed, Recent history and Top sites come
 first, with two rows each. Empty new-tab opens append a validated clipboard URL
 row and saved-panel rows after those groups. Saved-panel rows are built from the
 global saved-panel mirror and dispatch `panel/openAt` with `position: 'end'`, so
@@ -884,12 +884,12 @@ root attribute, so a manager toggle re-measures).
   mid-fade (the popup background between the old and new mode). Later opens, and every
   open after a workspace theme change, start on the row's exact colour.
 - The grow's two clip radii are read, not written: `to` from the popup's computed
-  `border-top-left-radius` (the container radius), `from` from
+  `border-top-left-radius` (the overlay radius), `from` from
   `--bento-address-bar-grow-from-radius`, a registered `<length>` the anchored popup rule
   sets to `--bento-sidebar-address-field-radius` (registered so `getComputedStyle` returns
   px, where an unregistered custom property returns the `0.375rem` text). The clip rounds
   the row's box with the row's radius and the corners ease out to the popup's as it grows.
-  The popup's own `border-radius` (12px) still cuts the top-left corner on every frame,
+  The popup's own `border-radius` (16px) still cuts the top-left corner on every frame,
   because that corner is the row's and the clip's 6px curve lies inside it; the clip radius
   only shapes the other three corners of the start frame. The row sits in another document
   under the transparent overlay, so its 6px corner and border would show through the crescent

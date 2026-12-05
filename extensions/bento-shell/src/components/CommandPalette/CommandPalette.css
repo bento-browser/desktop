@@ -1,11 +1,16 @@
 /* Layer-2 component: CommandPalette. Most visuals come from Mux UI's
- * CommandPalette recipe; Bento only constrains the chrome overlay frame. */
+ * CommandPalette recipe (scrimless backdrop, opaque popup, one-line rows,
+ * ItemAction on the focused row, key-hint footer); Bento sizes the bar and draws the
+ * search icon, pinned tiles, favicons and workspace marks. */
 
-/* Mux UI component CSS is unlayered, so these narrow unlayered selectors
- * intentionally beat its popup/listbox sizing rules. */
-.muxui-command-palette__popup {
+/* The popup is a sibling of the Root in the DOM, so it is found through its dialog: every palette
+ * shares the Mux popup class and the shell's CSS ships as one sheet, so an unscoped rule would
+ * size the address bar, Settings and merge palettes too. Unlayered, and more specific than the
+ * merge palette's unscoped popup rule, so the height follows the rows up to the max. */
+.muxui-command-palette__popup:has(> .bento-command-palette__dialog) {
   width: min(var(--bento-command-palette-width), var(--bento-command-palette-max-inline));
-  height: min(var(--bento-command-palette-height), var(--bento-command-palette-max-block));
+  height: auto;
+  max-height: min(var(--bento-command-palette-height), var(--bento-command-palette-max-block));
 }
 
 .muxui-command-palette__dialog.bento-command-palette__dialog,
@@ -33,5 +38,170 @@
     overflow: hidden;
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
+  }
+
+  /* The search row starts where a row's mark does (the list's inset plus the row's), so its
+     leading icon, in the box Mux gives a row's mark, sits in the rows' icon column. */
+  .muxui-command-palette__search-field.bento-command-palette__search-field {
+    padding-inline-start: calc(var(--muxui-semantic-layout-inset-small) * 2);
+  }
+
+  /* The search row's leading icon. */
+  .bento-command-palette__search-icon {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: var(--muxui-command-palette-icon-box, var(--bento-settings-palette-lead-size));
+    height: var(--muxui-command-palette-icon-box, var(--bento-settings-palette-lead-size));
+    color: var(--muxui-semantic-content-muted);
+  }
+
+  /* A tab or panel row's favicon fills the Mux icon box's glyph size; the globe fallback is a
+     muted icon. */
+  .bento-command-palette__favicon {
+    display: block;
+    width: var(--muxui-command-palette-icon-size, var(--bento-favicon-size));
+    height: var(--muxui-command-palette-icon-size, var(--bento-favicon-size));
+    border-radius: var(--muxui-semantic-shape-radius-xs);
+    pointer-events: none;
+    user-select: none;
+  }
+
+  .bento-command-palette__favicon--fallback {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muxui-semantic-content-muted);
+  }
+
+  /* A workspace row's mark: the workspace switcher's avatar (its theme's color-60 pair, the
+     neutral surface for an emoji), at the row's icon box. */
+  .muxui-avatar.bento-command-palette__workspace-mark {
+    inline-size: var(--muxui-command-palette-icon-box, var(--bento-settings-palette-lead-size));
+    block-size: var(--muxui-command-palette-icon-box, var(--bento-settings-palette-lead-size));
+    background-color: var(--muxui-semantic-color-color-60);
+    color: var(--muxui-semantic-color-color-60-fg);
+    font-size: var(--muxui-semantic-typography-label-xs-font-size);
+    font-weight: var(--muxui-semantic-typography-label-weight);
+    line-height: 1;
+  }
+
+  .muxui-avatar.bento-command-palette__workspace-mark .muxui-avatar__fallback {
+    padding: 0;
+    color: var(--muxui-semantic-color-color-60-fg);
+  }
+
+  .muxui-avatar.bento-command-palette__workspace-mark[data-bento-emoji-icon='true'] {
+    background-color: var(--muxui-semantic-color-neutral-5);
+  }
+
+  .muxui-avatar.bento-command-palette__workspace-mark[data-bento-emoji-icon='true']
+    .muxui-avatar__fallback {
+    color: var(--muxui-semantic-color-neutral-90);
+  }
+
+  /* The Pinned header is Mux's section header outside the list, so it takes the list's inset
+     to line up with the list's headers. */
+  .muxui-command-palette__section-header.bento-command-palette__pinned-header {
+    margin: var(--muxui-semantic-layout-inset-tight) var(--muxui-semantic-layout-inset-small) 0;
+  }
+
+  /* Pinned tiles: a bare row (Mux's toolbar is a bordered surface) that scrolls sideways when
+     it does not fit. Left and Right move between tiles; Tab leaves the row. */
+  .muxui-toolbar.bento-command-palette__tiles {
+    display: flex;
+    flex: none;
+    gap: var(--muxui-semantic-layout-tight-gap);
+    padding: var(--muxui-semantic-layout-inset-tight) var(--muxui-semantic-layout-inset-small) 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  /* A tile: a favicon square over a one-line label, on Mux's ghost button. */
+  .muxui-toolbar > .muxui-button.bento-command-palette__tile {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--muxui-semantic-layout-tight-gap);
+    width: var(--bento-command-palette-tile-width);
+    min-width: 0;
+    height: auto;
+    min-block-size: 0;
+    padding: var(--muxui-semantic-layout-inset-tight) 0;
+    border-radius: var(--muxui-semantic-control-radius);
+    background: transparent;
+  }
+
+  /* Mux wraps a button's children in its label part, which stacks them here. */
+  .bento-command-palette__tile .muxui-button__label {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--muxui-semantic-layout-tight-gap);
+    width: 100%;
+    min-width: 0;
+  }
+
+  .muxui-toolbar
+    > .muxui-button.bento-command-palette__tile:is(:hover, :active, [data-muxui-state-pressed]) {
+    background: transparent;
+  }
+
+  .bento-command-palette__tile-mark {
+    display: grid;
+    place-items: center;
+    width: var(--bento-command-palette-tile-size);
+    height: var(--bento-command-palette-tile-size);
+    border-radius: var(--muxui-semantic-control-radius);
+    background-color: var(--muxui-semantic-color-neutral-14);
+    transition: background-color var(--muxui-semantic-motion-interaction-transition);
+  }
+
+  .bento-command-palette__tile:hover .bento-command-palette__tile-mark {
+    background-color: var(--muxui-semantic-color-neutral-16);
+  }
+
+  .bento-command-palette__tile:is(:focus-visible, [data-muxui-state-pressed])
+    .bento-command-palette__tile-mark {
+    background-color: var(--muxui-semantic-color-neutral-20);
+  }
+
+  .bento-command-palette__tile-favicon {
+    display: block;
+    width: var(--bento-command-palette-tile-favicon-size);
+    height: var(--bento-command-palette-tile-favicon-size);
+    border-radius: var(--muxui-semantic-shape-radius-xs);
+    pointer-events: none;
+    user-select: none;
+  }
+
+  .bento-command-palette__tile-favicon--fallback {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muxui-semantic-content-muted);
+  }
+
+  .bento-command-palette__tile-label {
+    max-width: 100%;
+    padding-inline: var(--muxui-semantic-layout-inset-tiny);
+    overflow: hidden;
+    color: var(--muxui-semantic-content-secondary);
+    font-size: var(--muxui-semantic-typography-text-xs-font-size);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .bento-command-palette__tile:is(:hover, :focus-visible) .bento-command-palette__tile-label {
+    color: var(--muxui-semantic-content-strong);
+  }
+
+  /* The key hints sit at the end of the footer. */
+  .muxui-command-palette__footer.bento-command-palette__footer {
+    justify-content: flex-end;
   }
 }

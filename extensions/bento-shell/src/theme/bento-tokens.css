@@ -130,10 +130,18 @@
 
     /* Component dimensions */
     --bento-favicon-size: 1rem;
-    --bento-command-palette-width: 37.5rem;
+    /* The palette bar. The command palette's height follows its rows up to the height; the
+       Settings and merge palettes keep that height. Both stay inside the max-inline and
+       max-block share of the window. */
+    --bento-command-palette-width: 40rem;
     --bento-command-palette-height: 30rem;
     --bento-command-palette-max-inline: 90vw;
     --bento-command-palette-max-block: 80vh;
+    /* A pinned-tab tile of the command palette: its width (label included), the square behind
+       the favicon, and the favicon. */
+    --bento-command-palette-tile-width: 4.5rem;
+    --bento-command-palette-tile-size: 2.75rem;
+    --bento-command-palette-tile-favicon-size: 1.375rem;
     /* The Settings palette is the command palette's size (above). Mark: the radio and the
        search engine tile. */
     --bento-settings-palette-mark-size: 1rem;
@@ -447,19 +455,17 @@
     --bento-border-hairline: 1px;
   }
 
-  /* The palettes' single row highlight (components/primitives/useRowHighlight.ts).
-     Resolve on each theme scope because inherited custom properties have already
-     substituted the ancestor's palette. Higher semantic neutral steps darken light
-     mode but lighten dark mode, so use different steps for a darker fill in both. */
+  /* The palettes' single row highlight (components/primitives/useRowHighlight.ts): Mux's
+     palette focus fill (neutral-16, its --muxui-item-focus-bg) and its press step (neutral-20),
+     which read as a step off the surface in both modes. Resolve on each theme scope because
+     inherited custom properties have already substituted the ancestor's palette. */
   :root,
   [data-muxui-theme] {
-    --bento-palette-highlight-bg: var(--muxui-semantic-color-neutral-30);
-    --bento-palette-highlight-pressed-bg: var(--muxui-semantic-color-neutral-40);
+    --bento-palette-highlight-bg: var(--muxui-semantic-color-neutral-16);
+    --bento-palette-highlight-pressed-bg: var(--muxui-semantic-color-neutral-20);
   }
 
   [data-muxui-color-scheme='dark'] {
-    --bento-palette-highlight-bg: var(--muxui-semantic-color-neutral-14);
-    --bento-palette-highlight-pressed-bg: var(--muxui-semantic-color-neutral-18);
     --bento-bookmarks-note-bar-fill: color-mix(in srgb, var(--muxui-semantic-color-neutral-90) 62%, transparent);
   }
 

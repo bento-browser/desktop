@@ -7,11 +7,10 @@
 import { memo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { Button, Checkbox, Input, Text } from '@muxui/react';
-import Globe from 'lucide-react/dist/esm/icons/globe';
 import { BOOKMARK_LIMITS, type BookmarkItem } from '@shared/protocol';
 import { MAX_URL_LENGTH } from '@shared/export-schema';
 
-import { BentoIcon } from '../primitives';
+import { Favicon as SiteFavicon } from '../primitives/Favicon';
 import { useFocusWhenReady } from './focusWhenReady';
 import { InlineEditor } from './InlineEditor';
 import { ItemMenu } from './ItemMenu';
@@ -31,27 +30,9 @@ export interface ItemRowProps extends ItemHandlers, ItemSlots {
   isSuppressed: () => boolean;
 }
 
-/** A link's icon, or a globe when it has none or it does not load. */
-export function Favicon({ src, className }: { src?: string; className?: string }) {
-  const [failed, setFailed] = useState(false);
-  if (!src || failed) {
-    return (
-      <span
-        className={`bento-bookmarks__favicon bento-bookmarks__favicon--fallback ${className ?? ''}`}
-      >
-        <BentoIcon icon={Globe} size="sm" />
-      </span>
-    );
-  }
-  return (
-    <img
-      className={`bento-bookmarks__favicon ${className ?? ''}`}
-      src={src}
-      alt=""
-      draggable={false}
-      onError={() => setFailed(true)}
-    />
-  );
+/** A link's icon in the Bookmarks view's classes, or a globe when it has none or it does not load. */
+export function Favicon({ src }: { src?: string }) {
+  return <SiteFavicon src={src} className="bento-bookmarks__favicon" />;
 }
 
 /** Title and address of a link in two fields. Enter saves, Esc cancels, and leaving the pair saves. */

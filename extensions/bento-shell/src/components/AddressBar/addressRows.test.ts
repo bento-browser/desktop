@@ -31,7 +31,7 @@ describe('address row helpers', () => {
       kind: 'bookmark',
       title: 'Docs',
       subtitle: 'Bookmark · https://example.com/docs',
-      group: 'History & Bookmarks',
+      group: 'History & bookmarks',
       url: 'https://example.com/docs',
     });
   });
@@ -113,7 +113,7 @@ describe('recent row presentation', () => {
       sessionId: 'one',
       subtitle: 'example.test',
       timestamp: 123,
-      group: 'Recently Closed',
+      group: 'Recently closed',
     });
     expect(resultToRow({ ...closed, sessionId: 'two' }).id).not.toBe(resultToRow(closed).id);
     expect(
@@ -124,7 +124,7 @@ describe('recent row presentation', () => {
         score: 0,
         lastVisitTime: 234,
       }),
-    ).toMatchObject({ group: 'Recent History', timestamp: 234 });
+    ).toMatchObject({ group: 'Recent history', timestamp: 234 });
   });
 });
 

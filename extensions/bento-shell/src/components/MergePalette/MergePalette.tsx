@@ -339,7 +339,8 @@ export function MergePalette({ onClose }: MergePaletteProps) {
         if (!next && !isMerging) close();
       }}
     >
-      <CommandPalette.Backdrop dismissable={!isMerging}>
+      {/* A modal scrim: chrome dims the toolbar to match (showOverlayToolbarScrim). */}
+      <CommandPalette.Backdrop scrim dismissable={!isMerging}>
         <CommandPalette.Popup
           aria-label="Merge browser session"
           className="bento-merge-palette__dialog"

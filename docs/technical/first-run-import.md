@@ -183,9 +183,12 @@ dim as the content-area `Dialog.Backdrop` stack. `showPopover()` /
 role; the popover is hidden once the measured fade has ended, and a re-show cancels
 that wait); a
 `resize` listener keeps the height aligned. Ownership is reference-counted by
-overlay id (`palette`, `confirm`, `edit-workspace`, `merge-palette`,
+overlay id (`confirm`, `edit-workspace`, `merge-palette`,
 `workspace-palette`, `welcome`) so a stacked modal can close without removing
-the toolbar scrim that another still-visible modal needs. The floating address
+the toolbar scrim that another still-visible modal needs. The command palette is
+not a modal and does not own it (`showPalette()` takes no toolbar scrim; see
+[palettes-and-address-bar.md](palettes-and-address-bar.md#scrimless-and-opaque)).
+The floating address
 bar does not own this toolbar scrim; its in-frame backdrop is transparent
 modal context only, and only the opaque neutral-5 popup paints over the browser
 content.
