@@ -6,9 +6,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
-import { acquireSourceArchive, adoptExistingSource, createContext, engineStatus, findDirectory, loadConfig, main, sourceArchivePath, tarArchivePaths, verifyManagedEngine, verifyRecordedEngineState } from './bento-build.mjs';
+import { acquireSourceArchive, adoptExistingSource, createContext, engineStatus, findDirectory, loadConfig, main, sourceArchivePath, tarArchivePaths, verifyManagedEngine, verifyRecordedEngineState, writeMozconfig } from './bento-build.mjs';
 import { importSourceOverlays } from './import-sources.mjs';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 async function fixture() {
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'bento-build-test-'));
@@ -273,7 +276,6 @@ test('existing baseline refs can be adopted without reading generated version fi
     const state = JSON.parse(await fsp.readFile(ctx.sourceStatePath, 'utf8'));
     assert.equal(state.version, '154.0');
     assert.equal(state.baselineCommit, git(['rev-parse', 'refs/bento/firefox-base/154.0']));
-    assert.equal(state.adopted, true);
   } finally {
     await fsp.rm(root, { recursive: true, force: true });
   }
@@ -352,6 +354,45 @@ test('verify adopts an existing engine before recording an import without source
     await fsp.rm(root, { recursive: true, force: true });
   }
 });
+
+// A build leaves engine/mozconfig in place, so recovery must accept the one any build
+// mode or BENTO_OBJDIR wrote.
+for (const [mode, objdir] of [['dev'], ['debug'], ['release'], ['release', 'obj-bento-release']]) {
+  test(`adoption accepts the ${mode} mozconfig${objdir ? ` for ${objdir}` : ''}`, async () => {
+    const root = await lifecycleFixture();
+    const engine = path.join(root, 'engine');
+    const previous = process.env.BENTO_OBJDIR;
+    try {
+      await fsp.cp(path.join(repoRoot, 'configs'), path.join(root, 'configs'), { recursive: true });
+      // Firefox ignores mozconfig, as here.
+      await fsp.writeFile(path.join(engine, '.gitignore'), '/mozconfig*\n');
+      const git = (args) => {
+        const result = spawnSync('git', args, { cwd: engine, encoding: 'utf8' });
+        assert.equal(result.status, 0, result.stderr);
+      };
+      git(['init']);
+      git(['config', 'user.name', 'Test']);
+      git(['config', 'user.email', 'test@example.invalid']);
+      git(['add', '-A']);
+      git(['commit', '-m', 'Firefox 154.0']);
+      git(['update-ref', 'refs/bento/firefox-base/154.0', 'HEAD']);
+      if (objdir) process.env.BENTO_OBJDIR = objdir;
+      else delete process.env.BENTO_OBJDIR;
+      writeMozconfig(root, mode);
+      delete process.env.BENTO_OBJDIR;
+
+      const ctx = createContext(root);
+      assert.equal(adoptExistingSource(ctx, loadConfig(root), '154.0'), true);
+      const state = JSON.parse(await fsp.readFile(path.join(root, '.bento', 'engine-state.json'), 'utf8'));
+      assert.ok(state.entries.some((entry) => entry.path === 'mozconfig'), 'mozconfig is recorded');
+      assert.equal(verifyRecordedEngineState(root), true);
+    } finally {
+      if (previous === undefined) delete process.env.BENTO_OBJDIR;
+      else process.env.BENTO_OBJDIR = previous;
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+}
 
 test('adopts an imported README and extension registry without accepting edits', async () => {
   const root = await fixture();
@@ -639,7 +680,6 @@ async function staleEngineFixture() {
     version: '154.0',
     baselineCommit: git(['rev-parse', 'HEAD']),
     archiveSha256: loadConfig(root).firefox.source.sha256,
-    adopted: true,
   }));
   await main(['record'], root);
   const recorded = JSON.parse(await fsp.readFile(path.join(root, '.bento', 'engine-state.json'), 'utf8'));
