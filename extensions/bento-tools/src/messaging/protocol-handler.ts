@@ -1212,14 +1212,12 @@ export interface HandlerContext {
   prepareRestoredTab?: (tabId: number) => Promise<void>;
   /** WebExtension windowId of the chrome window whose shell document
    * dispatched the current action. Plumbed via the WireAction `__windowId`
-   * envelope. Null for actions that arrived before the shell document
-   * resolved its windowId (the brief async gap between mount and
-   * `browser.windows.getCurrent()` resolving), for tools-internal
-   * dispatches that bypass the bus (none today), and for any future
-   * caller that doesn't know its window. Phase A handlers that don't
-   * need per-window routing simply ignore it; phases B+ that DO need it
-   * fall back to legacy single-window behaviour when null so this stays
-   * additive. */
+   * envelope, which a shell document reads synchronously from its
+   * `#bentoWindowId` frame hash. Null for a document outside Bento's
+   * chrome (Ladle, the standalone preview), when the mount script's
+   * window lookup failed, and for tools-internal dispatches that bypass
+   * the bus (none today). Handlers that route per window act on the
+   * workspace store's fallback when it is null. */
   sourceWindowId: number | null;
 }
 
@@ -1770,8 +1768,8 @@ export function handle(wireAction: WireAction, ctx: HandlerContext): void {
     case 'workspace/create':
       // Per-window auto-activation: when the requesting shell knows its
       // windowId, the new workspace foregrounds only in that window.
-      // Other windows keep whatever they were on. Falls back to global
-      // activation when sourceWindowId is null (legacy / dev-loop).
+      // Other windows keep whatever they were on. With sourceWindowId null
+      // it activates the store's fallback instead.
       ctx.workspaces.create(
         { name: action.name, themeId: action.themeId, icon: action.icon },
         ctx.sourceWindowId,
@@ -1787,8 +1785,8 @@ export function handle(wireAction: WireAction, ctx: HandlerContext): void {
       void deleteWorkspace(ctx, action.id, action.closeTabs === true);
       return;
     case 'workspace/activate':
-      // Scoped to the requesting window; sourceWindowId null falls back to legacy
-      // global activation so older shells / tools-internal callers keep working.
+      // Scoped to the requesting window; with sourceWindowId null it activates the
+      // store's fallback.
       activateWorkspaceInWindow(ctx.workspaces, action.id, ctx.sourceWindowId);
       return;
     case 'settings/requestSnapshot':

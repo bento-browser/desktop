@@ -8,17 +8,21 @@ Each workspace has an `id`, `name`, optional `themeId`, optional `icon`, and
 
 The store tracks two active-workspace concepts:
 
-- `#lastGlobalActiveId`: persisted fallback for legacy or not-yet-window-scoped
-  callers.
+- `#fallbackActiveId`: the current single-window fallback, persisted in
+  `bento.workspaces`. It answers callers without a window id (boot
+  orchestration, tools-internal dispatches, a shell document outside Bento's
+  chrome) and seeds a window that has no per-window entry yet.
 - `#activeIdByWindow`: per-window active workspace map, persisted via
   `browser.sessions.setWindowValue`.
 
-`workspace/activate` is scoped to the requesting window when the shell dispatch
-has a `__windowId`. In the single-window case, the activation also refreshes
-`#lastGlobalActiveId` so `pnpm run dev` relaunches can fall back to the
-workspace that was visible when the browser quit, even if Firefox does not
-restore that window's SessionStore value. When more than one window is tracked,
-per-window activation does not change the global fallback. Bento currently
+Every shell document in Bento's chrome reads its window id synchronously from
+the `#bentoWindowId` frame hash, so its dispatches carry `__windowId` unless the
+mount script's window lookup failed.
+`workspace/activate` is scoped to that window. In the single-window case, the
+activation also refreshes `#fallbackActiveId` so `pnpm run dev` relaunches can
+fall back to the workspace that was visible when the browser quit, even if
+Firefox does not restore that window's SessionStore value. When more than one
+window is tracked, per-window activation does not change the fallback. Bento currently
 enforces one workspace per window. If another window already owns a workspace,
 activation returns `conflict` and the handler focuses the owning window instead
 of rendering the same workspace in two windows. `activateWorkspaceInWindow`
@@ -34,7 +38,7 @@ the switcher and the palette's shortcut hints use.
 Shell-side workspace state is mirrored in
 `extensions/bento-shell/src/state/workspaces.ts`. Use
 `selectActiveIdForWindow` or `useActiveWorkspaceIdForWindow`; do not assume the
-global fallback is the active workspace for every window.
+fallback is the active workspace for every window.
 Single-workspace editing uses the edit-workspace layer of `workspace-layers.html`; all-workspace management
 uses `workspace-palette.html`, opened from the workspace switcher through the
 `useWorkspacePalette` title sentinel. Both surfaces use

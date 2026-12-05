@@ -42,19 +42,18 @@ function makeId(): string {
 
 export class WorkspaceStore {
   #workspaces = new Map<string, Workspace>();
-  /** Last globally-activated workspace. Persisted across sessions. Used as
-   * the fallback "current workspace" for callers that don't supply a
-   * windowId (legacy single-window code paths, tools-internal dispatches,
-   * and the brief window between a shell document mounting and resolving
-   * its WebExtension windowId). Also seeds the active workspace for any
-   * new window's first getActiveId(windowId) lookup. */
-  #lastGlobalActiveId: string | null = null;
+  /** The current single-window fallback, persisted across sessions: the workspace last
+   * activated without a windowId, or by the only tracked window. It answers callers that have
+   * no windowId (boot orchestration, tools-internal dispatches, a shell document outside
+   * Bento's chrome, which has no `#bentoWindowId`) and seeds a window that has no per-window
+   * entry yet (`getActiveId(windowId)`, `assignAvailable`). */
+  #fallbackActiveId: string | null = null;
   /** Per-window active workspace. Populated by `activate(id, windowId)`
    * and updated on every workspace change scoped to a window. Persisted
    * to SessionStore via `browser.sessions.setWindowValue` (Phase G.1) —
    * the map is rehydrated by background.ts's boot sequence before
    * backfill runs. Windows without a saved value (first launch, brand-
-   * new windows mid-session) fall back to `#lastGlobalActiveId` via
+   * new windows mid-session) fall back to `#fallbackActiveId` via
    * `getActiveId(windowId)`. */
   #activeIdByWindow = new Map<number, string>();
   #pending: WorkspaceDelta[] = [];
@@ -93,7 +92,7 @@ export class WorkspaceStore {
         else delete w.icon;
         this.#workspaces.set(w.id, w);
       }
-      this.#lastGlobalActiveId =
+      this.#fallbackActiveId =
         persisted.activeId && this.#workspaces.has(persisted.activeId)
           ? persisted.activeId
           : (persisted.workspaces[0]?.id ?? null);
@@ -109,7 +108,7 @@ export class WorkspaceStore {
         createdAt: Date.now(),
       };
       this.#workspaces.set(w.id, w);
-      this.#lastGlobalActiveId = w.id;
+      this.#fallbackActiveId = w.id;
       // A recovery (unreadable, corrupt or empty storage) also lands here; only a never-stored
       // profile names the default.
       if (neverStored) this.#bootstrappedDefaultId = w.id;
@@ -118,8 +117,7 @@ export class WorkspaceStore {
   }
 
   async adoptImportedWorkspacesFromSession(windowId?: number | null): Promise<string | null> {
-    let imported: unknown;
-    let selectedWindowId: number | null = null;
+    let found: { windowId: number; imported: unknown[] } | null = null;
     try {
       const windowIds: number[] = [];
       if (typeof windowId === 'number') windowIds.push(windowId);
@@ -130,11 +128,11 @@ export class WorkspaceStore {
         windowIds.push(win.id);
       }
       for (const id of windowIds) {
-        imported = await browser.sessions
+        const value: unknown = await browser.sessions
           .getWindowValue(id, IMPORTED_WORKSPACES_SESSION_KEY)
           .catch(() => undefined);
-        if (Array.isArray(imported)) {
-          selectedWindowId = id;
+        if (Array.isArray(value)) {
+          found = { windowId: id, imported: value };
           break;
         }
       }
@@ -142,7 +140,8 @@ export class WorkspaceStore {
       console.warn('[bento-tools] imported workspace adoption failed:', err);
       return null;
     }
-    if (!Array.isArray(imported)) return null;
+    if (!found) return null;
+    const { windowId: selectedWindowId, imported } = found;
 
     const parsed: Workspace[] = [];
     const createdAtBase = Date.now();
@@ -177,7 +176,7 @@ export class WorkspaceStore {
       }
       this.#workspaces.clear();
       this.#activeIdByWindow.clear();
-      this.#lastGlobalActiveId = null;
+      this.#fallbackActiveId = null;
     }
 
     for (const workspace of parsed) {
@@ -188,31 +187,22 @@ export class WorkspaceStore {
 
     if (this.#workspaces.size === 0) return null;
 
-    let savedActiveId: unknown;
-    if (selectedWindowId !== null) {
-      savedActiveId = await browser.sessions
-        .getWindowValue(selectedWindowId, ACTIVE_WORKSPACE_SESSION_KEY)
-        .catch(() => undefined);
-    }
+    const savedActiveId: unknown = await browser.sessions
+      .getWindowValue(selectedWindowId, ACTIVE_WORKSPACE_SESSION_KEY)
+      .catch(() => undefined);
     const activeId =
       typeof savedActiveId === 'string' && this.#workspaces.has(savedActiveId)
         ? savedActiveId
         : parsed.find((w) => this.#workspaces.has(w.id))?.id;
     if (!activeId) return null;
 
-    this.#lastGlobalActiveId = activeId;
-    if (selectedWindowId !== null) {
-      this.#activeIdByWindow.set(selectedWindowId, activeId);
-      this.#persistActiveForWindow(selectedWindowId, activeId);
-      this.#enqueue({ kind: 'activated', id: activeId, windowId: selectedWindowId });
-      void browser.sessions
-        .removeWindowValue(selectedWindowId, IMPORTED_WORKSPACES_SESSION_KEY)
-        .catch((err) =>
-          console.warn('[bento-tools] imported workspace marker cleanup failed:', err),
-        );
-    } else {
-      this.#enqueue({ kind: 'activated', id: activeId });
-    }
+    this.#fallbackActiveId = activeId;
+    this.#activeIdByWindow.set(selectedWindowId, activeId);
+    this.#persistActiveForWindow(selectedWindowId, activeId);
+    this.#enqueue({ kind: 'activated', id: activeId, windowId: selectedWindowId });
+    void browser.sessions
+      .removeWindowValue(selectedWindowId, IMPORTED_WORKSPACES_SESSION_KEY)
+      .catch((err) => console.warn('[bento-tools] imported workspace marker cleanup failed:', err));
     this.#schedulePersist();
     return activeId;
   }
@@ -234,7 +224,7 @@ export class WorkspaceStore {
   } {
     return {
       workspaces: Array.from(this.#workspaces.values()).sort((a, b) => a.createdAt - b.createdAt),
-      activeId: this.#lastGlobalActiveId,
+      activeId: this.#fallbackActiveId,
       activeIdByWindow: Object.fromEntries(this.#activeIdByWindow.entries()),
     };
   }
@@ -248,21 +238,20 @@ export class WorkspaceStore {
   }
 
   /** Returns the active workspace for `windowId` if it has one; otherwise
-   * the global fallback IF that fallback isn't already owned by another
+   * the fallback IF that fallback isn't already owned by another
    * window. When the fallback IS owned, returns null — the action that
    * called this should no-op rather than target another window's
-   * workspace (Bento enforces "one workspace per window"). Pass
-   * null/undefined for legacy single-window callers — same fallback
-   * behaviour as today, no isolation check applies. */
+   * workspace (Bento enforces "one workspace per window"). Without a
+   * windowId it returns the fallback, with no ownership check. */
   getActiveId(windowId?: number | null): string | null {
     if (typeof windowId === 'number') {
       const privateWorkspace = this.#privateByWindow.get(windowId);
       if (privateWorkspace) return privateWorkspace.id;
       const perWindow = this.#activeIdByWindow.get(windowId);
       if (perWindow !== undefined) return perWindow;
-      // Per-window not assigned. Use the global fallback only if no
+      // Per-window not assigned. Use the fallback only if no
       // OTHER window already owns it.
-      const fallback = this.#lastGlobalActiveId;
+      const fallback = this.#fallbackActiveId;
       if (!fallback) return null;
       for (const [otherWinId, wsId] of this.#activeIdByWindow.entries()) {
         if (otherWinId === windowId) continue;
@@ -270,7 +259,7 @@ export class WorkspaceStore {
       }
       return fallback;
     }
-    return this.#lastGlobalActiveId;
+    return this.#fallbackActiveId;
   }
 
   /** Returns the per-window active map as a plain record. Useful for the
@@ -279,13 +268,13 @@ export class WorkspaceStore {
     return Object.fromEntries(this.#activeIdByWindow.entries());
   }
 
-  /** Every workspace some window is showing: the global fallback, each window's
+  /** Every workspace some window is showing: the fallback, each window's
    * active workspace and each private window's temporary one. A change that reaches
    * chrome through `panels/sync` (settings, saved panels) must re-fire it for all of
    * them, or a private window's chrome keeps the old value. */
   shownWorkspaceIds(): Set<string> {
     const ids = new Set<string>();
-    if (this.#lastGlobalActiveId) ids.add(this.#lastGlobalActiveId);
+    if (this.#fallbackActiveId) ids.add(this.#fallbackActiveId);
     for (const id of this.#activeIdByWindow.values()) ids.add(id);
     for (const workspace of this.#privateByWindow.values()) ids.add(workspace.id);
     return ids;
@@ -339,17 +328,16 @@ export class WorkspaceStore {
     // Newly created workspaces auto-activate so the user immediately lands
     // in the workspace they just made (matches the user's "I created this
     // for a reason" intent). Per-window scoping: when the request carried
-    // a windowId (new-shell builds), only that window switches — the new
-    // workspace exists for everyone but only the requesting window
-    // foregrounds it. When the request had no windowId (legacy / tools-
-    // internal), the activation is global and updates the fallback.
+    // a windowId, only that window switches — the new workspace exists for
+    // everyone but only the requesting window foregrounds it. When the
+    // request had no windowId, the activation updates only the fallback.
     if (typeof windowId === 'number') {
       this.#activeIdByWindow.set(windowId, w.id);
       this.#persistActiveForWindow(windowId, w.id);
       this.#maybeUpdateSingleWindowFallback(w.id);
       this.#enqueue({ kind: 'activated', id: w.id, windowId });
     } else {
-      this.#lastGlobalActiveId = w.id;
+      this.#fallbackActiveId = w.id;
       this.#enqueue({ kind: 'activated', id: w.id });
     }
     this.#schedulePersist();
@@ -380,20 +368,20 @@ export class WorkspaceStore {
     this.#schedulePersist();
   }
 
-  /** `announceFallback: false` keeps the global fallback activation out of the event
+  /** `announceFallback: false` keeps the fallback activation out of the event
    * stream, for a caller that activates the window's replacement itself: both would
    * activate the same workspace, and an empty one then gets a tab from each. */
   delete(id: string, options: { announceFallback?: boolean } = {}): void {
     if (!this.#workspaces.delete(id)) return;
     this.#enqueue({ kind: 'removed', id });
-    // Pick a fallback workspace for the global slot and for any per-
+    // Pick a fallback workspace for the fallback slot and for any per-
     // window slot that pointed at the just-deleted workspace. Each
     // affected window gets its own `activated` delta so listeners can
     // react per-window.
     const fallback = this.#workspaces.values().next().value as Workspace | undefined;
     const fallbackId = fallback ? fallback.id : null;
-    if (this.#lastGlobalActiveId === id) {
-      this.#lastGlobalActiveId = fallbackId;
+    if (this.#fallbackActiveId === id) {
+      this.#fallbackActiveId = fallbackId;
       if (fallbackId && options.announceFallback !== false) {
         this.#enqueue({ kind: 'activated', id: fallbackId });
       }
@@ -430,22 +418,20 @@ export class WorkspaceStore {
     return null;
   }
 
-  /** Activate `id` either globally (no windowId) or for a specific window.
+  /** Activate `id` either as the fallback (no windowId) or for a specific window.
    *
    * Per-window activations are isolated: window A switching to X does NOT
    * change window B's active workspace. When there is only one tracked
-   * window, the activation also refreshes `#lastGlobalActiveId` so a
+   * window, the activation also refreshes `#fallbackActiveId` so a
    * restart can fall back to the last visible workspace if Firefox does
    * not restore the window's SessionStore value. With multiple tracked
-   * windows, the global fallback is left alone. A brand-new window's
-   * first read of getActiveId(windowId) returns `#lastGlobalActiveId`
+   * windows, the fallback is left alone. A brand-new window's
+   * first read of getActiveId(windowId) returns `#fallbackActiveId`
    * since the new window has no per-window entry yet.
    *
-   * Global activations (no windowId — legacy path, tools-internal, and
-   * the first-boot bootstrap) update `#lastGlobalActiveId` AND propagate
-   * to any windows already tracking the old global value. This matches
-   * pre-A.2 single-window semantics: legacy callers see global behaviour
-   * unchanged.
+   * An activation without a windowId (a tools-internal caller, or a
+   * shell document outside Bento's chrome) updates only `#fallbackActiveId`;
+   * no window's per-window entry changes.
    *
    * Conflict policy: two windows can't display the same workspace at
    * once. If `id` is already active in some OTHER window, the activation
@@ -470,8 +456,8 @@ export class WorkspaceStore {
       this.#maybeUpdateSingleWindowFallback(id);
       this.#enqueue({ kind: 'activated', id, windowId });
     } else {
-      if (this.#lastGlobalActiveId === id) return 'noop';
-      this.#lastGlobalActiveId = id;
+      if (this.#fallbackActiveId === id) return 'noop';
+      this.#fallbackActiveId = id;
       this.#enqueue({ kind: 'activated', id });
     }
     this.#schedulePersist();
@@ -485,7 +471,7 @@ export class WorkspaceStore {
    * one). Updates `#activeIdByWindow` and emits an activation delta.
    *
    * Preference order:
-   *   1. The persisted #lastGlobalActiveId if it isn't already taken
+   *   1. The persisted #fallbackActiveId if it isn't already taken
    *      (preserves "default workspace" UX for the first window opened
    *      after a fresh start).
    *   2. Then the workspaces in createdAt order.
@@ -505,7 +491,7 @@ export class WorkspaceStore {
       this.#enqueue({ kind: 'activated', id, windowId });
       return id;
     };
-    const fromGlobal = tryAssign(this.#lastGlobalActiveId);
+    const fromGlobal = tryAssign(this.#fallbackActiveId);
     if (fromGlobal) return fromGlobal;
     const ordered = Array.from(this.#workspaces.values()).sort((a, b) => a.createdAt - b.createdAt);
     for (const ws of ordered) {
@@ -647,21 +633,21 @@ export class WorkspaceStore {
   }
 
   #schedulePersist(): void {
-    // Persistence (storage.local) stores workspace metadata + the global
+    // Persistence (storage.local) stores workspace metadata + the
     // fallback active id. Per-window active workspace persistence rides
     // SessionStore via #persistActiveForWindow, written eagerly on every
     // per-window change rather than debounced — the write is cheap and
     // a debounce would risk losing the latest activation on crash.
     this.#persistence.schedule({
       workspaces: Array.from(this.#workspaces.values()),
-      activeId: this.#lastGlobalActiveId,
+      activeId: this.#fallbackActiveId,
     });
   }
 
   #maybeUpdateSingleWindowFallback(workspaceId: string): void {
     if (this.#activeIdByWindow.size !== 1) return;
-    if (this.#lastGlobalActiveId === workspaceId) return;
-    this.#lastGlobalActiveId = workspaceId;
+    if (this.#fallbackActiveId === workspaceId) return;
+    this.#fallbackActiveId = workspaceId;
   }
 
   /** Persist (or clear) a window's active workspace to SessionStore.

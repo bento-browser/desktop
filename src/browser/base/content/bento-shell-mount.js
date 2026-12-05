@@ -1814,9 +1814,10 @@
 
   // Resolve THIS chrome window's WebExtension windowId. We pass it
   // through to every shell document we host (sidebar, palette, confirm,
-  // edit-workspace, etc.) as a `?bentoWindowId=<N>` query param so the
-  // shell document can stamp it on its outgoing dispatches via the
-  // WireAction `__windowId` envelope.
+  // edit-workspace, etc.) in the `#bentoWindowId=<N>` URL hash (a query
+  // string would change the BrowsingContextGroup) so the shell document can
+  // stamp it on its outgoing dispatches via the WireAction `__windowId`
+  // envelope.
   //
   // Why not call browser.windows.getCurrent() from the shell document?
   // Bento's chrome-mounted <browser> frames (e.g. #bento-shell-frame)
@@ -10920,7 +10921,7 @@
       // resolve to THIS window's active workspace — not the global
       // fallback. Without this stamp, panel/openAt from a chrome menu
       // item routes to whatever workspace getActiveId(null) returns
-      // (lastGlobalActiveId), so in multi-window setups the panel can
+      // (#fallbackActiveId), so in multi-window setups the panel can
       // get registered against a workspace that isn't this window's
       // current one: the new tab is created in this window (focused),
       // gets assigned this window's workspaceId via tabs.onCreated, but

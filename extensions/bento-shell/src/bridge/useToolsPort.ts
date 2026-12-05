@@ -170,8 +170,8 @@ interface BusState {
    *     vite preview) — neither stamps the hash.
    *   - the chrome-side windowTracker import failed (rare; bento-shell-
    *     mount.js logs a warning in that case).
-   * In both cases bento-tools falls back to legacy global behaviour
-   * (single-window semantics). */
+   * In both cases bento-tools acts on its single-window fallback
+   * workspace. */
   windowId: number | null;
   /** Identifies this document's `hello`. The background tags its bootstrap
    * replay with it so only the joining document applies the replay. */
@@ -611,8 +611,8 @@ function ensureConnection(): void {
   }
   bus.post({ kind: 'hello', helloId: state.helloId });
 
-  // windowId was already captured synchronously from `?bentoWindowId=` at
-  // module load. Send shell/hello so bento-tools logs the windowId for
+  // windowId was already captured synchronously from the `#bentoWindowId`
+  // hash at module load. Send shell/hello so bento-tools logs the windowId for
   // this shell instance — useful as a startup log line for debugging.
   // The same windowId rides every subsequent dispatch via the
   // __windowId envelope.
@@ -659,12 +659,9 @@ export function initToolsPort({ families }: { families: readonly ToolsFamily[] }
 }
 
 /** React hook returning this shell document's chrome window's WebExtension
- * windowId, or null if it hasn't yet resolved (the brief gap between
- * mount and `browser.windows.getCurrent()` returning) or if the API isn't
- * available (Ladle / standalone preview). Subscribers re-render once the
- * windowId is captured so per-window selectors like
- * `useActiveWorkspaceForCurrentWindow()` flip from global fallback to
- * per-window state without a reload. */
+ * windowId, read from the `#bentoWindowId` hash at module load. Null outside
+ * Bento's chrome (Ladle, standalone preview) or when the mount script's window
+ * lookup failed. */
 export function useCurrentWindowId(): number | null {
   return useSyncExternalStore(subscribe, getWindowId, getWindowId);
 }
@@ -685,9 +682,8 @@ export function useToolsReady(): boolean {
 
 /** Dispatch an Action to bento-tools (via background). Automatically
  * stamps `__windowId` on the wire envelope so bento-tools can route
- * per-window. Documents that haven't yet resolved their windowId (the
- * brief async gap between mount and getCurrent) dispatch without the
- * stamp and bento-tools treats them as window-unknown. */
+ * per-window. A document without a windowId dispatches without the stamp
+ * and bento-tools treats it as window-unknown. */
 export function dispatch(action: Action): void {
   ensureConnection();
   const wireAction: WireAction =
