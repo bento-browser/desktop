@@ -415,16 +415,7 @@ export function engineStatus(repoRoot = DEFAULT_ROOT) {
   if (fs.existsSync(ctx.overlayManifestPath)) {
     for (const entry of readJson(ctx.overlayManifestPath).entries || []) owned.add(entry.destination);
   }
-  if (fs.existsSync(ctx.srcDir)) {
-    const collectSources = (directory, prefix = '') => {
-      for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-        const relative = `${prefix}${entry.name}`;
-        if (entry.isDirectory()) collectSources(path.join(directory, entry.name), `${relative}/`);
-        else if (entry.isFile() && relative !== 'README.md') owned.add(relative);
-      }
-    };
-    collectSources(ctx.srcDir);
-  }
+  for (const relative of sourceOverlayPaths(ctx)) owned.add(relative);
   owned.add('browser/branding/bento/');
   for (const name of extensionNames(ctx)) owned.add(`browser/extensions/${name}/`);
   for (const prefix of [
@@ -852,6 +843,11 @@ function generatedAddonFiles(ctx, name) {
  */
 function unverifiedEnginePaths(ctx, status) {
   if (fs.existsSync(path.join(ctx.stateDir, 'engine-state.json'))) return engineStateViolations(ctx.root);
+  // Firefox ignores mozconfig, so Git never reports it and managedEnginePaths lists it
+  // only when it is generated output. Any other existing mozconfig is a hand edit.
+  const editedMozconfig = targetExistsSync(path.join(ctx.engineDir, 'mozconfig'))
+    && !isRegeneratedEngineFile(ctx, loadConfig(ctx.root), 'mozconfig');
+  if (editedMozconfig) return [...new Set([...status.files, 'mozconfig'])];
   const files = [...new Set([...status.files, ...managedEnginePaths(ctx)])];
   if (!files.length || verifyManagedEngine(ctx, files)) return [];
   return status.files.length ? status.files : files;
@@ -1381,10 +1377,15 @@ export function adoptExistingSource(ctx, config, version) {
   const commit = identity.commit;
   const status = engineStatus(ctx.root);
   const unverified = unverifiedEnginePaths(ctx, status);
-  if (unverified.length) {
-    fail(`cannot adopt existing Firefox source with unverified changes: ${describeEnginePaths(unverified)}`);
-  }
   const engineStatePath = path.join(ctx.stateDir, 'engine-state.json');
+  if (unverified.length) {
+    // Without an engine state nothing records mozconfig, so deleting it is safe and the
+    // next build writes it again. A recorded mozconfig must stay, so no hint then.
+    const mozconfigHint = unverified.includes('mozconfig') && !fs.existsSync(engineStatePath)
+      ? '. engine/mozconfig does not match the generated file: move any local settings into the repository\'s root mozconfig, delete engine/mozconfig (the next build regenerates it), then retry'
+      : '';
+    fail(`cannot adopt existing Firefox source with unverified changes: ${describeEnginePaths(unverified)}${mozconfigHint}`);
+  }
   const previousSourceState = fs.existsSync(ctx.sourceStatePath) ? fs.readFileSync(ctx.sourceStatePath) : undefined;
   const previousEngineState = fs.existsSync(engineStatePath) ? fs.readFileSync(engineStatePath) : undefined;
   try {

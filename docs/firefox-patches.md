@@ -2,7 +2,7 @@
 
 This guide covers two workflows:
 
-- adding or changing one Bento patch against Firefox core;
+- adding, changing or removing a Bento patch against Firefox core;
 - syncing Bento to a newer upstream Firefox release.
 
 Bento's build driver downloads Firefox, copies Bento source into `engine/`,
@@ -80,12 +80,14 @@ the exported series sequentially to verify the result.
    entry, in `series` order.
 
    - **Change a patch:** fold the edit into that patch's commit, for example
-     with a fixup commit and an autosquash rebase onto the Firefox base:
+     with a fixup commit and an autosquash rebase onto the Firefox base. The
+     rebase is interactive with a no-op editor because Git before 2.44 ignores
+     `--autosquash` without `-i`:
 
      ```sh
      git -C .bento/patch-stack-worktree add <files>
      git -C .bento/patch-stack-worktree commit --fixup=<commit>
-     git -C .bento/patch-stack-worktree rebase --autosquash refs/bento/firefox-base/<version>
+     GIT_SEQUENCE_EDITOR=: git -C .bento/patch-stack-worktree rebase -i --autosquash refs/bento/firefox-base/<version>
      ```
 
    - **Add a patch:** commit the change, keeping one logical Firefox change per

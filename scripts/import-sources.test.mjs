@@ -382,6 +382,14 @@ for (const [mode, objdir] of [['dev'], ['debug'], ['release'], ['release', 'obj-
       delete process.env.BENTO_OBJDIR;
 
       const ctx = createContext(root);
+      // A hand-edited mozconfig is refused up front, not recorded and failed by verify.
+      const mozconfigPath = path.join(engine, 'mozconfig');
+      const generated = await fsp.readFile(mozconfigPath, 'utf8');
+      await fsp.writeFile(mozconfigPath, `${generated}ac_add_options --enable-hand-edit\n`);
+      assert.throws(() => adoptExistingSource(ctx, loadConfig(root), '154.0'), /unverified changes: mozconfig\. engine\/mozconfig does not match the generated file/);
+      assert.equal(fs.existsSync(path.join(root, '.bento', 'engine-state.json')), false);
+      await fsp.writeFile(mozconfigPath, generated);
+
       assert.equal(adoptExistingSource(ctx, loadConfig(root), '154.0'), true);
       const state = JSON.parse(await fsp.readFile(path.join(root, '.bento', 'engine-state.json'), 'utf8'));
       assert.ok(state.entries.some((entry) => entry.path === 'mozconfig'), 'mozconfig is recorded');
