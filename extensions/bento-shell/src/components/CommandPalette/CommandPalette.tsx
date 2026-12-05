@@ -72,6 +72,7 @@ import {
 } from '../primitives/useRowHighlight';
 import './CommandPalette.css';
 import { sendChromeTitle } from '../../bridge/chromeTitle';
+import { subscribeToHostHidden } from '../../bridge/hostPresentation';
 import { SETTINGS_INDEX } from './settingsIndex';
 import { openBookmarksView } from '../../bookmarks/titles';
 
@@ -664,6 +665,24 @@ export function hoverRearmKey(query: string, menuOpen: boolean): string | null {
   return menuOpen ? null : query;
 }
 
+/**
+ * The palette's close and the reset of its view for the next show (`reset`: remount the list, drop
+ * the actions menu). Close only signals `onClose`: chrome fades the host out with what it showed,
+ * also while the next overlay fades in over it (a Settings result, Open Settings, Merge). The
+ * reset runs from `resetOnHide`'s subscription once chrome has hidden the host, after the fade;
+ * a reopen during the fade cancels that hide, so the palette shows on as it was. Resetting at
+ * close remounted the list at once: it jumped to its first row in the frames before the fade.
+ * Every hide resets, also one chrome starts (toggle, another overlay's stack rule).
+ * Exported for tests, which cannot render the portal.
+ */
+export function paletteCloseCycle(onClose: () => void, reset: () => void) {
+  return {
+    close: () => onClose(),
+    /** Subscribes the reset to chrome hiding the host; returns the unsubscribe. */
+    resetOnHide: () => subscribeToHostHidden(reset),
+  };
+}
+
 function isActionsShortcut(event: globalThis.KeyboardEvent): boolean {
   return (
     event.key.toLowerCase() === 'k' &&
@@ -692,21 +711,23 @@ export default function CommandPalette({ onClose, initialQuery = '' }: CommandPa
     });
     return () => cancelAnimationFrame(frame);
   }, [menuIsOpen]);
-  // Each close remounts the list, so the next show starts on the first row with the hover gate
+  // Each hide remounts the list, so the next show starts on the first row with the hover gate
   // closed (autoFocusFirst focuses the first row of a new list once the search field has focus).
   const [listKey, setListKey] = useState(0);
+  const resetView = useCallback(() => {
+    setMenu(null);
+    setListKey((key) => key + 1);
+  }, []);
   // CommandPalette.Root is permanently open inside this component — the
   // chrome host overlay's visibility is what actually shows/hides the
   // palette. Keeping open=true means: (a) no remount on each show, so
   // opening is instant after first paint, and (b) Mux's enter animation
   // only runs the first time, while subsequent opens fade via the chrome
   // opacity transition. close() only signals the parent (which signals
-  // chrome).
-  const close = () => {
-    setMenu(null);
-    setListKey((key) => key + 1);
-    onClose();
-  };
+  // chrome); the view resets once chrome has hidden the host.
+  const cycle = useMemo(() => paletteCloseCycle(onClose, resetView), [onClose, resetView]);
+  useEffect(cycle.resetOnHide, [cycle]);
+  const { close } = cycle;
   const [query, setQuery] = useState(initialQuery);
   const searching = query.trim() !== '';
   const colorScheme = useResolvedColorScheme();

@@ -527,7 +527,8 @@ active states so mouse and keyboard navigation both have visible feedback: one
 highlight slides between rows, and the pointer and the arrow keys move that same
 highlight, so there is never a second one. While the search field has focus one row is
 always selected, also at rest: the first row when the palette opens or is shown again
-after running a command, and again after the search text changes or Esc clears it,
+after it closed (also when it handed off to Settings, which it does without changing
+what it shows as it fades out), and again after the search text changes or Esc clears it,
 until an arrow, Home, End or Page key or a real pointer move over the list selects
 another. Enter runs the selected row. A row that lands under a resting pointer as the
 results change is never selected, so it is never run by accident. The command palette,

@@ -149,17 +149,35 @@ What keeps a resting pointer out (the rule under "Enter and the highlighted row"
   it and hands the hover to the row under the pointer. Without the rearm, a gate opened by
   an earlier real move (also one over the open menu: the tracker is per document) lets
   `tellPointer` restore pointer modality, and that row would take the focus and Enter.
-- `close()` remounts the `ListBox` (`key={listKey}`), so the next show starts on the
-  first row with a fresh, closed gate. Chrome hides the frame without unmounting, and the
-  window `focus` handler refocuses the input, which applies a reset that waited (a
-  command run from a tile).
+- Each hide remounts the `ListBox` (`key={listKey}`) and drops the actions menu, so the
+  next show starts on the first row with a fresh, closed gate. The reset waits for the
+  host to be hidden (`paletteCloseCycle`: `subscribeToHostHidden` from
+  `bridge/hostPresentation.ts`, which fires once chrome has committed the hide after the
+  host's fade-out); `close()` only signals chrome. Every hide resets, also one chrome starts
+  (the toggle, another overlay's stack rule). A reopen during the fade cancels the hide
+  (`hideOverlayHostAfterFade` checks the generation), so the palette shows on as it was.
+  Chrome hides the frame without unmounting, and the window `focus` handler refocuses the
+  input, which applies the first-row focus that waited (the input had no focus while the
+  host was hidden).
+
+Pitfall: do not reset the palette's view in `close()`. A row that hands off to another
+overlay (a Settings result, Open Settings, Merge browser session) runs the action and then
+`close()`; chrome starts the palette's fade only when the title arrives, and the palette
+fades out while the next overlay fades in over it. A remount at `close()` showed the reset
+list, scrolled to the top with its first row ("Open Settings") focused, for a frame or two at
+full opacity and then through the whole fade. The reset belongs to the hidden host
+(`paletteCloseCycle`, covered in `CommandPalette.test.tsx`).
 
 Checked in Chromium and Playwright's Firefox against Ladle (Default story): at rest;
 ArrowDown from rest lands on row 2; Enter runs the focused row (the shell-bus action); a
 real move onto row 3, then typing with the pointer resting there and a dispatched
 `pointerover` on the row under it, keeps the first result focused; Esc clearing a query;
 `close()` then a window `focus`, also after a tile ran; Esc from a tile, Close, Clear, the
-input and the open actions menu. Not yet in the built browser.
+input and the open actions menu. Since the reset moved to the hide, checked in Chromium only: a
+setting row run with the list scrolled keeps its scroll and its focused row, sampled per
+animation frame, until a hide dispatched by hand (`data-bento-host-presented` false and its
+event); a window `focus` after it shows the first row focused at the top. Not yet in the built
+browser.
 
 Workspace marks render each workspace's theme scope (`getThemeScopeAttributes` with the
 resolved colour scheme), so `CommandPalette.tsx` keeps those theme sheets attached with
@@ -286,7 +304,7 @@ Pitfalls:
     once, also when the pointer only moved a pixel inside it.
     The command palette's list is one element whose rows change in place, so it closes its gate
     again on each query change and as its actions menu opens and closes (`useRowHighlight`'s
-    `rearmOn`) and remounts on `close()`; under a pointer already in place the first row keeps the
+    `rearmOn`) and remounts once its host is hidden; under a pointer already in place the first row keeps the
     focus until the first real move. `RowHighlight.test.ts` covers the rearm.
     `scripts/check-palette-hover.mjs` runs these cases in Chromium against Ladle (not in CI); the
     tracker's logic is in `pointerGate.test.ts`.

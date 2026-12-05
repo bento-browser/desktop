@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BentoSettings, TabSnapshot } from '@shared/protocol';
 import { DEFAULT_FIXTURE } from '../../state/__fixtures__/settings';
 import { makeTab } from '../../state/__fixtures__/tabs';
@@ -8,6 +8,7 @@ import {
   buildCommands,
   footerHints,
   hoverRearmKey,
+  paletteCloseCycle,
   pinnedTilesFor,
   useCommands,
   type BentoCommand,
@@ -193,5 +194,46 @@ describe('the hover gate rearm key', () => {
     expect(hoverRearmKey('git', false)).toBe(closed);
     expect(hoverRearmKey('gith', false)).not.toBe(closed);
     expect(hoverRearmKey('', true)).not.toBe(hoverRearmKey('', false));
+  });
+});
+
+describe('close and the reset for the next show', () => {
+  // The document parts subscribeToHostHidden touches. Like the BentoShellBus actor, `present`
+  // writes the root attribute and then fires the event.
+  let presented: string | null;
+  let listeners: Set<() => void>;
+  const present = (value: boolean) => {
+    presented = String(value);
+    for (const listener of listeners) listener();
+  };
+  beforeEach(() => {
+    presented = null;
+    listeners = new Set();
+    vi.stubGlobal('document', {
+      documentElement: { getAttribute: () => presented },
+      addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('keeps the view through the fade-out and resets it once chrome has hidden the host', () => {
+    const onClose = vi.fn();
+    const reset = vi.fn();
+    const cycle = paletteCloseCycle(onClose, reset);
+    const stop = cycle.resetOnHide();
+
+    // A setting row runs: the palette signals chrome, which fades the host out (and Settings in).
+    cycle.close();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(reset).not.toHaveBeenCalled();
+
+    present(false);
+    expect(reset).toHaveBeenCalledTimes(1);
+    // A show does not reset; a hide after the unsubscribe is not followed.
+    present(true);
+    stop();
+    present(false);
+    expect(reset).toHaveBeenCalledTimes(1);
   });
 });

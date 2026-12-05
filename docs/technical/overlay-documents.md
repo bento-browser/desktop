@@ -179,7 +179,12 @@ document rather than a possibly retargeted `contentWindow` proxy.
 
 The state stays presented throughout a native opacity exit. The completed hide
 commits false together with `hidden`/`display:none`; reduced motion commits at
-once. The workspace layers host keeps `display:flex` for the switcher's coordinates,
+once. A document that resets its view for the next show does it on that false
+(`subscribeToHostHidden` in `bridge/hostPresentation.ts`), never when it asks to
+close: the host keeps painting through the fade, also while a handed-off overlay
+fades in over it. The command palette remounts its list there
+([palettes-and-address-bar.md](palettes-and-address-bar.md#the-row-enter-runs)); a reset
+at its close showed the reset list through the fade. The workspace layers host keeps `display:flex` for the switcher's coordinates,
 disables input at hide-start, and commits hidden/false at opacity completion. A
 focused switcher returns focus to the sidebar at hide-start (selected browser if the
 sidebar is unavailable or fully hidden), unless another layer took the frame over;
