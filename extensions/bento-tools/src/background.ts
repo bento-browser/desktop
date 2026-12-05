@@ -72,7 +72,6 @@ import { SettingsDomainService } from './settings-domain/SettingsDomainService';
 import { createSettingsClientTransport } from './settings-domain/SettingsClientTransport';
 import { BentoMutationCoordinator } from './mutations/BentoMutationCoordinator';
 import { OperationRegistry } from './settings-domain/OperationRegistry';
-import { removeRetiredSettingsStorage } from './settings-domain/retiredStorage';
 import { GraphOperationJournal, GraphOperationRecovery } from './replacement/GraphOperationJournal';
 import { PrivacyMutationService } from './privacy/PrivacyMutationService';
 import {
@@ -851,7 +850,7 @@ async function buildPanelsSync(
     type: 'panels/sync',
     workspaceId,
     // Preserve any explicit raw workspace id on the event; shell/chrome
-    // presentation boundaries resolve aliases and unknown ids without
+    // presentation boundaries resolve unknown ids to Default without
     // mutating storage. Undefined still has an explicit Default hint.
     themeId: themeId ?? 'default',
     panels: valid,
@@ -955,7 +954,6 @@ const startupRestored = new Promise<void>((resolve) => {
 const activationGenerations = createActivationGenerations();
 
 const bootReady = storesReady.then(async () => {
-  void removeRetiredSettingsStorage();
   await mutationCoordinator.runExclusive(() => graphRecovery.bootstrap());
   sleep.init();
   // Push the persisted contentColorMode to Firefox's content

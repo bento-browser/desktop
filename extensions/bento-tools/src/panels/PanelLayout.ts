@@ -106,22 +106,6 @@ export interface PanelPersistenceSnapshot {
   layout: PanelPersistenceWorkspaceLayout;
 }
 
-export interface LegacyPersistedPanelEntry {
-  url: string;
-  widthPx?: number;
-  subdivision?: {
-    mode: 'single' | 'dual';
-    topHeightFraction: number;
-    subPanelUrls: string[];
-    splitRatio?: number;
-  };
-}
-
-export interface LegacyMigrationResult {
-  entries: Array<{ panelKey: string; url: string; widthPx?: number; headerHidden?: boolean }>;
-  layout: PanelPersistenceWorkspaceLayout;
-}
-
 export interface BreakOutResult {
   promotedTabId: number;
   containingRootNodeId: string;
@@ -674,97 +658,6 @@ function persistedPanelKeys(node: PanelPersistenceRootNode): string[] {
     else if (child.kind === 'group') keys.push(...child.children.map((leaf) => leaf.panelKey));
   }
   return keys;
-}
-
-export function migrateLegacyEntriesToPersistence(
-  entries: LegacyPersistedPanelEntry[],
-  idPrefix = 'legacy',
-): LegacyMigrationResult {
-  const outEntries: Array<{ panelKey: string; url: string; widthPx?: number }> = [];
-  const root: PanelPersistenceRootNode[] = [];
-  let nextKey = 0;
-  let nextGroup = 0;
-  const addEntry = (url: string, widthPx?: number): PanelPersistencePanelNode | null => {
-    if (!url || url === 'about:blank') return null;
-    const panelKey = `${idPrefix}-panel-${nextKey++}`;
-    const entry: { panelKey: string; url: string; widthPx?: number } = { panelKey, url };
-    if (typeof widthPx === 'number' && widthPx > 0) entry.widthPx = widthPx;
-    outEntries.push(entry);
-    return { kind: 'panel', panelKey };
-  };
-  const nextGroupId = (axis: 'vertical' | 'horizontal') => `${idPrefix}-${axis}-${nextGroup++}`;
-  const nextChooserId = () => `${idPrefix}-chooser-${nextGroup++}`;
-
-  for (const legacy of entries) {
-    const sub = legacy.subdivision;
-    const subPanelUrls = Array.isArray(sub?.subPanelUrls)
-      ? sub.subPanelUrls.filter((url) => typeof url === 'string' && url && url !== 'about:blank')
-      : [];
-    const topClosed = !!sub && sub.topHeightFraction <= 0 && subPanelUrls.length > 0;
-    if (topClosed) {
-      const children = subPanelUrls
-        .slice(0, sub.mode === 'dual' ? 2 : 1)
-        .map((url, index) => addEntry(url, index === 0 ? legacy.widthPx : undefined))
-        .filter((node): node is PanelPersistencePanelNode => !!node);
-      root.push(...children);
-      continue;
-    }
-    const parent = addEntry(legacy.url, legacy.widthPx);
-    if (!parent) continue;
-    if (!sub) {
-      root.push(parent);
-      continue;
-    }
-    if (subPanelUrls.length === 0) {
-      root.push({
-        kind: 'group',
-        axis: 'vertical',
-        id: nextGroupId('vertical'),
-        ratio: clampRatio(sub.topHeightFraction),
-        children: [
-          parent,
-          { kind: 'chooser', id: nextChooserId(), ownerPanelKey: parent.panelKey },
-        ],
-      });
-      continue;
-    }
-    const left = addEntry(subPanelUrls[0]!);
-    if (!left) {
-      root.push(parent);
-      continue;
-    }
-    if (sub.mode === 'dual' && subPanelUrls.length >= 2) {
-      const right = addEntry(subPanelUrls[1]!);
-      if (right) {
-        root.push({
-          kind: 'group',
-          axis: 'vertical',
-          id: nextGroupId('vertical'),
-          ratio: clampRatio(sub.topHeightFraction),
-          children: [
-            parent,
-            {
-              kind: 'group',
-              axis: 'horizontal',
-              id: nextGroupId('horizontal'),
-              ratio: clampRatio(sub.splitRatio ?? 0.5),
-              children: [left, right],
-            },
-          ],
-        });
-        continue;
-      }
-    }
-    root.push({
-      kind: 'group',
-      axis: 'vertical',
-      id: nextGroupId('vertical'),
-      ratio: clampRatio(sub.topHeightFraction),
-      children: [parent, left],
-    });
-  }
-
-  return { entries: outEntries, layout: { root } };
 }
 
 function collectPanelIds(

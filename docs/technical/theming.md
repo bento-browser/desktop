@@ -15,8 +15,8 @@ Shell theme flow:
   `scripts/generate-chrome-tokens.mjs` shares; it derives the theme list from the
   package (no fixed count) and fails with a message naming the file and block
   when a rule, token or color-scheme pair is missing. It emits
-  the shared `theme/presets/index.ts` registry (canonical ids, legacy
-  monochromatic aliases), `theme/presets/index.css` (the Default theme and the
+  the shared `theme/presets/index.ts` registry (canonical ids only),
+  `theme/presets/index.css` (the Default theme and the
   legacy token bridge, imported by every entry), and one sheet per other theme,
   `extensions/bento-shell/public/themes/<id>.css`. Canonical sheets hold that
   theme's `data-muxui-theme` rules inside `@layer muxui`; repo-local custom
@@ -74,7 +74,7 @@ Shell theme flow:
   - Source: `bento-tools` still owns `Workspace.themeId`. `applyRootTheme.ts`
     mirrors the theme it applied to localStorage `workspace-theme`, beside
     `color-mode` and `resolved-color-mode` (`writeThemeHint` in `themeSheets.ts`).
-    It stores the resolved id (an alias or unknown id never reaches it; Default
+    It stores the resolved id (an unknown id never reaches it; Default
     is stored as `default`) and writes only once the active workspace has
     reached the document and its sheet has loaded or failed (a failure stores
     `default`). The key is shared by every window of the profile, so the last

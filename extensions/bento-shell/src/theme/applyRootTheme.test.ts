@@ -112,14 +112,6 @@ describe('applyRootTheme', () => {
     expect(head.links.size).toBe(0);
   });
 
-  it('records the resolved id for a legacy alias', async () => {
-    const shown = apply('teal', 'light', true);
-    linkFor('monochrome-teal').fire('load');
-    await shown;
-    expect(themeAttribute()).toBe('monochrome-teal');
-    expect(hint()).toBe('monochrome-teal');
-  });
-
   it('falls back to Default and records it when the sheet fails', async () => {
     const shown = apply('standard-harbour', 'light', true);
     linkFor('standard-harbour').fire('error');

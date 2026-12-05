@@ -362,7 +362,7 @@ per-element themes:
   --color-60: var(--brand-60); /* declared on :root */
   --accent: var(--color-60); /* declared on :root */
 }
-[data-bento-theme='teal'] {
+[data-bento-theme='monochrome-teal'] {
   --brand-60: #1dccb8;
 }
 
@@ -371,14 +371,14 @@ per-element themes:
 }
 ```
 
-When `<html data-bento-theme="rosewater">` and `<span class="avatar"
-data-bento-theme="teal">`:
+When `<html data-bento-theme="monochrome-rosewater">` and `<span class="avatar"
+data-bento-theme="monochrome-teal">`:
 
 1. `--accent` is declared only on `:root`. Computed at `:root`, it
-   resolves via `--color-60` → `--brand-60` → rosewater's hex (since
-   html matches `[data-bento-theme="rosewater"]`).
+   resolves via `--color-60` → `--brand-60` → monochrome-rosewater's hex (since
+   html matches `[data-bento-theme="monochrome-rosewater"]`).
 2. The avatar inherits `--accent` from `:root` as the already-resolved
-   rosewater color. The avatar's local `--brand-60: #1dccb8` never
+   monochrome-rosewater color. The avatar's local `--brand-60: #1dccb8` never
    reaches `--accent`.
 
 To fix, the chain must be redeclared _at the element_:

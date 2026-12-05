@@ -9,7 +9,6 @@ import {
   getRootNodeIds,
   getVisiblePanelIds,
   findOrphanedDevtoolsLinks,
-  migrateLegacyEntriesToPersistence,
   movePanel,
   normalizeDevtoolsAdjacency,
   removePanel,
@@ -318,37 +317,6 @@ describe('PanelLayout', () => {
       ),
     ).toBe(false);
     expect(getVisiblePanelIds(layout)).toEqual([150, 151, 152, 160]);
-  });
-
-  it('migrates legacy duplicate URLs and top-closed subdivisions', () => {
-    const migrated = migrateLegacyEntriesToPersistence(
-      [
-        { url: 'https://example.test/a', widthPx: 500 },
-        {
-          url: 'https://example.test/a',
-          widthPx: 600,
-          subdivision: {
-            mode: 'dual',
-            topHeightFraction: 0,
-            subPanelUrls: ['https://example.test/b', 'https://example.test/b'],
-            splitRatio: 0.4,
-          },
-        },
-      ],
-      'ws',
-    );
-
-    expect(migrated.entries.map((entry) => entry.url)).toEqual([
-      'https://example.test/a',
-      'https://example.test/b',
-      'https://example.test/b',
-    ]);
-    expect(new Set(migrated.entries.map((entry) => entry.panelKey)).size).toBe(3);
-    expect(migrated.layout.root).toEqual([
-      { kind: 'panel', panelKey: 'ws-panel-0' },
-      { kind: 'panel', panelKey: 'ws-panel-1' },
-      { kind: 'panel', panelKey: 'ws-panel-2' },
-    ]);
   });
 
   it('normalizes devtools panels next to their caller root', () => {

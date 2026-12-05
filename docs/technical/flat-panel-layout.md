@@ -14,8 +14,9 @@ assumptions.
 The nested renderer that used to build those containers is gone: there is no
 `currentSubdivisions` mirror, no `data-bento-subdivided`, `data-bento-subpanel`
 or `data-bento-subdivision-*` attribute, and no `.bento-subdivision-bottom`
-container. Persisted subdivision-shaped data still loads through the tools-side
-migration in `Persistence.ts` and `PanelLayout.ts`. Names that survive and are
+container. Persisted and exported panels are read only as the flat layout tree
+(`bento.panels` version 5, backup schema v2); the older subdivision-shaped data is
+not read. Names that survive and are
 live: `createSubdivisionChooser` and the `.bento-subdivision-chooser` classes
 (flat-layout choosers reuse them), and the `.bento-subdivision-vsplitter` and
 `.bento-subdivision-hsplitter` classes (flat-layout splitters carry them next to

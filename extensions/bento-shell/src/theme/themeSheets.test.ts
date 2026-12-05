@@ -43,11 +43,6 @@ describe('theme sheets', () => {
     expect(head.links.size).toBe(0);
   });
 
-  it('resolves legacy aliases to the canonical sheet', () => {
-    void sheets.setThemeSheets('root', ['teal']);
-    expect(head.hrefs).toEqual(['./themes/monochrome-teal.css']);
-  });
-
   it('keeps the previous sheet until the next one has loaded', async () => {
     const first = sheets.setThemeSheets('root', ['standard-harbour']);
     linkFor('standard-harbour').fire('load');
@@ -286,7 +281,7 @@ describe('theme sheets', () => {
   });
 
   describe('theme hint', () => {
-    it('stores the resolved id, never an alias, unknown, or missing id', () => {
+    it('stores the resolved id, never an unknown or missing id', () => {
       const storage = createFakeStorage();
       vi.stubGlobal('localStorage', storage);
       const write = (themeId: string | null | undefined) => {
@@ -295,7 +290,6 @@ describe('theme sheets', () => {
       };
 
       expect(write('standard-harbour')).toBe('standard-harbour');
-      expect(write('teal')).toBe('monochrome-teal');
       expect(write('deleted-theme')).toBe('default');
       expect(write('../etc')).toBe('default');
       expect(write(undefined)).toBe('default');

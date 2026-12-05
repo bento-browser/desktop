@@ -312,21 +312,19 @@ Zen import path.
 Backup export/import uses schema v2 in
 `extensions/bento-tools/src/backup/BackupStore.ts`,
 `ImportExecutor.ts`, and the shared `extensions/_shared/export-schema.ts`
-validator re-exported by both shell and tools. Manual imports are limited to
+validator re-exported by both shell and tools. Only schema v2 is read: a file or
+stored backup with any other `schemaVersion` is refused. Manual imports are limited to
 10 MB before `FileReader` allocation. The shared validator caps collection and
-string sizes, validates the complete panel-layout tree and references, permits
+string sizes, requires a `panelKey` on every panel and a `panelLayout` on every
+workspace, validates the complete panel-layout tree and references, permits
 only supported navigation URL schemes, and rejects unknown or out-of-range
-settings. A key Bento retired is neither: `dropRetiredSettings` in `export-schema.ts`
-(`RETIRED_SETTING_KEYS`, today `defaultWorkspaceName` and `commandPaletteEnabled`) removes it from a backup's
-`settings` before validation (the caller's object is not changed) and from a profile's stored
-overrides when `SettingsStore` loads, so older backups and profiles still load and the rest
-of their settings apply. `SettingsStore` also rejects invalid stored or runtime settings
+settings, so a backup that still carries a setting Bento no longer has is refused.
+`SettingsStore` also rejects invalid stored or runtime settings
 patches so import validation cannot be bypassed through another action path.
 Every imported normal, panel, and fallback tab is created explicitly in the
 Settings caller's window. Snapshot collection filters
 incognito tabs before building normal-tab, panel-layout, and pinned-panel
-records. New automatic backups are tagged `private-filtered-v1`; untagged or
-unrecognized version-one entries are surfaced as `legacy-unknown`.
+records.
 A workspace export must include the
 same panel state that `PanelStore` persists for restart:
 

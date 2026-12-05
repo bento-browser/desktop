@@ -31,10 +31,6 @@
   );
   const BENTO_PANEL_NEWTAB_PATH = '/dist/panel-newtab.html';
   const BENTO_WELCOME_STEP_ENV = 'BENTO_WELCOME_STEP';
-  // Current post-import onboarding step (the Privacy step, index 4 in
-  // WELCOME_STEPS). The welcome page also includes the exact next step in its
-  // title signal; this is only a compatibility fallback.
-  const BENTO_WELCOME_POST_IMPORT_STEP = '4';
   const BENTO_WELCOME_RESUME_HASH_KEY = 'bentoWelcomeStep';
   const BENTO_DEFAULT_UI_COLOR_MODE = 'light';
   const CHROME_DARK_QUERY = '(prefers-color-scheme: dark)';
@@ -2079,7 +2075,10 @@
   }
 
   let __bentoWelcomeResumeStep;
-  let __bentoPendingWelcomeResumeStep = BENTO_WELCOME_POST_IMPORT_STEP;
+  // The step onboarding resumes on after a restart into the import, set from the import title.
+  // Every import title carries one and the embedded import opens only after such a title, so a
+  // restart always has it; empty (none) leaves no '#bentoWelcomeStep' hash.
+  let __bentoPendingWelcomeResumeStep = '';
   function takeBentoWelcomeResumeStep() {
     if (__bentoWelcomeResumeStep !== undefined) return __bentoWelcomeResumeStep;
 
@@ -2099,18 +2098,15 @@
   }
 
   // The resume step in 'BENTO_IMPORT_BROWSER_DATA_<step>_...' (or the title of another sentinel with
-  // the same shape, named by `prefix`).
+  // the same shape, named by `prefix`); empty when the title carries none.
   function parseWelcomeImportResumeStep(title, prefix = WELCOME_IMPORT_BROWSER_DATA_PREFIX) {
-    if (!title.startsWith(prefix + '_')) {
-      return BENTO_WELCOME_POST_IMPORT_STEP;
-    }
+    if (!title.startsWith(prefix + '_')) return '';
 
-    const suffix = title.slice(prefix.length + 1);
-    const parts = suffix.split('_');
-    if (parts.length < 2) return BENTO_WELCOME_POST_IMPORT_STEP;
+    const parts = title.slice(prefix.length + 1).split('_');
+    if (parts.length < 2) return '';
 
     const step = Number.parseInt(parts[0] || '', 10);
-    return Number.isInteger(step) && step >= 0 ? String(step) : BENTO_WELCOME_POST_IMPORT_STEP;
+    return Number.isInteger(step) && step >= 0 ? String(step) : '';
   }
 
   function setBentoWelcomeSrc() {
@@ -7473,11 +7469,7 @@
   }
 
   function parseAddrbarOpenPayload(encodedPayload) {
-    const decoded = decodeAddrbarPayload(encodedPayload).trim();
-    if (!decoded.startsWith('{')) {
-      return { mode: decoded === 'newTab' ? 'newTab' : 'current', initialQuery: '', requestId: '' };
-    }
-    const parsed = JSON.parse(decoded);
+    const parsed = JSON.parse(decodeAddrbarPayload(encodedPayload));
     const anchorRect =
       parsed?.anchorRect && typeof parsed.anchorRect === 'object'
         ? {
@@ -18044,8 +18036,7 @@
       // so the inline favicon row has room to render. Global (not
       // workspace-scoped) but rides on this payload because chrome
       // already reads BENTO_PANELS — see SavedPanelsStore in
-      // bento-tools. Missing key resets to 0 (legacy tools builds
-      // that haven't been rebuilt with the bookmarks permission).
+      // bento-tools. A missing or invalid count resets to 0.
       if (typeof decoded.savedPanelCount === 'number' && decoded.savedPanelCount >= 0) {
         currentSavedPanelCount = Math.round(decoded.savedPanelCount);
       } else {
@@ -18074,8 +18065,8 @@
       //   - Workspace-switch reconciles can look up the destination
       //     workspace's stored scrollLeft and apply it after the
       //     reconcile has finished laying out the new panel set.
-      // Missing field on the payload leaves the current map entry
-      // untouched (older tools, or no scroll recorded yet).
+      // Missing field on the payload (no scroll recorded yet) leaves
+      // the current map entry untouched.
       if (typeof decoded.stripScrollLeft === 'number' && decoded.stripScrollLeft >= 0) {
         stripScrollByWorkspace.set(incomingWorkspaceId, decoded.stripScrollLeft);
       }

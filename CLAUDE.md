@@ -182,8 +182,8 @@ Before creating or modifying a component:
    `src/theme/themeSheets.ts` loads when a document shows it.
 4. Put `data-muxui-theme`, `data-muxui-color-scheme`, and
    `data-muxui-contrast` on the same theme scope. `themeScope.ts` resolves
-   persisted aliases and unknown ids at the presentation boundary while the
-   tools store keeps the original id.
+   unknown ids to Default at the presentation boundary while the tools store
+   keeps the original id.
    Mux-owned states use `data-muxui-state-*`, variants use `data-muxui-variant`,
    and sizes use `data-muxui-size`. Use the public BEM part classes from the
    installed README; Mux emits no aliases for the former selectors. Keep

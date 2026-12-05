@@ -184,48 +184,6 @@ describe('SettingsStore durable commits', () => {
     });
     expect(store.snapshot()).toEqual(DEFAULT_SETTINGS);
   });
-
-  it('loads a profile that still stores retired settings and drops the keys', async () => {
-    const writes: unknown[] = [];
-    vi.stubGlobal('browser', {
-      storage: {
-        local: {
-          get: vi.fn(async () => ({
-            'bento.settings': {
-              version: 2,
-              overrides: {
-                defaultWorkspaceName: 'Work',
-                commandPaletteEnabled: false,
-                panelCornerRadiusPx: 20,
-              },
-            },
-          })),
-          set: vi.fn(async (payload: unknown) => {
-            writes.push(payload);
-          }),
-        },
-      },
-    });
-
-    const store = new SettingsStore();
-    await store.init();
-
-    // The other override survives; the retired ones are not settings any more.
-    expect(store.snapshot().panelCornerRadiusPx).toBe(20);
-    expect(store.snapshot()).not.toHaveProperty('defaultWorkspaceName');
-    expect(store.snapshot()).not.toHaveProperty('commandPaletteEnabled');
-    expect(store.hasOverride('panelCornerRadiusPx')).toBe(true);
-    expect('defaultWorkspaceName' in DEFAULT_SETTINGS).toBe(false);
-    expect('commandPaletteEnabled' in DEFAULT_SETTINGS).toBe(false);
-
-    await store.update({ panelShadowsEnabled: false });
-    expect(writes.at(-1)).toEqual({
-      'bento.settings': {
-        version: 2,
-        overrides: { panelCornerRadiusPx: 20, panelShadowsEnabled: false },
-      },
-    });
-  });
 });
 
 describe('SettingsStore colorStamp', () => {

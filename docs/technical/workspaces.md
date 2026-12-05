@@ -48,8 +48,8 @@ collections and renders compact interactive Mux UI `Card.Button` options with
 the component's standard selected state. Each option exposes the package
 description in a `Tooltip` on hover/focus. Standard ids use `standard-*`;
 monochromatic ids use
-`monochrome-*`, which keeps both Terracotta variants distinct. Legacy unprefixed
-workspace ids resolve to the matching monochromatic theme. Theme selection
+`monochrome-*`, which keeps both Terracotta variants distinct. Any other id,
+including the unprefixed monochromatic names, shows the Default theme. Theme selection
 writes stable `Workspace.themeId` values:
 The edit-workspace layer keeps the choice in draft state until Save dispatches
 `workspace/update`, while `workspace-palette.html` dispatches
@@ -77,16 +77,15 @@ button still writes `changes.icon`: the edit-workspace layer keeps the value in
 draft state until Save dispatches `workspace/update`, while
 `workspace-palette.html` dispatches `workspace/update` immediately for the
 edited row. The shared `Workspace.icon` schema remains an optional string stored
-in `bento.workspaces`.
-Existing non-emoji strings are not migrated or rejected: the picker trigger
-displays them as legacy custom icons, the overlaid clear button can clear them,
-and the picker can replace them with an emoji. The emoji search field uses
+in `bento.workspaces`; the picker writes only emoji. The picker trigger shows a
+stored value as it is, in the emoji square, and the overlaid clear button or a
+new pick replaces it. The emoji search field uses
 `slot={null}`, and the popover contains Escape so the first Escape closes only
 the icon picker before a second Escape can close the workspace editor dialog.
 Workspace avatars that render emoji icons set `data-bento-emoji-icon="true"` in
 the sidebar trigger and workspace switcher menu, then override the themed avatar
-background to persistent white in both color modes. Initials and legacy custom
-strings keep the workspace theme background. The sidebar workspace switcher
+background to persistent white in both color modes. Initials keep the workspace
+theme background. The sidebar workspace switcher
 trigger keeps Mux UI's neutral button shape but overrides that variant's
 background, border, and text colors with `--color-*` tokens so the control
 follows the active workspace brand instead of the neutral palette. The trigger

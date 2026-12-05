@@ -331,10 +331,6 @@ function findEmojiByValue(
   return items.find((item) => item.emoji === normalized);
 }
 
-function looksLikeEmojiValue(value: string): boolean {
-  return /[\p{Extended_Pictographic}\p{Regional_Indicator}\uFE0F]/u.test(value);
-}
-
 export interface WorkspaceIconPickerProps {
   workspaceName: string;
   value: string | undefined;
@@ -360,9 +356,6 @@ export function WorkspaceIconPicker({
   const normalizedValue = value?.trim() || undefined;
   const selectedEmoji = findEmojiByValue(normalizedValue, emojiItems);
   const displayedIcon = normalizedValue ?? fallback;
-  const isEmojiIcon =
-    !!selectedEmoji || (!!normalizedValue && looksLikeEmojiValue(normalizedValue));
-  const isLegacyIcon = !!normalizedValue && !isEmojiIcon;
 
   const filteredEmojis = useMemo(
     () => emojiItems.filter((item) => emojiMatchesQuery(item, query)),
@@ -460,11 +453,9 @@ export function WorkspaceIconPicker({
   const selectedKeys = selectedEmoji ? [selectedEmoji.emoji] : [];
   const triggerDescription = selectedEmoji
     ? `${selectedEmoji.label} icon`
-    : normalizedValue && isEmojiIcon
-      ? `${normalizedValue} emoji icon`
-      : normalizedValue
-        ? `${normalizedValue} custom icon`
-        : `${fallback} initial`;
+    : normalizedValue
+      ? `${normalizedValue} icon`
+      : `${fallback} initial`;
   const isEmojiLoading = emojiLoadState === 'idle' || emojiLoadState === 'loading';
 
   return (
@@ -479,7 +470,6 @@ export function WorkspaceIconPicker({
           variant="neutral"
           size="sm"
           aria-label={`Icon for ${workspaceName}: ${triggerDescription}`}
-          data-bento-custom-icon={isLegacyIcon ? 'true' : undefined}
         >
           <span className="bento-workspace-icon-picker__trigger-value">{displayedIcon}</span>
         </Button>

@@ -9,7 +9,7 @@ const COPY: Record<string, string> = {
   caller_unbound: 'This window is not ready for settings yet. Try again.',
   private_window_forbidden: 'This is not available in private windows.',
   payload_too_large: 'That file is too large to import.',
-  schema_invalid: 'That file is not a Bento backup.',
+  schema_invalid: 'Bento cannot read that backup.',
   token_invalid: 'The file check expired. Choose the file again.',
   not_found: 'That item no longer exists.',
   conflict: 'Another change conflicted with this one. Try again.',

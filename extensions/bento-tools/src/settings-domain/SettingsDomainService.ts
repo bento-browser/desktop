@@ -473,8 +473,11 @@ export class SettingsDomainService {
             components: GRAPH_COMPONENTS,
           },
           async () => {
-            const data = await this.#ctx.backup.getBackupData(backupId);
-            if (!data) throw new SettingsError('not_found');
+            const stored = await this.#ctx.backup.getBackupData(backupId);
+            if (!stored) throw new SettingsError('not_found');
+            // A stored backup passes the same check as a file, so one in another format is refused.
+            const data = validateExportSchema(stored);
+            if (!data) throw new SettingsError('schema_invalid');
             return this.#importGraph('backup/restore', operationId, caller, data, RESTORE_OPTIONS);
           },
         );

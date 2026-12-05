@@ -5,7 +5,6 @@ import type { PanelStore } from '../panels/PanelStore';
 import type { PinnedPanelsStore } from '../pinnedPanels/PinnedPanelsStore';
 import type { SettingsStore } from '../settings/SettingsStore';
 import type { SavedPanelsStore } from '../saved-panels/SavedPanelsStore';
-import { migrateLegacyEntriesToPersistence } from '../panels/PanelStore';
 import { PrivacyMutationService } from '../privacy/PrivacyMutationService';
 import { moveTabsToWindow } from '../tabs/AdoptedTab';
 import { deduplicateName } from '../workspaces/deduplicateName';
@@ -165,28 +164,9 @@ export async function executeImport(
       }
     }
 
-    const importedPanelData =
-      data.schemaVersion === 2 && wsData.panelLayout
-        ? {
-            entries: wsData.panels.map((panel, index) => ({
-              panelKey: panel.panelKey || `import-panel-${index}`,
-              url: panel.url,
-              widthPx: panel.widthPx,
-            })),
-            layout: wsData.panelLayout,
-          }
-        : migrateLegacyEntriesToPersistence(
-            wsData.panels.map((panel) => ({
-              url: panel.url,
-              widthPx: panel.widthPx,
-              subdivision: panel.subdivision,
-            })),
-            ws.id,
-          );
-
     const panelKeyToTabId = new Map<string, number>();
     const panelUrlToTabIds = new Map<string, number[]>();
-    for (const panelData of importedPanelData.entries) {
+    for (const panelData of wsData.panels) {
       let tabId: number | undefined;
       try {
         const created = await browser.tabs.create({
@@ -216,7 +196,7 @@ export async function executeImport(
         ctx.panels.setWidth(tabId, panelData.widthPx);
       }
     }
-    ctx.panels.restorePersistedLayout(ws.id, importedPanelData.layout, panelKeyToTabId);
+    ctx.panels.restorePersistedLayout(ws.id, wsData.panelLayout, panelKeyToTabId);
     summary.panelsRestored += panelKeyToTabId.size;
 
     for (const ppData of wsData.pinnedPanels) {

@@ -337,8 +337,9 @@ export class GraphOperationRecovery {
     if (!record) return;
     const components = this.#operations.peek(record.operationId)?.components ?? [];
 
-    // A terminal record is finished work an earlier build left behind: it would otherwise
-    // keep refusing every other import or restore.
+    // A terminal record is finished work: an import persists the `terminal` phase before
+    // `journal.clear`, so a restart between the two leaves one. It would otherwise keep refusing
+    // every other import or restore.
     if (record.phase === 'terminal') {
       await this.#journal.clear(record.operationId);
       return;

@@ -92,37 +92,4 @@ describe('BackupStore privacy safety', () => {
       settings: { bookmarksEnabled: false },
     });
   });
-
-  it('marks untagged version-one backups as legacy unknown', async () => {
-    vi.stubGlobal('browser', {
-      storage: {
-        local: {
-          get: vi.fn(async () => ({
-            'bento.backups': {
-              version: 1,
-              entries: [
-                {
-                  id: 'legacy',
-                  createdAt: 1,
-                  data: { schemaVersion: 2, bentoVersion: '0', exportedAt: 1, workspaces: [] },
-                },
-                {
-                  id: 'safe',
-                  createdAt: 2,
-                  privacySafety: 'private-filtered-v1',
-                  data: { schemaVersion: 2, bentoVersion: '0', exportedAt: 2, workspaces: [] },
-                },
-              ],
-            },
-          })),
-        },
-      },
-    });
-
-    const store = new BackupStore({} as BackupContext);
-    await expect(store.listBackups()).resolves.toMatchObject([
-      { id: 'legacy', privacySafety: 'legacy-unknown' },
-      { id: 'safe', privacySafety: 'private-filtered-v1' },
-    ]);
-  });
 });

@@ -131,7 +131,7 @@ describe('GraphOperationRecovery', () => {
     expect(journal.current()?.operationId).toBe(second);
   });
 
-  it('clears a terminal journal an earlier build left behind', async () => {
+  it('clears a terminal journal left by a restart before the journal was cleared', async () => {
     const stuck = crypto.randomUUID();
     await operations.init();
     await startOperation(stuck);

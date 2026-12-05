@@ -363,9 +363,9 @@ export const CrossWorkspaceSearch = () => {
     seedDefaultWorkspaces();
     useWorkspacesStore.getState().applySnapshot(
       [
-        { id: 'w-personal', name: 'Personal', icon: 'P', createdAt: 1 },
-        { id: 'w-work', name: 'Work', icon: 'W', themeId: 'teal', createdAt: 2 },
-        { id: 'w-side', name: 'Side project', icon: 'S', themeId: 'terracotta', createdAt: 3 },
+        { id: 'w-personal', name: 'Personal', createdAt: 1 },
+        { id: 'w-work', name: 'Work', themeId: 'monochrome-teal', createdAt: 2 },
+        { id: 'w-side', name: 'Side project', themeId: 'monochrome-terracotta', createdAt: 3 },
       ],
       'w-personal',
       {},
@@ -409,9 +409,9 @@ export const SearchResultDomains = () => {
     seedDefaultWorkspaces();
     useWorkspacesStore.getState().applySnapshot(
       [
-        { id: 'w-personal', name: 'Personal', icon: 'P', createdAt: 1 },
-        { id: 'w-work', name: 'Work', icon: 'W', themeId: 'teal', createdAt: 2 },
-        { id: 'w-side', name: 'Side project', icon: 'S', themeId: 'terracotta', createdAt: 3 },
+        { id: 'w-personal', name: 'Personal', createdAt: 1 },
+        { id: 'w-work', name: 'Work', themeId: 'monochrome-teal', createdAt: 2 },
+        { id: 'w-side', name: 'Side project', themeId: 'monochrome-terracotta', createdAt: 3 },
       ],
       'w-personal',
       {},

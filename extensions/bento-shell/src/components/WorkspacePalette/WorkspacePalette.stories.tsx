@@ -30,26 +30,37 @@ export const ManyWorkspaces = () => {
   useEffect(() => {
     const workspaces = [
       makeWorkspace({ id: 'w-personal', name: 'Personal', icon: '🏠', createdAt: 1 }),
-      makeWorkspace({ id: 'w-work', name: 'Work', themeId: 'teal', icon: '💼', createdAt: 2 }),
+      makeWorkspace({
+        id: 'w-work',
+        name: 'Work',
+        themeId: 'monochrome-teal',
+        icon: '💼',
+        createdAt: 2,
+      }),
       makeWorkspace({
         id: 'w-research',
         name: 'Research with a longer name',
-        themeId: 'forest',
+        themeId: 'monochrome-forest',
         icon: '🔬',
         createdAt: 3,
       }),
-      makeWorkspace({ id: 'w-side', name: 'Side project', themeId: 'terracotta', createdAt: 4 }),
+      makeWorkspace({
+        id: 'w-side',
+        name: 'Side project',
+        themeId: 'monochrome-terracotta',
+        createdAt: 4,
+      }),
       makeWorkspace({
         id: 'w-admin',
         name: 'Admin',
-        themeId: 'antique',
-        icon: 'Ops',
+        themeId: 'monochrome-antique',
+        icon: '🗂️',
         createdAt: 5,
       }),
       makeWorkspace({
         id: 'w-read',
         name: 'Reading',
-        themeId: 'rosewater',
+        themeId: 'monochrome-rosewater',
         icon: '📚',
         createdAt: 6,
       }),
@@ -68,15 +79,15 @@ export const AllThemeWorkspaces = () => {
       makeWorkspace({
         id: `w-theme-${theme.id}`,
         name:
-          theme.id === 'mountain-meadow'
+          theme.id === 'monochrome-mountain-meadow'
             ? 'Mountain Meadow workspace with a name that should truncate'
             : `${theme.name} workspace`,
         themeId: theme.id,
-        icon: index % 3 === 0 ? '⭐' : index % 3 === 1 ? undefined : theme.name[0],
+        icon: index % 2 === 0 ? '⭐' : undefined,
         createdAt: index + 1,
       }),
     );
-    seedWorkspaces(workspaces, 'w-theme-mountain-meadow');
+    seedWorkspaces(workspaces, 'w-theme-monochrome-mountain-meadow');
   }, []);
 
   return <WorkspacePalette onClose={() => {}} />;
@@ -91,18 +102,11 @@ export const IconStates = () => {
         makeWorkspace({ id: 'w-emoji', name: 'Emoji icon workspace', icon: '🚀', createdAt: 1 }),
         makeWorkspace({ id: 'w-empty', name: 'Workspace without an icon', createdAt: 2 }),
         makeWorkspace({
-          id: 'w-legacy-letter',
-          name: 'Legacy single-letter icon',
-          icon: 'W',
-          themeId: 'teal',
+          id: 'w-long-name',
+          name: 'Emoji icon workspace with a long name that should truncate',
+          icon: '🌲',
+          themeId: 'monochrome-forest',
           createdAt: 3,
-        }),
-        makeWorkspace({
-          id: 'w-legacy-word',
-          name: 'Legacy multi-character icon with a long workspace name',
-          icon: 'Ops',
-          themeId: 'forest',
-          createdAt: 4,
         }),
       ],
       'w-emoji',

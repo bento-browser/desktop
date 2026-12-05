@@ -118,9 +118,9 @@ export type TabFolderDelta =
  * in DEFAULT_SETTINGS in SettingsStore.ts, (3) reading it where consumed.
  * Reverting a field to default = removing it from storage.local. */
 /** Exported workspace snapshot schema. Used for manual export/import and
- * auto-backups. Versioned so the importer can migrate older exports. */
+ * auto-backups. Only this version is read; any other `schemaVersion` is refused. */
 export interface BentoExportSchema {
-  schemaVersion: 1 | 2;
+  schemaVersion: 2;
   bentoVersion: string;
   exportedAt: number;
   workspaces: Array<{
@@ -136,21 +136,15 @@ export interface BentoExportSchema {
       pinned: boolean;
     }>;
     panels: Array<{
-      panelKey?: string;
+      panelKey: string;
       url: string;
       widthPx?: number;
-      subdivision?: {
-        mode: SubdivisionMode;
-        topHeightFraction: number;
-        subPanelUrls: string[];
-        splitRatio?: number;
-      };
     }>;
     /** Workspace-scoped main content slot width in CSS pixels. */
     mainWidthPx?: number;
     /** Workspace-scoped panel-strip horizontal scroll position in CSS pixels. */
     stripScrollLeft?: number;
-    panelLayout?: PanelLayoutExport;
+    panelLayout: PanelLayoutExport;
     pinnedPanels: Array<{
       panelKey?: string;
       url?: string;
@@ -183,9 +177,6 @@ export interface BackupListEntry {
   createdAt: number;
   workspaceCount: number;
   tabCount: number;
-  /** New records are filtered at schema construction. Untagged or unknown
-   * pre-fix records are retained but must not be represented as safe. */
-  privacySafety: 'private-filtered-v1' | 'legacy-unknown';
 }
 
 export type SidebarShortcutBehavior = 'collapse' | 'hide';
@@ -321,8 +312,6 @@ export type PrivacyAdvancedKey =
   | 'webgpuEnabled'
   | 'passwordSavingEnabled'
   | 'formHistoryEnabled';
-
-export type SubdivisionMode = 'single' | 'dual';
 
 export type PanelLayoutStatus =
   | 'root-panel'

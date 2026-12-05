@@ -549,7 +549,8 @@ function stopUiScaleWatch() {
 
 // The window event the mount script (bento-shell-mount.js) listens for. detail is { mode, stamp }:
 // the pref and SettingsStore.colorStamp(), the order stamp chrome compares with the panels payload's
-// (run, seq) plus the time the change should show (flipAt, absent from an older caller).
+// (run, seq) plus the time the change should show (flipAt, absent from the stamp a run starts
+// with).
 const UI_COLOR_MODE_EVENT = 'bento-ui-color-mode-set';
 
 this.bentoPrivacy = class extends ExtensionAPI {

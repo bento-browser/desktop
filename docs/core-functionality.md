@@ -325,9 +325,6 @@ shows Restore and Delete actions, and both ask for confirmation before they run.
 
 Backup creation never serializes private-window tabs, panels, layouts, pins, or
 derived counts. Backup actions are unavailable from private Settings windows.
-New backups exclude private-window data; older stored backups remain readable but
-show "This backup predates private-data filtering. Its privacy safety is
-unknown." rather than being silently treated as verified.
 
 The sidebar tab list supports multi-selection for workspace organization.
 The tab list exposes a New button that opens a menu with New tab and New panel, in

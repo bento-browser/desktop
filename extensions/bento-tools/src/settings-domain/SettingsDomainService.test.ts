@@ -58,7 +58,17 @@ function exportFile(overrides: Partial<BentoExportSchema> = {}): BentoExportSche
     schemaVersion: 2,
     bentoVersion: '0.0.0',
     exportedAt: 1,
-    workspaces: [{ id: 'ws-1', name: 'One', createdAt: 1, tabs: [], panels: [], pinnedPanels: [] }],
+    workspaces: [
+      {
+        id: 'ws-1',
+        name: 'One',
+        createdAt: 1,
+        tabs: [],
+        panels: [],
+        panelLayout: { root: [] },
+        pinnedPanels: [],
+      },
+    ],
     savedPanels: [],
     ...overrides,
   };
@@ -624,6 +634,13 @@ describe('SettingsDomainService', () => {
       await expect(
         codeOf(run(h, 'backup/restore', { backupId: 'gone' }, caller, uuid())),
       ).resolves.toBe('not_found');
+
+      // A stored backup in another format is refused before anything is created.
+      h.backup.getBackupData.mockResolvedValue({ ...exportFile(), schemaVersion: 1 });
+      await expect(
+        codeOf(run(h, 'backup/restore', { backupId: 'old' }, caller, uuid())),
+      ).resolves.toBe('schema_invalid');
+      expect(executeImport).not.toHaveBeenCalled();
 
       // The coordinator reports a graph that kept changing under the export.
       h.backup.collectSnapshot.mockImplementation(async () => {

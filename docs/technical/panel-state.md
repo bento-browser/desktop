@@ -21,7 +21,8 @@ root node ids:
 - grouped roots use the group id.
 
 Panel persistence is versioned in `extensions/bento-tools/src/panels/Persistence.ts`.
-Current persistence is version 5. It stores URL-backed `panelKey` entries plus
+Current persistence is version 5, and only version 5 is read: any other stored
+version loads as no panels. It stores URL-backed `panelKey` entries plus
 the layout tree. Panel keys are derived from visible layout order when writing
 so URLs can be restored to fresh tab ids on next launch.
 
@@ -248,8 +249,7 @@ ids, saved-panel count, and optional `scrollToPanelTabId`, then broadcasts
   other `storage.local` writers in `bento-tools` were audited and hold no tab
   data: workspaces, tab folders (user-chosen names), settings, durable-operation
   records, and graph journal state (ids and hashes plus the backup JSON being
-  restored). A retired graph publication snapshot of tabs (`bento.graphPublication.v1`)
-  is deleted at startup (`retiredStorage.ts`). `BackupStore` builds each snapshot from
+  restored). `BackupStore` builds each snapshot from
   live state, skips incognito tabs when it resolves URLs, and omits private panels, pins, and
   layout slots; it does not copy stored state. Data written by earlier builds is
   not scrubbed. A private window's `shell/hello` never claims

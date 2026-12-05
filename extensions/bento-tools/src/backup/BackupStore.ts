@@ -14,7 +14,6 @@ interface StoredBackupEntry {
   id: string;
   createdAt: number;
   data: BentoExportSchema;
-  privacySafety?: 'private-filtered-v1' | string;
 }
 
 interface StoredBackups {
@@ -197,8 +196,6 @@ export class BackupStore {
         createdAt: e.createdAt,
         workspaceCount: e.data.workspaces.length,
         tabCount: e.data.workspaces.reduce((sum, ws) => sum + ws.tabs.length, 0),
-        privacySafety:
-          e.privacySafety === 'private-filtered-v1' ? 'private-filtered-v1' : 'legacy-unknown',
       }));
     });
   }
@@ -228,7 +225,6 @@ export class BackupStore {
           id: crypto.randomUUID(),
           createdAt: Date.now(),
           data,
-          privacySafety: 'private-filtered-v1',
         });
         while (stored.entries.length > maxCount) {
           stored.entries.shift();

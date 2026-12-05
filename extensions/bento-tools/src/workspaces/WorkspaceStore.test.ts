@@ -154,7 +154,7 @@ describe('WorkspaceStore active workspace persistence', () => {
         id: '{zen-space-1}',
         name: 'Research',
         icon: 'R',
-        themeId: 'teal',
+        themeId: 'monochrome-teal',
         createdAt: 100,
       },
       {
@@ -173,7 +173,7 @@ describe('WorkspaceStore active workspace persistence', () => {
         id: '{zen-space-1}',
         name: 'Research',
         icon: 'R',
-        themeId: 'teal',
+        themeId: 'monochrome-teal',
         createdAt: 100,
       },
       {
