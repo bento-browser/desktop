@@ -101,13 +101,14 @@ short-name alias layer.
 The generator appends one more unlayered section, the Firefox design tokens Bento
 overrides (`FIREFOX_TOKEN_OVERRIDES`): `--font-size-root` (16px), `--font-size-small`,
 `--space-large`, `--space-medium`, `--space-small`, `--space-xsmall` and
-`--space-xxsmall` (Mux text and space sizes), and `--text-color`,
-`--popup-border-color` and `--popup-shadow` (Mux roles). They keep Firefox's names
-because Firefox's own CSS in the chrome documents that link the sheet reads them;
-Bento's own chrome CSS and patches may read them under those names, the shell does
-not. The size tokens are also declared on `:root`, so a document whose root carries
-no theme attribute still gets them; the three role tokens are declared only on
-elements with Bento attributes.
+`--space-xxsmall` (Mux text and space sizes), and `--text-color` and
+`--popup-border-color` (Mux roles). They keep Firefox's names because Firefox's own
+CSS in the chrome documents that link the sheet reads them (`--popup-border-color`
+through Firefox's `--panel-border-color` and `--dialog-border-color`); Bento's own
+chrome CSS and patches may read them under those names, the shell does not. The size
+tokens are also declared on `:root`, so a document whose root carries no theme
+attribute still gets them; the two role tokens are declared only on elements with
+Bento attributes.
 
 The generator omits package font-face rules because native chrome has no
 package URL base. Extension entry points consume Mux's self-hosted font assets
@@ -186,8 +187,10 @@ selectors have specificity 0,3,0; the base blocks 0,1,0; `bento-chrome-theme.css
 is layered). Recheck this if a theme or base selector gains specificity.
 
 Custom Scale imports remain supported by
-[scripts/import-theme.mjs](../scripts/import-theme.mjs). The importer preserves
-foreground overrides and rewrites them to the Bento theme and mode attributes.
+[scripts/import-theme.mjs](../scripts/import-theme.mjs). The importer keeps
+foreground overrides, renames them to their Mux names
+(`--muxui-semantic-color-color-N-fg`), and rewrites their selectors to the Bento
+theme and mode attributes.
 Run the theme sync before generating an isolated chrome stylesheet.
 
 ## About: page sheet

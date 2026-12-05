@@ -525,7 +525,6 @@
   flex: 1 1 auto;
   min-height: 0;
   border-radius: var(--muxui-reference-dimension-radius-m);
-  background-color: var(--neutral-8);
   overflow: hidden;
   position: relative;
 }
@@ -1604,7 +1603,6 @@
   );
   width: 1px;
   height: 16px;
-  border-radius: var(--radius-pill);
   background-color: var(--muxui-semantic-color-neutral-30);
   transform: translateY(-50%);
   pointer-events: none;
@@ -1791,7 +1789,6 @@
   background-color: var(--muxui-semantic-color-neutral-5);
   border: var(--bento-border-hairline) solid var(--muxui-semantic-color-neutral-20);
   border-radius: var(--muxui-reference-dimension-radius-s);
-  box-shadow: var(--shadow-lg);
 }
 .bento-panel-nav-menu__item {
   display: flex;

@@ -2448,17 +2448,25 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   `--muxui-semantic-color-neutral-10`), with the same computed values. Firefox's own
   design tokens that Bento overrides keep their names (`--font-size-root`,
   `--font-size-small`, `--space-large`, `--space-medium`, `--space-small`,
-  `--space-xsmall`, `--space-xxsmall`, `--text-color`, `--popup-border-color`,
-  `--popup-shadow`): `scripts/generate-chrome-tokens.mjs` writes them as their own
-  unlayered block (`FIREFOX_TOKEN_OVERRIDES`), and patch 12 still reads
-  `--space-large`, `--space-medium` and `--text-color`. One intended change: patch 12's
-  `--background-color-overlay` reads `--muxui-semantic-effect-scrim` (neutral-100 at 48%)
-  in place of the removed `--scrim-strong` (72%), so the about:preferences overlay is
-  lighter. A document that links `bento-chrome-tokens.css` without the root theme
-  attributes now gets Mux's unscoped values for the tokens these patches map, where the
-  bridge names computed to nothing before. Regression check: `about:preferences`,
-  `about:logins` and the Passwords sidebar look as before in light and dark (only the
-  preferences overlay is lighter), and the checks under Native Preferences Layout pass.
+  `--space-xsmall`, `--space-xxsmall`, `--text-color`, `--popup-border-color`):
+  `scripts/generate-chrome-tokens.mjs` writes them as their own unlayered block
+  (`FIREFOX_TOKEN_OVERRIDES`). Patch 12's `+` lines declare and read `--text-color`;
+  `--space-large` and `--space-medium` appear only in its context lines, Firefox's own
+  CSS. Firefox 161 reads `--popup-shadow` only in `aboutReader.css`, which declares its
+  own value and does not link the sheet, so Bento no longer overrides it. Accepted
+  change: Firefox 161's `restore-from-backup.css` reads
+  `var(--label-font-weight, normal)`, which the bridge filled with Mux's label weight; it
+  now falls back to `normal`, so the restore-from-backup password label in
+  about:preferences uses Firefox's normal weight. Bento adds no override for it. One
+  intended change: patch 12's `--background-color-overlay` reads
+  `--muxui-semantic-effect-scrim` (neutral-100 at 48%) in place of the removed
+  `--scrim-strong` (72%), so the about:preferences overlay is lighter. A document that
+  links `bento-chrome-tokens.css` without the root theme attributes now gets Mux's
+  unscoped values for the tokens these patches map, where the bridge names computed to
+  nothing before. Regression check: `about:preferences`, `about:logins` and the
+  Passwords sidebar look as before in light and dark (only the preferences overlay is
+  lighter, and the restore-from-backup password label uses Firefox's normal weight),
+  and the checks under Native Preferences Layout pass.
 - About: page theming (2026-11-15): core-ui/13 and core-ui/14 lose their colour
   blocks, `color-scheme: light`, the `<meta name="color-scheme" content="light">`
   changes and the static `data-bento-theme`/`data-color-mode`/`data-theme` root

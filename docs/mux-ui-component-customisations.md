@@ -1078,11 +1078,11 @@ computed to nothing, and, intended, patch core-ui/12's
 about:preferences overlay reads `--muxui-semantic-effect-scrim` (48%) in place of
 the 72% `--scrim-strong`.
 
-Ten Firefox design tokens keep Firefox's names in chrome, because Firefox's own CSS
+Nine Firefox design tokens keep Firefox's names in chrome, because Firefox's own CSS
 reads them (see [chrome-tokens.md](chrome-tokens.md)): `--font-size-root`,
 `--font-size-small`, `--space-large`, `--space-medium`, `--space-small`,
-`--space-xsmall`, `--space-xxsmall`, `--text-color`, `--popup-border-color` and
-`--popup-shadow`. Shell CSS does not read them.
+`--space-xsmall`, `--space-xxsmall`, `--text-color` and `--popup-border-color`.
+Shell CSS does not read them.
 
 ### Undefined token reads
 

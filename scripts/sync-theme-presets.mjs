@@ -108,22 +108,13 @@ function scanCssRules(css, atRules = [], rules = []) {
   return rules;
 }
 
-function mapMuxForegroundReference(value) {
-  return value
-    .replace(/--color-(\d+)-fg/g, '--muxui-semantic-color-color-$1-fg')
-    .replace(/--neutral-default-(\d+)-fg/g, '--muxui-semantic-color-neutral-$1-fg')
-    .replace(/--neutral-(\d+)-fg/g, '--muxui-semantic-color-neutral-$1-fg')
-    .replace(/--color-(\d+)(?!-fg)/g, '--muxui-semantic-color-color-$1')
-    .replace(/--neutral-default-(\d+)(?!-fg)/g, '--muxui-semantic-color-neutral-default-$1')
-    .replace(/--neutral-(\d+)(?!-fg)/g, '--muxui-semantic-color-neutral-$1');
-}
-
-function mapMuxForegroundToken(token) {
-  const match = token.match(/^--(?:color|neutral(?:-default)?)-(\d+)-fg$/);
-  if (!match) return null;
-  const family = token.startsWith('--color-') ? 'color' : 'neutral';
-  return `--muxui-semantic-color-${family}-${match[1]}-fg`;
-}
+// A custom theme's text colour overrides, declared under their Mux names
+// (--muxui-semantic-color-color-N-fg, --muxui-semantic-color-neutral-N-fg).
+const FOREGROUND_OVERRIDE = /(--muxui-semantic-color-(?:color|neutral)-\d+-fg)\s*:\s*([^;]+);/g;
+// The short colour names the removed alias bridge translated (--color-N, --neutral-N and
+// their -fg forms); nothing declares them any more, so a declaration or read is dead.
+const SHORT_COLOUR_NAME =
+  /--(?:color|neutral(?:-default)?)-\d+-fg(?![\w-])|--(?:color|neutral)-\d+(?![\w-])/;
 
 function extractForegroundOverrides(css) {
   const overrides = {
@@ -151,11 +142,8 @@ function extractForegroundOverrides(css) {
             ? 'root'
             : null;
     if (!mode) continue;
-    for (const match of body.matchAll(
-      /(--(?:color|neutral(?:-default)?)-\d+-fg)\s*:\s*([^;]+);/g,
-    )) {
-      const mappedToken = mapMuxForegroundToken(match[1]);
-      if (mappedToken) overrides[mode].set(mappedToken, mapMuxForegroundReference(match[2].trim()));
+    for (const match of body.matchAll(FOREGROUND_OVERRIDE)) {
+      overrides[mode].set(match[1], match[2].trim());
     }
   }
   return overrides;
@@ -300,6 +288,13 @@ for (const id of localIds) {
 
 const localThemeSources = localIds.map((id) => {
   const css = readFileSync(resolve(PRESETS_DIR, `${id}.css`), 'utf-8');
+  const shortName = SHORT_COLOUR_NAME.exec(css.replace(/\/\*[\s\S]*?\*\//g, ''))?.[0];
+  if (shortName) {
+    usageError(
+      `${id}.css uses the short colour name ${shortName}; use its Mux name, such as ` +
+        '--muxui-semantic-color-color-N-fg or --muxui-semantic-color-color-N (docs/themes.md)',
+    );
+  }
   const name = extractPresetName(css, id);
   const brand60 = extractToken(css, '--brand-60');
   if (!brand60) {

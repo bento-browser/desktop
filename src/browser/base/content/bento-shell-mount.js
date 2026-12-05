@@ -5333,7 +5333,7 @@
     Services.obs.notifyObservers(window, BENTO_UI_COLOR_MODE_TOPIC, resolved);
   }
   // A dialog in this window whose document links preferences.css (Clear recent
-  // history through gDialogBox) reads the Bento aliases that patch core-ui/12's
+  // history through gDialogBox) reads the Mux tokens that patch core-ui/12's
   // token block maps Firefox tokens onto, so it gets what about:preferences
   // gives its own subdialogs: the token sheet before preferences.css, the
   // Default theme and this window's color mode on its root. It runs when the

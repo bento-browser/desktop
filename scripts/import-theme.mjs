@@ -17,8 +17,12 @@
  *   4. Collapses Scale's fg-override selectors into compound form
  *      anchored on the <html> element (data-bento-theme +
  *      data-color-mode), dropping the legacy class-based mode siblings.
- *   5. Writes extensions/bento-shell/src/theme/presets/<id>.css.
- *   6. Runs scripts/sync-theme-presets.mjs so the generated CSS and metadata
+ *   5. Renames Scale's text colour overrides to their Mux names
+ *      (--color-N-fg: var(--color-M) becomes
+ *      --muxui-semantic-color-color-N-fg: var(--muxui-semantic-color-color-M)).
+ *      Bento declares no short names, and the sync rejects them.
+ *   6. Writes extensions/bento-shell/src/theme/presets/<id>.css.
+ *   7. Runs scripts/sync-theme-presets.mjs so the generated CSS and metadata
  *      registry include the repo-local theme alongside the public Mux themes.
  *
  * After running, regenerate the chrome stylesheet so the chrome window
@@ -105,7 +109,23 @@ if (!neutralMatch) {
   );
   process.exit(1);
 }
-const css = rewriteThemeSelectors(raw, id, { attributeQuote: '"' });
+// Text colour overrides only: the --brand-N and --neutral-default-N ladders keep Scale's
+// names, which the sync reads to build the theme's Mux projection.
+function muxForegroundOverrides(source) {
+  // --color-N → --muxui-semantic-color-color-N, --neutral-default-N-fg → …-neutral-N-fg.
+  const muxColour = (_, family, isDefault, shade, fg) =>
+    `--muxui-semantic-color-${family}${fg ? '' : (isDefault ?? '')}-${shade}${fg ?? ''}`;
+  return source.replace(
+    /(--(color|neutral)(-default)?-(\d+)-fg)(\s*:\s*)([^;]+);/g,
+    (_, name, family, isDefault, shade, colon, value) =>
+      `${muxColour(name, family, isDefault, shade, '-fg')}${colon}${value.replace(
+        /--(color|neutral)(-default)?-(\d+)(-fg)?(?![\w-])/g,
+        muxColour,
+      )};`,
+  );
+}
+
+const css = muxForegroundOverrides(rewriteThemeSelectors(raw, id, { attributeQuote: '"' }));
 
 // ─── Write the preset file ─────────────────────────────────────────────
 const header =

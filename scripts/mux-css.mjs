@@ -79,7 +79,7 @@ function topLevelBlocks(css, source) {
   }
 }
 
-/** Keep Mux's public layers separate so component roots cannot enter the token bridge. */
+/** Keep Mux's public layers separate so component roots cannot enter the projected token blocks. */
 function publicLayerCss(css, source) {
   const blocks = topLevelBlocks(css, source);
   const order = '@layer muxui.tokens, muxui.components, muxui.utilities;';
