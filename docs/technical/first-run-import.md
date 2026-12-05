@@ -291,10 +291,28 @@ Welcome toggle group pitfalls (`welcome.css`; options and theme swatches are Mux
   `--muxui-toggle-button-group-motion-fill` on the group (`:has()` a hovered selected
   button). Bento's own fill on `.bento-welcome__options` sits in a later layer and
   masks that, so a hovered selected option showed no change. The options group sets
-  its own selected-hover fill (`--muxui-semantic-color-neutral-22`, one step past the
-  at-rest `surface-hover`, neutral-14) in a `:has()` rule after the fill. Do not use
-  `surface-pressed`: in dark it resolves to a light reference neutral and the option
-  description falls to about 3.5:1.
+  its own selected-hover fill (`--bento-selected-overlay-hover`, one step past the
+  at-rest `--bento-selected-overlay`) in a `:has()` rule after the fill, and the
+  indicator transitions `background-color` on the `state` pair so the change fades
+  both ways. Do not use `surface-pressed`: in dark it resolves to a light reference
+  neutral and the option description falls to about 3.5:1. Do not raise the light
+  overlays past 14%: the muted description is at 4.5:1 there.
+- The selected fill is translucent, so what sits under it shows. Mux's hover layer
+  (z-index 0) lands on a hovered selected option too; without the `:has()` rule that
+  fades it out there (`opacity: 0 !important`, its opacity is inline), it adds a second
+  tint. A brief overlap remains while the layer travels and fades under the selected
+  option. On a click the hovered option becomes selected before the fill slides to it,
+  so its hover tint fades while the fill is on the way: in Chromium the far edge dipped
+  to the bare surface for about 6 frames (light 231 to 246, dark 52 to 37) before the
+  fill reached it. Gating the rule on Mux's `data-muxui-toggle-motion-trailing` (set
+  during the slide, not in the Mux README) was measured and rejected: it removed the
+  dip but stacked the layer under the arrived fill for about 11 frames (light 207
+  against 220, dark 87 against 75), a darker flash past the 14% contrast ceiling. The
+  selected button's own text, which the opaque fill covered, now shows under it, so
+  Mux's label copies (`__motion-foreground`) are hidden in these groups or the text
+  paints twice. Bento's emphasis outline on the selected option was removed with the
+  opaque fill: it had never shown, and visible it would jump to a clicked option
+  while the fill still slides.
 
 ## Import handoff
 

@@ -650,16 +650,25 @@ of rows (Privacy), or a two-column grid in a capped-height list that scrolls whe
 selection state, roles, and arrow-key navigation, and a selection is applied at
 once. Bento sets the grid, the item content layout (preview, icon, label, tag,
 description), and two things on Mux's sliding selected fill: the group's
-`--muxui-toggle-button-group-motion-fill` is a subtle surface
-(`--muxui-semantic-surface-hover`) so each item's own `Text` colours stay
-readable over it, and the fill's corner radius matches the tile's. Mux's sliding
-hover layer for unselected items (`.muxui-toggle-button-group__hover`) has no radius,
-so it gets the same control radius. Because the group's fill override also masks Mux's
-selected-hover fill, a `:has()` rule on the group sets the fill to
-`--muxui-semantic-color-neutral-22` while the selected item is hovered (one step past
-`surface-hover`; item text measured at 4.7:1 or more on Default and Blueprint, light
-and dark). The selected tile also gets a strong outline (`--muxui-semantic-border-emphasis`) on
-`[data-selected]`. Mux clones the selected item into its motion layer, so the
+`--muxui-toggle-button-group-motion-fill` is a translucent neutral overlay,
+`--bento-selected-overlay`, so each item's own `Text` colours stay readable over it, and
+the fill's corner radius matches the tile's. Mux's sliding hover layer for unselected
+items (`.muxui-toggle-button-group__hover`) has no radius, so it gets the same control
+radius. Because the group's fill override also masks Mux's selected-hover fill, a `:has()`
+rule on the group sets the fill to `--bento-selected-overlay-hover` while the selected
+item is hovered. Both tokens (`bento-tokens.css`) mix `--muxui-semantic-surface-strong`
+with `transparent` like Mux's hover layer (8%), so hover, selected and selected-hover read
+as one ramp: 11% and 14% in light, where muted item text would drop below 4.5:1 past 14%,
+and 14% and 20% in dark (item text measured at 4.5:1 or more on Default and Blueprint,
+light and dark). The fill fades between them with a `background-color` transition on the
+`state` pair, the hover layer's fade (Mux's standalone `ToggleButton` uses `interaction`);
+only the colour transitions, so the scripted slide is unaffected, and a
+`prefers-reduced-motion` rule removes it. The hover layer also lands on a hovered selected
+item and would show through the translucent fill, so a `:has()` rule fades it out there
+(`opacity: 0 !important`, since Mux sets its opacity inline). Mux's label copies
+(`__motion-foreground`) are hidden: the fill is translucent and the label colours do not
+change under it, so the real labels already show and the copies would paint the text twice.
+The selected item has no outline; the fill alone marks it. Mux clones the selected item into its motion layer, so the
 item rules use descendant selectors rather than child selectors. Do not rebuild
 the tiles from clickable `div`s.
 

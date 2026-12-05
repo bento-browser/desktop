@@ -463,10 +463,17 @@
   [data-muxui-theme] {
     --bento-palette-highlight-bg: var(--muxui-semantic-color-neutral-16);
     --bento-palette-highlight-pressed-bg: var(--muxui-semantic-color-neutral-20);
+    /* Selected and selected-hover fills of a single-select ToggleButtonGroup (Welcome options): the
+       hover layer's mix (surface-strong over transparent, 8% in Mux) carried two steps further. Light
+       stops at 14% so muted option text keeps 4.5:1; dark takes wider steps below. */
+    --bento-selected-overlay: color-mix(in srgb, var(--muxui-semantic-surface-strong) 11%, transparent);
+    --bento-selected-overlay-hover: color-mix(in srgb, var(--muxui-semantic-surface-strong) 14%, transparent);
   }
 
   [data-muxui-color-scheme='dark'] {
     --bento-bookmarks-note-bar-fill: color-mix(in srgb, var(--muxui-semantic-color-neutral-90) 62%, transparent);
+    --bento-selected-overlay: color-mix(in srgb, var(--muxui-semantic-surface-strong) 14%, transparent);
+    --bento-selected-overlay-hover: color-mix(in srgb, var(--muxui-semantic-surface-strong) 20%, transparent);
   }
 
   /* Per-element theme re-link. Critical for menu items that show
