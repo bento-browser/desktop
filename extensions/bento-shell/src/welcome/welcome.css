@@ -116,8 +116,21 @@
     overflow-y: auto;
   }
 
-  .bento-welcome__options > .muxui-toggle-button-group__motion-indicator {
+  /* Mux gives neither the selected fill nor the sliding hover layer (unselected options'
+   * hover fill) a radius of their own, so both take the options' corners. */
+  .bento-welcome__options > .muxui-toggle-button-group__motion-indicator,
+  .bento-welcome__options > .muxui-toggle-button-group__hover {
     border-radius: var(--muxui-semantic-control-radius);
+  }
+
+  /* Hovering the selected option moves its fill from neutral-14 (surface-hover) to neutral-22,
+   * about the step the hover layer adds to an unselected one. Mux's own selected-hover fill
+   * (neutral-90, meant for its dark fill) is masked by the fill override above, so this sets
+   * it again for the subtle fill. */
+  .bento-welcome__options:has(
+      > .bento-welcome__option[data-muxui-state-selected]:hover:not([data-muxui-state-disabled])
+    ) {
+    --muxui-toggle-button-group-motion-fill: var(--muxui-semantic-color-neutral-22);
   }
 
   .bento-welcome__option {
@@ -432,6 +445,11 @@
     max-inline-size: 100%;
     border: 0;
     overflow: visible;
+  }
+
+  /* Mux's sliding hover layer is square; round it like the swatch it sits behind. */
+  .bento-welcome__swatch-row > .muxui-toggle-button-group__hover {
+    border-radius: var(--muxui-semantic-shape-pill-radius);
   }
 
   .bento-welcome__swatch {

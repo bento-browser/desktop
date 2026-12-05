@@ -654,8 +654,13 @@ once. Bento sets the grid, the item content layout (preview, icon, label, tag,
 description), and two things on Mux's sliding selected fill: the group's
 `--muxui-toggle-button-group-motion-fill` is a subtle surface
 (`--muxui-semantic-surface-hover`) so each item's own `Text` colours stay
-readable over it, and the fill's corner radius matches the tile's. The selected
-tile also gets a strong outline (`--muxui-semantic-border-emphasis`) on
+readable over it, and the fill's corner radius matches the tile's. Mux's sliding
+hover layer for unselected items (`.muxui-toggle-button-group__hover`) has no radius,
+so it gets the same control radius. Because the group's fill override also masks Mux's
+selected-hover fill, a `:has()` rule on the group sets the fill to
+`--muxui-semantic-color-neutral-22` while the selected item is hovered (one step past
+`surface-hover`; item text measured at 4.7:1 or more on Default and Blueprint, light
+and dark). The selected tile also gets a strong outline (`--muxui-semantic-border-emphasis`) on
 `[data-selected]`. Mux clones the selected item into its motion layer, so the
 item rules use descendant selectors rather than child selectors. Do not rebuild
 the tiles from clickable `div`s.
@@ -689,7 +694,9 @@ colours. Bento declares the group's `--muxui-toggle-button-group-motion-fill` as
 transparent and clears the group border and clipping and the button fill, border and
 hover background (the Bento layer outranks the Mux layer), so a swatch is just its
 colour; the selected one gets a 2px outline ring in `--muxui-semantic-content-default`
-and a hovered one `--muxui-semantic-border-strong`. A swatch carries `data-theme-swatch`, and
+and a hovered one `--muxui-semantic-border-strong`. Mux's sliding hover layer
+(`.muxui-toggle-button-group__hover`) behind a hovered swatch takes the pill radius, so
+it is round like the swatch. A swatch carries `data-theme-swatch`, and
 the wrapper reads that from hover and focus to preview a theme without selecting it.
 
 The preview above the swatches (`ThemePreview`) is one low-fidelity themed window made

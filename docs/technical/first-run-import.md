@@ -278,6 +278,24 @@ of every step change because the stage and tiles start offset by
 `--muxui-semantic-layout-inset-tiny`; reserve room (`padding-block-end` of that
 token on `.bento-welcome > .muxui-dialog__content`) instead of clipping.
 
+Welcome toggle group pitfalls (`welcome.css`; options and theme swatches are Mux
+`ToggleButtonGroup`s):
+
+- Mux paints an unselected button's hover fill with one sliding layer,
+  `.muxui-toggle-button-group__hover`, that its script sizes to the button but that
+  takes no radius from it: it is square. Round it on the owning group like the
+  selected fill (`.muxui-toggle-button-group__motion-indicator`): control radius on
+  `.bento-welcome__options`, pill radius on `.bento-welcome__swatch-row`, or hovering
+  shows sharp corners behind a rounded option and a square box behind a round swatch.
+- Mux shows a hovered selected button by changing
+  `--muxui-toggle-button-group-motion-fill` on the group (`:has()` a hovered selected
+  button). Bento's own fill on `.bento-welcome__options` sits in a later layer and
+  masks that, so a hovered selected option showed no change. The options group sets
+  its own selected-hover fill (`--muxui-semantic-color-neutral-22`, one step past the
+  at-rest `surface-hover`, neutral-14) in a `:has()` rule after the fill. Do not use
+  `surface-pressed`: in dark it resolves to a light reference neutral and the option
+  description falls to about 3.5:1.
+
 ## Import handoff
 
 Opening the wizard (a browser tile, Other sources, or the fallback's Import browser data)
