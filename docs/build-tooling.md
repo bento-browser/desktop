@@ -730,7 +730,10 @@ This prevents a deployment overwrite that can look like a source regression: a
 checkout based on older source that borrows another checkout's `engine/` and
 `.bento/` through symlinks would replace the running app's resources with older
 versions while that checkout's source and extension build stay current. The
-guard does not restore previously overwritten resources or change CSS painting.
+guard prevents cross-checkout writes through current tooling only: a checkout
+whose scripts predate it can still overwrite shared outputs, so do not import or
+sync from one through borrowed `engine/` or `.bento/` links. The guard does not
+restore previously overwritten resources or change CSS painting.
 The shared native presentation and remaining synchronization validation are
 recorded in [theming.md](technical/theming.md#native-browser-background-paint-policy).
 

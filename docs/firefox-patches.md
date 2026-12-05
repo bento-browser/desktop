@@ -57,7 +57,7 @@ finishes cleanly. It does not run automatically during `firefox:sync`.
 path with `git format-patch`, updates `series.json` base metadata, and replays
 the exported series sequentially to verify the result.
 
-## Add Or Change A Patch
+## Add, Change Or Remove A Patch
 
 1. Materialize the stack:
 
@@ -65,44 +65,70 @@ the exported series sequentially to verify the result.
    pnpm run firefox:patches:materialize
    ```
 
-2. Create a worktree from the materialized branch and edit there:
+   This resets `bento/patch-stack` to one commit per `series` entry and removes
+   the worktree it used, so commits that were never exported are dropped from
+   the branch. It refuses to run while `.bento/patch-stack-worktree` exists.
+
+2. Check the branch out in a worktree:
 
    ```sh
    git -C engine worktree add ../.bento/patch-stack-worktree bento/patch-stack
    ```
 
-   Keep one logical Firefox change per commit.
+3. Make the change in that worktree. Export pairs the branch's commits with the
+   `series` entries by position, so the branch must hold exactly one commit per
+   entry, in `series` order.
 
-3. Commit the change in that worktree:
+   - **Change a patch:** fold the edit into that patch's commit, for example
+     with a fixup commit and an autosquash rebase onto the Firefox base:
 
-   ```sh
-   git -C .bento/patch-stack-worktree status
-   git -C .bento/patch-stack-worktree add <files>
-   git -C .bento/patch-stack-worktree commit
-   ```
+     ```sh
+     git -C .bento/patch-stack-worktree add <files>
+     git -C .bento/patch-stack-worktree commit --fixup=<commit>
+     git -C .bento/patch-stack-worktree rebase --autosquash refs/bento/firefox-base/<version>
+     ```
 
-4. If adding or removing a patch commit, update `patches/series.json` so
-   `series` still matches the patch paths and intended order. For a new patch
-   entry, create an empty placeholder at the intended
-   `patches/<area>/<number>-name.patch` path before running export; export will
-   replace it with `git format-patch` output.
+   - **Add a patch:** commit the change, keeping one logical Firefox change per
+     commit, then write that commit to the new patch path and add a `series`
+     entry with its `path`, `id` and `subject` at the commit's position (last,
+     for a commit on top of the branch). Export checks that every entry's file
+     exists and is `git format-patch` output before it writes anything, so the
+     file cannot start empty:
 
-5. Export and validate:
+     ```sh
+     git -C .bento/patch-stack-worktree add <files>
+     git -C .bento/patch-stack-worktree commit
+     git -C .bento/patch-stack-worktree format-patch -1 --stdout HEAD > patches/<area>/<number>-<name>.patch
+     ```
+
+   - **Remove a patch:** drop its commit, then delete its patch file and its
+     `series` entry. A patch file that no entry lists fails validation.
+
+     ```sh
+     git -C .bento/patch-stack-worktree rebase --onto <commit>^ <commit>
+     git rm patches/<area>/<number>-<name>.patch
+     ```
+
+4. Export, then import and build:
 
    ```sh
    pnpm run firefox:patches:export
-   pnpm run firefox:patches:check
    pnpm run import
    pnpm run build
    ```
 
-6. Remove the temporary stack worktree if you created one:
+   Export rewrites every listed patch file from its commit, updates the `base`
+   metadata in `series.json` (it never changes `id` or `subject`), and replays
+   the series against the Firefox base.
+
+5. Remove the stack worktree. `materialize` and `rebase` refuse to run while it
+   exists:
 
    ```sh
    git -C engine worktree remove ../.bento/patch-stack-worktree
    ```
 
-7. Update [firefox-core-touchpoints.md](firefox-core-touchpoints.md) with:
+6. Update [firefox-core-touchpoints.md](firefox-core-touchpoints.md) with:
    - files or patches touched;
    - Bento functionality enabled by the change;
    - vanilla Firefox surface touched or depended on;
