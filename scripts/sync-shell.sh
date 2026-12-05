@@ -18,9 +18,9 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 node "$REPO/scripts/bento-build.mjs" preflight
 
 # The object directory mach builds into (engine/obj-bento unless BENTO_OBJDIR chose
-# another name). Before it exists, a single old engine/obj-* build is used and the
-# driver says so; several old ones, or none, is an error.
-OBJ_DIR="$(node "$REPO/scripts/bento-build.mjs" objdir --allow-legacy)"
+# another name). A BENTO_OBJDIR the mozconfig does not name yet is used and the
+# driver says so; no object directory is an error.
+OBJ_DIR="$(node "$REPO/scripts/bento-build.mjs" objdir --prefer-requested)"
 
 DEST="$OBJ_DIR/dist/Bento.app/Contents/Resources/browser/chrome/browser/builtin-addons/bento-shell"
 if [ ! -d "$DEST" ]; then

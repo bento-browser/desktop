@@ -157,6 +157,5 @@
       "subject": "Preserve Bento Add-ons shortcut and omit native tab search",
       "id": "preserve-addons-shortcut"
     }
-  ],
-  "format": "git-format-patch"
+  ]
 }

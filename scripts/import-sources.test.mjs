@@ -7,10 +7,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
-import { acquireSourceArchive, adoptExistingSource, createContext, engineStatus, findDirectory, legacyMozconfigText, loadConfig, main, sourceArchivePath, tarArchivePaths, verifyManagedEngine, verifyRecordedEngineState } from './bento-build.mjs';
+import { acquireSourceArchive, adoptExistingSource, createContext, engineStatus, findDirectory, loadConfig, main, sourceArchivePath, tarArchivePaths, verifyManagedEngine, verifyRecordedEngineState } from './bento-build.mjs';
 import { importSourceOverlays } from './import-sources.mjs';
-
-const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 
 async function fixture() {
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'bento-build-test-'));
@@ -355,39 +353,7 @@ test('verify adopts an existing engine before recording an import without source
   }
 });
 
-test('adoption accepts the legacy generated mozconfig and gitignore formatting', async () => {
-  const root = await lifecycleFixture();
-  const ctx = createContext(root);
-  try {
-    await fsp.cp(path.join(repoRoot, 'configs'), path.join(root, 'configs'), { recursive: true });
-    await fsp.mkdir(path.join(root, 'src', 'browser', 'base'), { recursive: true });
-    await fsp.writeFile(path.join(root, 'src', 'browser', 'base', 'one.js'), 'one\n');
-    await fsp.writeFile(path.join(root, 'engine', '.gitignore'), 'base-ignore\n');
-    const git = (args) => {
-      const result = spawnSync('git', args, { cwd: path.join(root, 'engine'), encoding: 'utf8' });
-      assert.equal(result.status, 0, result.stderr);
-      return result.stdout.trim();
-    };
-    git(['init']);
-    git(['config', 'user.name', 'Test']);
-    git(['config', 'user.email', 'test@example.invalid']);
-    git(['add', '-A']);
-    git(['commit', '-m', 'Firefox 154.0']);
-    git(['update-ref', 'refs/bento/firefox-base/154.0', 'HEAD']);
-    await fsp.writeFile(path.join(root, 'engine', '.gitignore'), 'base-ignore\nbrowser/base/one.js');
-    // The previous generator named its tool in the header and ended the file with two spaces.
-    const config = loadConfig(root);
-    const legacyMozconfig = legacyMozconfigText(ctx, config)
-      .replace('# Internal build config', '# Internal surfer config')
-      .concat('  ');
-    await fsp.writeFile(path.join(root, 'engine', 'mozconfig'), legacyMozconfig);
-    assert.equal(adoptExistingSource(ctx, config, '154.0'), true);
-  } finally {
-    await fsp.rm(root, { recursive: true, force: true });
-  }
-});
-
-test('adopts a legacy imported README and extension registry without accepting edits', async () => {
+test('adopts an imported README and extension registry without accepting edits', async () => {
   const root = await fixture();
   const ctx = createContext(root);
   const engine = path.join(root, 'engine');
@@ -411,10 +377,10 @@ test('adopts a legacy imported README and extension registry without accepting e
 
     await fsp.rm(path.join(engine, 'README.md'));
     await fsp.symlink(path.join(root, 'src', 'README.md'), path.join(engine, 'README.md'));
-    await fsp.writeFile(path.join(engine, '.gitignore'), 'base-ignore\n\nbrowser/base/one.js');
+    await fsp.writeFile(path.join(engine, '.gitignore'), 'base-ignore\nbrowser/base/one.js\n');
     await fsp.writeFile(
       path.join(engine, 'browser', 'extensions', 'moz.build'),
-      'DIRS = []\n\nDIRS += []\n\n# BEGIN BENTO BUILTIN ADDONS\nDIRS += []\n# END BENTO BUILTIN ADDONS\n',
+      'DIRS = []\n\n# BEGIN BENTO BUILTIN ADDONS\nDIRS += []\n# END BENTO BUILTIN ADDONS\n',
     );
 
     await fsp.rm(path.join(engine, 'README.md'));
@@ -429,12 +395,12 @@ test('adopts a legacy imported README and extension registry without accepting e
 
     await fsp.rm(path.join(engine, 'README.md'));
     await fsp.symlink(path.join(root, 'src', 'README.md'), path.join(engine, 'README.md'));
-    await fsp.appendFile(path.join(engine, '.gitignore'), '\nuser-ignore-pattern');
+    await fsp.appendFile(path.join(engine, '.gitignore'), 'user-ignore-pattern\n');
     assert.throws(
       () => adoptExistingSource(ctx, JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')), '154.0'),
       /unverified changes/,
     );
-    assert.equal(await fsp.readFile(path.join(engine, '.gitignore'), 'utf8'), 'base-ignore\n\nbrowser/base/one.js\nuser-ignore-pattern');
+    assert.equal(await fsp.readFile(path.join(engine, '.gitignore'), 'utf8'), 'base-ignore\nbrowser/base/one.js\nuser-ignore-pattern\n');
     assert.equal(fs.existsSync(ctx.sourceStatePath), false);
     assert.equal(fs.existsSync(path.join(ctx.stateDir, 'engine-state.json')), false);
 
@@ -448,10 +414,10 @@ test('adopts a legacy imported README and extension registry without accepting e
     assert.equal(fs.existsSync(ctx.sourceStatePath), false);
     assert.equal(fs.existsSync(path.join(ctx.stateDir, 'engine-state.json')), false);
 
-    await fsp.writeFile(path.join(engine, '.gitignore'), 'base-ignore\n\nbrowser/base/one.js');
+    await fsp.writeFile(path.join(engine, '.gitignore'), 'base-ignore\nbrowser/base/one.js\n');
     await fsp.writeFile(
       path.join(engine, 'browser', 'extensions', 'moz.build'),
-      'DIRS = []\n\nDIRS += []\n\n# BEGIN BENTO BUILTIN ADDONS\nDIRS += []\n# END BENTO BUILTIN ADDONS\n',
+      'DIRS = []\n\n# BEGIN BENTO BUILTIN ADDONS\nDIRS += []\n# END BENTO BUILTIN ADDONS\n',
     );
     assert.deepEqual(engineStatus(root).unrecognizedFiles, []);
     assert.equal(adoptExistingSource(ctx, JSON.parse(await fsp.readFile(ctx.configPath, 'utf8')), '154.0'), true);

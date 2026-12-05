@@ -306,7 +306,7 @@ async function validateManifest(ctx, manifest, options = {}) {
     if (!content.includes('diff --git ')) {
       errors.push(`${patchPath} has no diff --git section.`);
     }
-    if (manifest.format === 'git-format-patch' && !/^From [0-9a-f]{40} /m.test(content)) {
+    if (!/^From [0-9a-f]{40} /m.test(content)) {
       errors.push(`${patchPath} is not mail-style git format-patch output.`);
     }
   }
@@ -590,13 +590,11 @@ function assertNoActiveStackWorktree(ctx) {
   );
 }
 
-function applyPatchToWorktree(ctx, worktreeDir, patchPath, { index = false } = {}) {
-  const args = [...pinnedConfig(FIREFOX_PATCH_GIT_CONFIG), 'apply', ...FIREFOX_PATCH_APPLY_ARGS];
-  if (index) {
-    args.push('--index');
-  }
-  args.push(path.join(ctx.repoRoot, patchPath));
-  git(args, { cwd: worktreeDir });
+function applyPatchToWorktree(ctx, worktreeDir, patchPath) {
+  git(
+    [...pinnedConfig(FIREFOX_PATCH_GIT_CONFIG), 'apply', ...FIREFOX_PATCH_APPLY_ARGS, path.join(ctx.repoRoot, patchPath)],
+    { cwd: worktreeDir },
+  );
 }
 
 /**
@@ -760,15 +758,6 @@ async function checkSeries(ctx, manifest, base, { force = false } = {}) {
   return { skipped: false };
 }
 
-function patchIsMailStyle(ctx, patchPath) {
-  return /^From [0-9a-f]{40} /m.test(fs.readFileSync(path.join(ctx.repoRoot, patchPath), 'utf8'));
-}
-
-function commitLegacyPatch(ctx, worktreeDir, entry) {
-  applyPatchToWorktree(ctx, worktreeDir, entry.path, { index: true });
-  git(['commit', '-m', entry.subject], { cwd: worktreeDir });
-}
-
 export async function materialize(ctx, manifest, options = {}) {
   const base = await ensureBaseRef(
     ctx,
@@ -788,23 +777,19 @@ export async function materialize(ctx, manifest, options = {}) {
     git(['config', 'user.name', 'Bento Patch Stack'], { cwd: worktreeDir });
     git(['config', 'user.email', 'patch-stack@bentobrowser.invalid'], { cwd: worktreeDir });
     for (const entry of manifest.series) {
-      if (patchIsMailStyle(ctx, entry.path)) {
-        const result = gitMaybe(['am', '-3', path.join(ctx.repoRoot, entry.path)], worktreeDir);
-        if (!result.ok) {
-          throw new UserError(
-            [
-              `failed to apply ${entry.path} with git am in ${worktreeDir}.`,
-              result.stdout,
-              result.stderr,
-              `Inspect: git -C ${worktreeDir} status`,
-            ]
-              .filter(Boolean)
-              .join('\n'),
-            result.status || 1,
-          );
-        }
-      } else {
-        commitLegacyPatch(ctx, worktreeDir, entry);
+      const result = gitMaybe(['am', '-3', path.join(ctx.repoRoot, entry.path)], worktreeDir);
+      if (!result.ok) {
+        throw new UserError(
+          [
+            `failed to apply ${entry.path} with git am in ${worktreeDir}.`,
+            result.stdout,
+            result.stderr,
+            `Inspect: git -C ${worktreeDir} status`,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+          result.status || 1,
+        );
       }
     }
     return { worktreeDir, base };
@@ -867,7 +852,6 @@ async function exportStack(ctx, manifest, options = {}) {
 
   const updated = {
     ...manifest,
-    format: 'git-format-patch',
     base: {
       product: targetProduct,
       version: targetVersion,

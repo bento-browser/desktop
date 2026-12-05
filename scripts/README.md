@@ -15,9 +15,9 @@ Build, packaging, and release helper scripts.
   into: the `MOZ_OBJDIR` in `engine/mozconfig`, `engine/obj-bento` unless
   `BENTO_OBJDIR=obj-<name>` chose another name at generation. It fails when that
   directory does not exist (`--allow-missing` prints nothing instead).
-  `--allow-legacy` also accepts a single old `engine/obj-*` build, announced on
-  stderr, and errors on several. `dev-launch.sh`, `sync-shell.sh` and
-  `sync-builtin-addon-symlinks.sh` pass `--allow-legacy`; `build-release.sh`,
+  A `BENTO_OBJDIR` the mozconfig does not name fails it; `--prefer-requested`
+  uses that directory instead, announced on stderr. `sync-shell.sh` and
+  `sync-builtin-addon-symlinks.sh` pass `--prefer-requested`; `build-release.sh`,
   `package` and `updates-browser` do not.
 - `write-if-changed.mjs` — helpers the build driver and the add-on and branding
   installers use to leave unchanged files, and their mtimes, alone.

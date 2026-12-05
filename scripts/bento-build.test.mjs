@@ -770,59 +770,6 @@ test('recorded state accepts the first build after an import that preceded any b
   }
 });
 
-test('recorded state accepts a mozconfig written before the fixed object directory', async () => {
-  const root = await fixture();
-  try {
-    const mozconfig = engineFile(root, 'mozconfig');
-    writeMozconfig(root, 'dev');
-    const withObjdir = fs.readFileSync(mozconfig, 'utf8');
-    const previousGeneration = withObjdir.replace(/\nmk_add_options MOZ_OBJDIR=.*\n/, '');
-    assert.notEqual(previousGeneration, withObjdir);
-    fs.writeFileSync(mozconfig, previousGeneration);
-    await main(['verify'], root);
-    const recorded = JSON.parse(fs.readFileSync(path.join(root, '.bento', 'engine-state.json'), 'utf8'));
-    assert.ok(recorded.entries.some((entry) => entry.path === 'mozconfig'));
-
-    writeMozconfig(root, 'dev');
-    assert.equal(verifyRecordedEngineState(root), true);
-  } finally {
-    await fsp.rm(root, { recursive: true, force: true });
-  }
-});
-
-/** What drivers wrote before the dev/release split and the updater switch. */
-function mozconfigBeforeTheSplit(text) {
-  return text
-    .split('\n')
-    .filter((line) => !/^ac_add_options --(disable-release|disable-updater|enable-macos-target=.*)$/.test(line) && !line.startsWith('# Updater:'))
-    .join('\n')
-    .replace(/^ac_add_options --enable-release\n/m, '');
-}
-
-test('recorded state accepts a mozconfig written before the dev/release split', async () => {
-  const root = await fixture();
-  try {
-    const mozconfig = engineFile(root, 'mozconfig');
-    for (const mode of MODES) {
-      writeMozconfig(root, mode);
-      const current = fs.readFileSync(mozconfig, 'utf8');
-      const previous = mozconfigBeforeTheSplit(current);
-      assert.notEqual(previous, current, mode);
-      fs.writeFileSync(mozconfig, previous);
-      assert.equal(verifyRecordedEngineState(root), true, mode);
-    }
-
-    // The same file after the import recorded it, and the next build rewrites it.
-    writeMozconfig(root, 'dev');
-    fs.writeFileSync(mozconfig, mozconfigBeforeTheSplit(fs.readFileSync(mozconfig, 'utf8')));
-    await main(['verify'], root);
-    writeMozconfig(root, 'dev');
-    assert.equal(verifyRecordedEngineState(root), true);
-  } finally {
-    await fsp.rm(root, { recursive: true, force: true });
-  }
-});
-
 test('recorded state rejects a mozconfig that quietly turns the updater or release policy back on', async () => {
   const root = await fixture();
   try {
@@ -904,25 +851,6 @@ test('a Finder .DS_Store Git reports is not an engine change, and the record nev
     // Only the exact name is exempt.
     writeEngineFile(root, 'third_party/rust/nix/src/sys/.DS_Store.bak');
     assert.equal(verifyRecordedEngineState(root), false);
-  } finally {
-    await fsp.rm(root, { recursive: true, force: true });
-  }
-});
-
-test('a .DS_Store an older import recorded passes whether it changed or was deleted', async () => {
-  const root = await fixture();
-  try {
-    await main(['verify'], root);
-    const statePath = path.join(root, '.bento', 'engine-state.json');
-    const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-    state.entries.push({ path: 'third_party/rust/nix/src/sys/.DS_Store', kind: 'generated', type: 'file', sha256: '0'.repeat(64) });
-    fs.writeFileSync(statePath, JSON.stringify(state));
-
-    // Missing, as after the user deletes it.
-    assert.equal(verifyRecordedEngineState(root), true);
-    // Present with other bytes, as after Finder rewrites it.
-    writeEngineFile(root, 'third_party/rust/nix/src/sys/.DS_Store', 'rewritten');
-    assert.equal(verifyRecordedEngineState(root), true);
   } finally {
     await fsp.rm(root, { recursive: true, force: true });
   }
@@ -1216,37 +1144,20 @@ async function withObjdirEnv(value, fn) {
   }
 }
 
-test('the resolver returns the directory mach builds into and uses a legacy build only when allowed', async () => {
+test('the resolver returns the directory mach builds into', async () => {
   const root = await fixture();
   try {
     await withObjdirEnv(undefined, () => {
       const ctx = createContext(root);
       const engine = (name) => path.join(root, 'engine', name);
-      const legacyOk = { allowLegacy: true };
 
       // Nothing built yet.
-      assert.deepEqual(resolveObjDir(ctx), { dir: undefined, configured: engine('obj-bento'), note: undefined });
-      assert.equal(resolveObjDir(ctx, legacyOk).dir, undefined);
+      for (const options of [undefined, { preferRequested: true }]) {
+        assert.deepEqual(resolveObjDir(ctx, options), { dir: undefined, configured: engine('obj-bento'), note: undefined });
+      }
 
-      // One legacy directory (an older checkout): launch and sync may use it, and say so.
-      // Packaging must not, since mach does not build into it.
-      fs.mkdirSync(engine('obj-aarch64-apple-darwin25.5.0'));
-      assert.equal(resolveObjDir(ctx).dir, undefined);
-      const legacy = resolveObjDir(ctx, legacyOk);
-      assert.equal(legacy.dir, engine('obj-aarch64-apple-darwin25.5.0'));
-      assert.match(legacy.note, /engine\/obj-bento does not exist; using the legacy object directory engine\/obj-aarch64-apple-darwin25\.5\.0/);
-
-      // Several legacy directories: refuse to guess.
-      fs.mkdirSync(engine('obj-aarch64-apple-darwin27.0.0'));
-      assert.throws(
-        () => resolveObjDir(ctx, legacyOk),
-        /engine\/obj-bento does not exist and several legacy Firefox object directories.*darwin25\.5\.0, obj-aarch64-apple-darwin27\.0\.0/,
-      );
-      assert.equal(resolveObjDir(ctx).dir, undefined);
-
-      // obj-bento wins over every legacy directory, in both modes.
       fs.mkdirSync(engine('obj-bento'));
-      for (const options of [undefined, legacyOk]) {
+      for (const options of [undefined, { preferRequested: true }]) {
         assert.deepEqual(resolveObjDir(ctx, options), { dir: engine('obj-bento'), configured: engine('obj-bento'), note: undefined });
       }
     });
@@ -1261,24 +1172,24 @@ test('BENTO_OBJDIR reaches the generated mozconfig, so mach and the resolver agr
     const ctx = createContext(root);
     const mozconfig = engineFile(root, 'mozconfig');
 
-    // A mozconfig generated without BENTO_OBJDIR sends mach to obj-bento. Naming an
-    // existing legacy directory later must not redirect packaging to it.
+    // A mozconfig generated without BENTO_OBJDIR sends mach to obj-bento. Naming another
+    // existing directory later must not redirect packaging to it.
     await withObjdirEnv(undefined, () => writeMozconfig(root, 'dev'));
-    fs.mkdirSync(engineFile(root, 'obj-legacy'));
-    await withObjdirEnv('obj-legacy', () => {
-      assert.throws(() => resolveObjDir(ctx), /BENTO_OBJDIR=obj-legacy differs from engine\/obj-bento, the directory engine\/mozconfig builds into/);
-      const launch = resolveObjDir(ctx, { allowLegacy: true });
-      assert.equal(launch.dir, engineFile(root, 'obj-legacy'));
-      assert.match(launch.note, /using engine\/obj-legacy as BENTO_OBJDIR asks/);
+    fs.mkdirSync(engineFile(root, 'obj-other'));
+    await withObjdirEnv('obj-other', () => {
+      assert.throws(() => resolveObjDir(ctx), /BENTO_OBJDIR=obj-other differs from engine\/obj-bento, the directory engine\/mozconfig builds into/);
+      const sync = resolveObjDir(ctx, { preferRequested: true });
+      assert.equal(sync.dir, engineFile(root, 'obj-other'));
+      assert.match(sync.note, /using engine\/obj-other as BENTO_OBJDIR asks/);
     });
 
     // Generated with BENTO_OBJDIR, the mozconfig builds there and every reader agrees,
     // with or without the variable set afterwards.
-    await withObjdirEnv('obj-legacy', () => writeMozconfig(root, 'dev'));
-    assert.match(fs.readFileSync(mozconfig, 'utf8'), /^mk_add_options MOZ_OBJDIR=@TOPSRCDIR@\/obj-legacy$/m);
-    for (const value of ['obj-legacy', undefined]) {
+    await withObjdirEnv('obj-other', () => writeMozconfig(root, 'dev'));
+    assert.match(fs.readFileSync(mozconfig, 'utf8'), /^mk_add_options MOZ_OBJDIR=@TOPSRCDIR@\/obj-other$/m);
+    for (const value of ['obj-other', undefined]) {
       await withObjdirEnv(value, () => {
-        assert.equal(resolveObjDir(ctx).dir, engineFile(root, 'obj-legacy'));
+        assert.equal(resolveObjDir(ctx).dir, engineFile(root, 'obj-other'));
       });
     }
     // A mozconfig built under another name is not a hand edit.
@@ -1303,21 +1214,21 @@ test('the import before the first build into a new BENTO_OBJDIR tree skips the s
     fs.mkdirSync(engineFile(root, 'obj-bento'));
     const ctx = createContext(root);
     await withObjdirEnv('obj-bento-release', async () => {
-      const sync = resolveObjDir(ctx, { allowLegacy: true });
+      const sync = resolveObjDir(ctx, { preferRequested: true });
       assert.equal(sync.dir, undefined);
       assert.equal(sync.configured, engineFile(root, 'obj-bento-release'));
       assert.match(sync.note, /engine\/obj-bento-release does not exist yet; pnpm run build creates it/);
-      const lookup = await objdirCommand(root, '--allow-legacy', '--allow-missing');
+      const lookup = await objdirCommand(root, '--prefer-requested', '--allow-missing');
       assert.equal(lookup.out, '');
       assert.match(lookup.err, /^bento: BENTO_OBJDIR=obj-bento-release differs from engine\/obj-bento/);
-      await assert.rejects(() => objdirCommand(root, '--allow-legacy'), /no Firefox object directory: engine\/obj-bento-release does not exist/);
+      await assert.rejects(() => objdirCommand(root, '--prefer-requested'), /no Firefox object directory: engine\/obj-bento-release does not exist/);
 
       // Packaging still refuses a BENTO_OBJDIR the mozconfig does not build into.
       assert.throws(() => resolveObjDir(ctx), /BENTO_OBJDIR=obj-bento-release differs from engine\/obj-bento/);
 
       // Once the directory exists, the sync uses it.
       fs.mkdirSync(engineFile(root, 'obj-bento-release'));
-      assert.equal(resolveObjDir(ctx, { allowLegacy: true }).dir, engineFile(root, 'obj-bento-release'));
+      assert.equal(resolveObjDir(ctx, { preferRequested: true }).dir, engineFile(root, 'obj-bento-release'));
     });
   } finally {
     await fsp.rm(root, { recursive: true, force: true });
@@ -1519,26 +1430,19 @@ test('the native build, the extension build, and the release guards resolve the 
   }
 });
 
-test('the objdir command prints the directory mach builds into; --allow-legacy and --allow-missing relax it', async () => {
+test('the objdir command prints the directory mach builds into; --allow-missing relaxes it', async () => {
   const root = await fixture();
   try {
     await withObjdirEnv(undefined, async () => {
       await assert.rejects(() => objdirCommand(root), /no Firefox object directory: engine\/obj-bento does not exist/);
       assert.deepEqual(await objdirCommand(root, '--allow-missing'), { out: '', err: '' });
 
-      // A legacy build is used only on request, and the fallback is announced.
-      fs.mkdirSync(engineFile(root, 'obj-old'));
+      // Another obj-* directory is never picked in its place.
+      fs.mkdirSync(engineFile(root, 'obj-other'));
       await assert.rejects(() => objdirCommand(root), /no Firefox object directory/);
-      const legacy = await objdirCommand(root, '--allow-legacy');
-      assert.equal(legacy.out, `${engineFile(root, 'obj-old')}\n`);
-      assert.match(legacy.err, /^bento: engine\/obj-bento does not exist; using the legacy object directory engine\/obj-old/);
 
       fs.mkdirSync(engineFile(root, 'obj-bento'));
       assert.deepEqual(await objdirCommand(root), { out: `${engineFile(root, 'obj-bento')}\n`, err: '' });
-
-      fs.rmSync(engineFile(root, 'obj-bento'), { recursive: true });
-      fs.mkdirSync(engineFile(root, 'obj-other'));
-      await assert.rejects(() => objdirCommand(root, '--allow-legacy', '--allow-missing'), /several legacy Firefox object directories/);
     });
   } finally {
     await fsp.rm(root, { recursive: true, force: true });
@@ -1676,7 +1580,7 @@ test('shell scripts act on the one selected object directory, never on every obj
     for (const file of actorFiles) {
       fs.writeFileSync(path.join(root, 'src', 'browser', 'actors', file), `actor ${file}`);
     }
-    for (const name of ['obj-bento', 'obj-legacy']) {
+    for (const name of ['obj-bento', 'obj-other']) {
       fs.mkdirSync(shellDest(name), { recursive: true });
       fs.mkdirSync(actors(name), { recursive: true });
     }
@@ -1690,7 +1594,7 @@ test('shell scripts act on the one selected object directory, never on every obj
     const shell = runScript(root, 'sync-shell.sh');
     assert.equal(shell.status, 0, shell.stderr);
     assert.equal(fs.existsSync(path.join(shellDest('obj-bento'), 'app.js')), true);
-    assert.equal(fs.existsSync(path.join(shellDest('obj-legacy'), 'app.js')), false);
+    assert.equal(fs.existsSync(path.join(shellDest('obj-other'), 'app.js')), false);
 
     const symlinks = runScript(root, 'sync-builtin-addon-symlinks.sh');
     assert.equal(symlinks.status, 0, symlinks.stderr);
@@ -1706,26 +1610,11 @@ test('shell scripts act on the one selected object directory, never on every obj
         }
       }
     }
-    assert.equal(fs.existsSync(path.join(actors('obj-legacy'), 'BentoKeyChild.sys.mjs')), false);
+    assert.equal(fs.existsSync(path.join(actors('obj-other'), 'BentoKeyChild.sys.mjs')), false);
 
-    // Without obj-bento, a single legacy build is used and announced...
+    // With no object directory mach builds into, the import-time sync is a no-op while
+    // sync-shell fails; neither falls back to the other obj-* directory.
     fs.rmSync(engineFile(root, 'obj-bento'), { recursive: true });
-    const fallback = runScript(root, 'sync-shell.sh');
-    assert.equal(fallback.status, 0, fallback.stderr);
-    assert.match(fallback.stderr, /engine\/obj-bento does not exist; using the legacy object directory engine\/obj-legacy/);
-    assert.equal(fs.existsSync(path.join(shellDest('obj-legacy'), 'app.js')), true);
-
-    // ...but two legacy directories are an error rather than a pick.
-    fs.mkdirSync(engineFile(root, 'obj-legacy-two'));
-    for (const script of ['sync-shell.sh', 'sync-builtin-addon-symlinks.sh']) {
-      const result = runScript(root, script);
-      assert.notEqual(result.status, 0, script);
-      assert.match(result.stderr, /several legacy Firefox object directories/, script);
-    }
-
-    // With no object directory, the import-time sync is a no-op while sync-shell fails.
-    fs.rmSync(engineFile(root, 'obj-legacy'), { recursive: true });
-    fs.rmSync(engineFile(root, 'obj-legacy-two'), { recursive: true });
     const noop = runScript(root, 'sync-builtin-addon-symlinks.sh');
     assert.equal(noop.status, 0, noop.stderr);
     assert.match(noop.stdout, /nothing to do/);

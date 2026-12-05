@@ -624,23 +624,20 @@ the platform mozconfig or the root `mozconfig` (when the mozconfig is written), 
 `build` or `package` run mach).
 
 `package`, `updates-browser` and `build-release.sh` use only that directory and fail
-if it does not exist. The sync scripts (`sync-shell.sh`,
-`sync-builtin-addon-symlinks.sh`) call `node scripts/bento-build.mjs objdir
---allow-legacy`: while the configured directory does not exist they accept a single
-legacy platform-named `engine/obj-*` build from an older checkout (or an existing
-directory named by `BENTO_OBJDIR`), print which one on stderr, and fail when several
-legacy directories exist. `sync-builtin-addon-symlinks.sh` also passes
-`--allow-missing`, so an import before any build still succeeds. That includes the
-import before the first build into a new `BENTO_OBJDIR` tree (for example
+if it does not exist. No tool picks another `engine/obj-*` directory in its place.
+The sync scripts (`sync-shell.sh`, `sync-builtin-addon-symlinks.sh`) call
+`node scripts/bento-build.mjs objdir --prefer-requested`: a `BENTO_OBJDIR` that the
+mozconfig does not name yet is used instead of failing, with a note on stderr.
+`sync-builtin-addon-symlinks.sh` also passes `--allow-missing`, so an import before
+any build still succeeds. That includes the import before the first build into a new
+`BENTO_OBJDIR` tree (for example
 `BENTO_OBJDIR=obj-bento-release bash scripts/build-release.sh`): the mozconfig still
 names the old tree until the build step regenerates it, so the sync notes the
 mismatch on stderr and skips, and the sync after mach links the new tree.
 `sync-shell.sh`, without `--allow-missing`, fails there instead.
 `package` and `updates-browser` read the target architecture from the object
 directory's `mozinfo.json` (`processor`), because `obj-bento` carries no target
-triple in its name. A checkout built before this change keeps its old directory
-untouched; the first build compiles from scratch into `obj-bento`, and the old
-directory can be deleted by hand.
+triple in its name.
 
 Default `dev-launch.sh` selection instead uses canonical build intent and
 `native-check`: `BENTO_OBJDIR` or `obj-bento`, with the current resolved build
@@ -648,9 +645,8 @@ mode. The executable and XUL use the same configured output location, including
 `build.macosBundleName`; the launcher consumes the verified executable directly
 and preserves its logical app-bundle path through owned build symlinks. Both
 outputs must resolve inside the object directory. Use the same mode and
-`BENTO_OBJDIR` as the full build. It does not silently
-launch a legacy object directory or trust a mutable `engine/mozconfig` to choose
-another output. Read-only `objdir` retains its existing behavior.
+`BENTO_OBJDIR` as the full build. It does not trust a mutable `engine/mozconfig`
+to choose another output.
 
 ## Native build freshness
 
@@ -691,12 +687,10 @@ receipt, mapped engine bytes, configured compiler/target evidence and actual XUL
 without running installers or compiler discovery.
 
 Import, `record`, `build:ui`, resource sync and app copies never issue or repair
-the receipt. API presence or a refreshed BuildID does not certify native code.
-An existing build made before this receipt was introduced needs one successful
-full build; there is no retroactive certification command. An explicit
-`BENTO_BIN` still launches the requested external binary and bypasses freshness
-selection, while granting no permission to share build outputs. Older checkouts
-whose tooling predates this guard do not enforce it.
+the receipt. API presence or a refreshed BuildID does not certify native code;
+there is no retroactive certification command. An explicit `BENTO_BIN` still
+launches the requested external binary and bypasses freshness selection, while
+granting no permission to share build outputs.
 
 This is a maintained-build freshness check, not comprehensive provenance for
 arbitrary ignored/manual engine edits, external files sourced by a custom
@@ -729,19 +723,13 @@ permission to write shared outputs through any build or sync command. An
 extension build may finish in its own checkout before the import preflight
 rejects foreign outputs.
 
-This prevents a deployment overwrite that can look like a source regression.
-In the 2026-10-31 incident, a feature checkout based on older source borrowed
-the primary checkout's `engine/` and `.bento/` through symlinks. Its import
-replaced the running app's footer CSS and Auto-button React root with older
-versions while the primary source and extension build stayed current; app
-resource links also pointed through the feature checkout. The earlier dev and
-local-Mux captures preceded that later import, so their separate native
-background-compositor finding remains valid. The isolation guard prevents
-cross-checkout writes through updated tooling. Older checkouts with unguarded
-scripts can still overwrite shared outputs; do not import or sync from them
-through borrowed `engine/` or `.bento/` links. The guard does not restore
-previously overwritten resources or change CSS painting. The shared native presentation and remaining
-synchronization validation are recorded in [theming.md](technical/theming.md#native-browser-background-paint-policy).
+This prevents a deployment overwrite that can look like a source regression: a
+checkout based on older source that borrows another checkout's `engine/` and
+`.bento/` through symlinks would replace the running app's resources with older
+versions while that checkout's source and extension build stay current. The
+guard does not restore previously overwritten resources or change CSS painting.
+The shared native presentation and remaining synchronization validation are
+recorded in [theming.md](technical/theming.md#native-browser-background-paint-policy).
 
 ## Import cost and mtimes
 
@@ -836,10 +824,8 @@ synchronization validation are recorded in [theming.md](technical/theming.md#nat
 - **Regenerated files in verification.** `engine/mozconfig` and the two version
   files are rewritten from `bento.json` and `configs/` by every build, in
   whichever mode that build uses. Recorded-state verification therefore
-  accepts freshly generated content (any build mode, any `obj-*` name, with or
-  without the object directory line, the format written before the dev/release
-  split and the updater switch, or the legacy format) or the exact bytes
-  recorded at the last import, which is what the file still holds when
+  accepts freshly generated content (any build mode, any `obj-*` name) or the
+  exact bytes recorded at the last import, which is what the file still holds when
   `configs/` or `bento.json` changed and the build has not regenerated it yet.
   Any other content, such as a hand edit, still fails. `engine/mozconfig` is
   validated whenever it exists, even though Firefox ignores it in Git and an
@@ -850,8 +836,8 @@ synchronization validation are recorded in [theming.md](technical/theming.md#nat
 
 ### Finder metadata in engine verification
 
-Engine-state verification and `record` ignore any path named `.DS_Store`, at any
-depth, whether Git reports it, `.bento/engine-state.json` lists it, or both. Firefox's
+Engine-state verification and `record` ignore any path named `.DS_Store` that Git
+reports, at any depth, so `record` never lists one. Firefox's
 `.gitignore` ignores `.DS_Store` but re-includes `third_party/rust/**/.*`, so a Finder
 window opened under `engine/third_party/rust/` makes Git report an untracked one. When
 `verify` fails it keeps the first line `engine contains changes outside the
@@ -860,14 +846,11 @@ and then `and N more`.
 
 Pitfalls:
 
-- Ignore the file where the dirty paths are gathered (`engineStatus`) and where the
-  snapshot is read, not only in the violation check. `record`, the last import step and the
-  one the failure trap runs, fails with `cannot record unrecognized engine changes` for any
-  dirty path outside the owned prefixes, so a `verify`-only exemption moves the failure to
-  the end of the import, after the engine was reset and patched.
-- Ignoring recorded entries matters as much as ignoring dirty ones: a `.DS_Store` an older
-  import recorded would otherwise fail as a recorded path that no longer exists once it is
-  deleted, or as a hash change once Finder rewrites it.
+- Ignore the file where the dirty paths are gathered (`engineStatus`) and where `record`
+  collects its paths, not only in the violation check. `record`, the last import step and
+  the one the failure trap runs, fails with `cannot record unrecognized engine changes` for
+  any dirty path outside the owned prefixes, so a `verify`-only exemption moves the failure
+  to the end of the import, after the engine was reset and patched.
 - Match the exact name only. Other dotfiles and `._*` files are still engine changes.
   `git status --porcelain` quotes a path that contains a space, so the match allows a
   closing quote after the name.
