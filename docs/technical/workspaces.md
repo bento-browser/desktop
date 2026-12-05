@@ -77,12 +77,15 @@ button still writes `changes.icon`: the edit-workspace layer keeps the value in
 draft state until Save dispatches `workspace/update`, while
 `workspace-palette.html` dispatches `workspace/update` immediately for the
 edited row. The shared `Workspace.icon` schema remains an optional string stored
-in `bento.workspaces`; the picker writes only emoji. The picker trigger shows a
-stored value as it is, in the emoji square, and the overlaid clear button or a
-new pick replaces it. The emoji search field uses
+in `bento.workspaces`, and it holds only emoji: the picker writes only emoji, and
+`WorkspaceStore` passes every icon it takes in (stored workspaces, an imported
+Zen set, `create`, `update`) through `emojiIcon` (`workspaces/icon.ts`), which
+drops any other value, such as a Zen icon path, so the workspace shows its
+initial. The picker trigger shows the stored emoji in the emoji square, and the
+overlaid clear button or a new pick replaces it. The emoji search field uses
 `slot={null}`, and the popover contains Escape so the first Escape closes only
 the icon picker before a second Escape can close the workspace editor dialog.
-Workspace avatars that render emoji icons set `data-bento-emoji-icon="true"` in
+Workspace avatars that have an icon set `data-bento-emoji-icon="true"` in
 the sidebar trigger and workspace switcher menu, then override the themed avatar
 background to persistent white in both color modes. Initials keep the workspace
 theme background. The sidebar workspace switcher

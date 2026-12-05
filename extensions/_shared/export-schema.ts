@@ -47,7 +47,7 @@ export function isInteger(value: unknown, min: number, max: number): value is nu
   return Number.isInteger(value) && isFiniteNumber(value, min, max);
 }
 
-function isSafeUrl(value: unknown): value is string {
+export function isSafeUrl(value: unknown): value is string {
   if (!isBoundedString(value, MAX_URL_LENGTH, false)) return false;
   try {
     return ALLOWED_URL_SCHEMES.has(new URL(value).protocol);
@@ -264,7 +264,10 @@ export function validateExportSchema(raw: unknown): BentoExportSchema | null {
     }
     const panelKeys = new Set<string>();
     for (const panel of workspace.panels) {
-      if (!isRecord(panel) || !isSafeUrl(panel.url) || !isPanelWidth(panel.widthPx)) return null;
+      if (!isRecord(panel) || !isPanelWidth(panel.widthPx)) return null;
+      // Exactly one of a page URL and the empty-panel marker.
+      const isEmptyPanel = panel.empty === true && panel.url === undefined;
+      if (!isEmptyPanel && (panel.empty !== undefined || !isSafeUrl(panel.url))) return null;
       if (!isBoundedString(panel.panelKey, MAX_ID_LENGTH, false)) return null;
       if (panelKeys.has(panel.panelKey)) return null;
       panelKeys.add(panel.panelKey);

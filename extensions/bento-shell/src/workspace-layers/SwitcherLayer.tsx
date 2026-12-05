@@ -71,10 +71,6 @@ function workspaceInitial(name: string): string {
   return trimmed.length > 0 ? trimmed[0]!.toUpperCase() : '?';
 }
 
-function looksLikeEmojiValue(value: string): boolean {
-  return /[\p{Extended_Pictographic}\p{Regional_Indicator}\uFE0F]/u.test(value);
-}
-
 export function SwitcherLayer({
   requestId,
   payload: openPayload,
@@ -225,7 +221,6 @@ export function SwitcherLayer({
         <Menu.List className={SMALL_MENU_CLASS} aria-label="Workspaces">
           {workspaces.map((w) => {
             const icon = w.icon?.trim();
-            const hasEmojiIcon = !!icon && looksLikeEmojiValue(icon);
             const hasPlayingAudio = workspaceIdsWithPlayingAudio.has(w.id);
             return (
               <Menu.Item key={w.id} id={w.id} textValue={w.name} onAction={() => onActivate(w.id)}>
@@ -234,7 +229,8 @@ export function SwitcherLayer({
                     size="sm"
                     className="bento-workspace-switcher__avatar"
                     {...getThemeScopeAttributes(w.themeId, colorScheme)}
-                    data-bento-emoji-icon={hasEmojiIcon ? 'true' : undefined}
+                    // WorkspaceStore keeps only emoji icons.
+                    data-bento-emoji-icon={icon ? 'true' : undefined}
                   >
                     <Avatar.Fallback>{icon || workspaceInitial(w.name)}</Avatar.Fallback>
                   </Avatar.Root>

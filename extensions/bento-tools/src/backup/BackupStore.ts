@@ -6,6 +6,7 @@ import type { PinnedPanelsStore } from '../pinnedPanels/PinnedPanelsStore';
 import type { SettingsStore } from '../settings/SettingsStore';
 import type { SavedPanelsStore } from '../saved-panels/SavedPanelsStore';
 import { DEFAULT_SETTINGS } from '../settings/SettingsStore';
+import { toPortableSnapshot } from './portableSnapshot';
 
 const STORAGE_KEY = 'bento.backups';
 const STORAGE_VERSION = 1;
@@ -178,14 +179,14 @@ export class BackupStore {
       url: sp.url,
     }));
 
-    return {
+    return toPortableSnapshot({
       schemaVersion: 2,
       bentoVersion: '0.0.0',
       exportedAt: Date.now(),
       workspaces,
       settings: Object.keys(overrides).length > 0 ? overrides : undefined,
       savedPanels,
-    };
+    });
   }
 
   async listBackups(): Promise<BackupListEntry[]> {

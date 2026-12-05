@@ -75,7 +75,7 @@ export interface Workspace {
   /** Theme preset id. Resolves to a `BentoThemeMeta` in the shell's
    * presets registry. Undefined falls back to the Default theme. */
   themeId?: string;
-  /** Optional emoji or short string rendered in the workspace switcher. */
+  /** Optional emoji shown in place of the initial; WorkspaceStore drops any other value. */
   icon?: string;
   createdAt: number;
   /** The temporary Private workspace of one private window. It lives in memory
@@ -117,6 +117,12 @@ export type TabFolderDelta =
  * Add a new field by: (1) extending this interface, (2) adding a default
  * in DEFAULT_SETTINGS in SettingsStore.ts, (3) reading it where consumed.
  * Reverting a field to default = removing it from storage.local. */
+/** A backed-up panel: a page, or an empty panel (`empty: true`, no `url`) that restore opens on
+ * Bento's new-tab page, as a new panel does. */
+export type BentoExportPanel = { panelKey: string; widthPx?: number } & (
+  { url: string; empty?: never } | { empty: true; url?: never }
+);
+
 /** Exported workspace snapshot schema. Used for manual export/import and
  * auto-backups. Only this version is read; any other `schemaVersion` is refused. */
 export interface BentoExportSchema {
@@ -135,11 +141,7 @@ export interface BentoExportSchema {
       customTitle?: string;
       pinned: boolean;
     }>;
-    panels: Array<{
-      panelKey: string;
-      url: string;
-      widthPx?: number;
-    }>;
+    panels: BentoExportPanel[];
     /** Workspace-scoped main content slot width in CSS pixels. */
     mainWidthPx?: number;
     /** Workspace-scoped panel-strip horizontal scroll position in CSS pixels. */

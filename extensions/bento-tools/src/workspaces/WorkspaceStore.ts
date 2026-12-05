@@ -9,6 +9,7 @@
 import type { Workspace, WorkspaceDelta } from '@shared/protocol';
 import { Persistence, load } from './Persistence';
 import { PRIVATE_WORKSPACE_NAME, makePrivateWorkspaceId } from './ephemeral';
+import { emojiIcon } from './icon';
 
 /** A listener may return a promise for work it starts, which `flush()` waits for. */
 type Listener = (deltas: WorkspaceDelta[]) => unknown;
@@ -86,7 +87,12 @@ export class WorkspaceStore {
   async init(): Promise<void> {
     const { state: persisted, neverStored } = await load();
     if (persisted && persisted.workspaces.length > 0) {
-      for (const w of persisted.workspaces) this.#workspaces.set(w.id, w);
+      for (const w of persisted.workspaces) {
+        const icon = emojiIcon(w.icon);
+        if (icon) w.icon = icon;
+        else delete w.icon;
+        this.#workspaces.set(w.id, w);
+      }
       this.#lastGlobalActiveId =
         persisted.activeId && this.#workspaces.has(persisted.activeId)
           ? persisted.activeId
@@ -156,9 +162,8 @@ export class WorkspaceStore {
             ? candidate.createdAt
             : createdAtBase + this.#workspaces.size,
       };
-      if (typeof candidate.icon === 'string' && candidate.icon.trim()) {
-        workspace.icon = candidate.icon.trim();
-      }
+      const icon = emojiIcon(candidate.icon);
+      if (icon) workspace.icon = icon;
       if (typeof candidate.themeId === 'string') {
         workspace.themeId = candidate.themeId;
       }
@@ -322,7 +327,7 @@ export class WorkspaceStore {
       id: options.id ?? makeId(),
       name: input.name,
       themeId: input.themeId,
-      icon: input.icon,
+      icon: emojiIcon(input.icon),
       createdAt: options.createdAt ?? Date.now(),
     };
     this.#workspaces.set(w.id, w);
@@ -365,8 +370,9 @@ export class WorkspaceStore {
     if ('themeId' in changes && changes.themeId !== w.themeId) {
       diff.themeId = changes.themeId;
     }
-    if ('icon' in changes && changes.icon !== w.icon) {
-      diff.icon = changes.icon;
+    if ('icon' in changes) {
+      const icon = emojiIcon(changes.icon);
+      if (icon !== w.icon) diff.icon = icon;
     }
     if (Object.keys(diff).length === 0) return;
     Object.assign(w, diff);

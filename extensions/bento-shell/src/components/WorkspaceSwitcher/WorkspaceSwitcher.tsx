@@ -32,10 +32,6 @@ function workspaceInitial(name: string): string {
   return trimmed.length > 0 ? trimmed[0]!.toUpperCase() : '?';
 }
 
-function looksLikeEmojiValue(value: string): boolean {
-  return /[\p{Extended_Pictographic}\p{Regional_Indicator}\uFE0F]/u.test(value);
-}
-
 export function WorkspaceSwitcher() {
   const windowId = useCurrentWindowId();
   const activeWorkspaceId = useActiveWorkspaceIdForWindow(windowId);
@@ -61,7 +57,6 @@ export function WorkspaceSwitcher() {
   }, []);
 
   const activeIcon = active?.icon?.trim();
-  const hasEmojiIcon = !!activeIcon && looksLikeEmojiValue(activeIcon);
   const activeWorkspaceHasPlayingAudio = useWorkspaceHasPlayingAudio(activeWorkspaceId);
 
   const onActivate = () => {
@@ -99,7 +94,8 @@ export function WorkspaceSwitcher() {
           size="sm"
           className="bento-workspace-switcher__avatar"
           {...getThemeScopeAttributes(active?.themeId ?? DEFAULT_THEME_ID, colorScheme)}
-          data-bento-emoji-icon={hasEmojiIcon ? 'true' : undefined}
+          // WorkspaceStore keeps only emoji icons.
+          data-bento-emoji-icon={activeIcon ? 'true' : undefined}
         >
           <Avatar.Fallback>{activeIcon || workspaceInitial(active?.name ?? '?')}</Avatar.Fallback>
         </Avatar.Root>

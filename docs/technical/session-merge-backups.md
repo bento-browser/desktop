@@ -328,7 +328,8 @@ records.
 A workspace export must include the
 same panel state that `PanelStore` persists for restart:
 
-- `panels[]` with durable `panelKey`, URL, and root panel `widthPx`;
+- `panels[]` with durable `panelKey`, URL (or `empty: true` for an empty panel,
+  see below), and root panel `widthPx`;
 - `panelLayout` with panel keys instead of tab ids, preserving root order,
   vertical groups, horizontal split groups, chooser nodes, and clamped ratios;
 - `mainWidthPx` for the workspace-scoped main content slot width;
@@ -342,6 +343,34 @@ new workspace. Do not export or import runtime tab ids; they are not durable
 across profiles or sessions. Do not treat `panelLayout` alone as the complete
 layout snapshot; workspace-level main width and strip scroll are separate
 `PanelStore` state and must travel with the backup payload.
+
+`collectSnapshot` ends with `toPortableSnapshot`
+(`extensions/bento-tools/src/backup/portableSnapshot.ts`), so every export and
+auto-backup is something the validator accepts and a restore can open:
+
+- An empty panel (bento-shell's `moz-extension://<uuid>/dist/panel-newtab.html`,
+  whose origin differs per profile, or `about:newtab`) is written as
+  `{ panelKey, empty: true }` with no URL. Import creates its tab with no URL,
+  as a new panel does, and chrome shows Bento's new-tab page in it. The marker
+  is a field of its own, so no page URL, including one whose path looks like
+  the new-tab page, is ever read as an empty panel.
+- A tab, panel, pin or saved panel on any other URL the validator refuses
+  (`view-source:`, `data:`, an add-on page) is dropped; a dropped panel leaves
+  `panelLayout` through `removePersistedPanel`, as a closed panel does, and its
+  pin goes with it unless the pin's own URL can be opened.
+- Pins are renumbered from 0 per workspace in their current order (import adds
+  them in array order and does not read `order`).
+- Tab titles, custom titles and saved-panel titles are clipped to the
+  validator's 4,096 characters.
+
+A stored backup restore runs `toPortableSnapshot` again before
+`validateExportSchema`, because auto-backups written before it existed can hold
+those values and the restore path now validates stored backups; whatever the
+normalizer cannot read is refused with `schema_invalid`. Imported files are not
+normalized: a file is validated as it is. Regression check: back up a workspace
+with an empty panel and a pinned `view-source:` panel, restore it, and confirm
+the empty panel shows Bento's new-tab page and the other panels keep their
+layout.
 
 The Settings palette's Backup and data stage owns export, validation/import,
 restore, and delete affordances. Import files are capped at 10 MiB, and

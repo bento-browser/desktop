@@ -93,7 +93,8 @@ migration wizard scoped to the detected Firefox and Zen profiles and preselected
 on them, rather than a generic picker defaulted to another browser, and
 onboarding resumes at the Privacy step after the restart. Empty Firefox/Zen
 profile entries with no migratable resources are not offered. Zen imports also
-translate Zen spaces into Bento workspaces and restore Zen tabs through Bento's
+translate Zen spaces into Bento workspaces (a space's emoji icon is kept; any other
+icon is replaced by the workspace's initial) and restore Zen tabs through Bento's
 workspace-aware session restore as the import completes. Zen pinned tabs become
 pinned Bento tabs. Zen essential tabs become pinned Bento panels. Chrome and
 other regular browser imports in this flow use Firefox's native migration wizard
@@ -316,7 +317,9 @@ split-panel ratios), open pinned panel references and their remembered widths,
 saved panels, settings, and the panel-strip scroll position. They are not a
 complete copy of restart state: tab folders, hidden panel headers, closed
 pinned-panel targets, tabs and panels waiting to be restored, and Bento's
-Bookmarks collection are not included.
+Bookmarks collection are not included. An empty panel is saved as an empty panel
+and restores showing Bento's new-tab page; tabs and panels on pages a restore
+cannot open (such as `view-source:`, `data:` and add-on pages) are left out.
 Import adds the file's workspaces alongside the existing ones, and also applies
 any settings and saved panels the file includes. Restoring a stored backup adds
 its workspaces but leaves the current settings and saved panels unchanged. The
