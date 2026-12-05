@@ -132,7 +132,7 @@ refused: Default follows Harbour (see below). Package ids and their legacy
 monochromatic aliases are reserved and cannot be shadowed by a repo-local theme.
 
 The script ([scripts/import-theme.mjs](../scripts/import-theme.mjs))
-does three things:
+does two things:
 
 1. **Writes** `extensions/bento-shell/src/theme/presets/<id>.css`,
    rewriting Scale's selectors so the overrides are scoped:
@@ -144,13 +144,18 @@ does three things:
      (Bento uses `data-color-mode`, not those class names)
    - Text colour overrides take their Mux names: `--color-N-fg: var(--color-M)`
      becomes `--muxui-semantic-color-color-N-fg: var(--muxui-semantic-color-color-M)`,
-     and `--neutral-N-fg` becomes `--muxui-semantic-color-neutral-N-fg`. The
-     `--brand-N` and `--neutral-default-N` ladders keep Scale's names.
+     and `--neutral-N-fg` and `--neutral-default-N-fg` become
+     `--muxui-semantic-color-neutral-N-fg`. The `--brand-N` and
+     `--neutral-default-N` ladders keep Scale's names.
+   - If a short colour name remains outside a text colour override (for example
+     `--display-color: var(--neutral-90)`), the importer lists each one with its
+     Mux name and writes nothing. Rename them in the input and import again.
 
 2. **Runs** `scripts/sync-theme-presets.mjs`, which discovers the new sibling
    CSS file and regenerates `index.css` and `index.ts` alongside the installed
    `@muxui/react/themes` collections. `brand60` and `neutral20` are parsed for the
-   split picker swatch.
+   split picker swatch. If the sync rejects the preset, the importer puts the
+   previous `<id>.css` back, or removes it when there was none.
 
 Re-running with the same `<id>` overwrites the `.css` file and deterministically
 regenerates both generated artifacts.
@@ -285,10 +290,15 @@ html[data-bento-theme='<id>'][data-color-mode='dark'] {
 }
 ```
 
-The sync copies each override into the theme's generated light or dark Mux rule,
-after the base value it replaces. It fails on a file that declares or reads a short
-colour name (`--color-N`, `--neutral-N`, or a `-fg` form such as `--color-N-fg` or
-`--neutral-default-N-fg`): Bento declares none of them, so the rule would do nothing.
+The sync copies each override into the theme's generated light, dark or base Mux
+rule (by the selector it sits under; an override in a `:root` rule goes into the
+base rule), after the base value it replaces. A value ends at `;` or at the end
+of its rule. The sync fails on a file that declares or reads a short colour name
+(`--color-N`, `--neutral-N`, or a `-fg` form such as `--color-N-fg` or
+`--neutral-default-N-fg`) or `--muxui-semantic-color-neutral-default-N-fg`, and
+lists each hit with its line and the Mux name to use (for example
+`--neutral-90 → --muxui-semantic-color-neutral-90`): Bento and Mux declare none of
+them, so the rule would do nothing.
 
 Run `pnpm run theme:sync` to regenerate `index.css`, `index.ts` and the theme's
 sheet in `public/themes/`, then `pnpm run import` to regenerate the chrome
@@ -302,7 +312,7 @@ A theme can override:
 | --------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `--brand-N`           | 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100                                                                 | Accent palette. The generated projection points Mux's color-N at `--brand-N`, so this also retunes the accent. |
 | `--neutral-default-N` | 5, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 40, 50, 60, 70, 80, 82, 84, 86, 88, 90, 92, 94, 96, 98, 100 | Neutral palette. Drives sidebar bg, text colour, dividers, etc.                                           |
-| `--muxui-semantic-color-color-N-fg`, `--muxui-semantic-color-neutral-N-fg` | per-stop, light + dark | Foreground contrast pairs against brand and neutral backgrounds. The sync copies them into the theme's light and dark Mux rules. |
+| `--muxui-semantic-color-color-N-fg`, `--muxui-semantic-color-neutral-N-fg` | per-stop; light, dark or base | Foreground contrast pairs against brand and neutral backgrounds. The sync copies them into the theme's light, dark or base Mux rule. |
 | `--display-color`     | single                                                                                                     | Declared by theme sheets for completeness; nothing in Bento or Mux reads it today.                        |
 | `--text-color`        | single                                                                                                     | Firefox's body text token, not a theme token. Chrome sets it from Mux's text colour role (`FIREFOX_TOKEN_OVERRIDES`, `bento-chrome-theme.css`) and the shell does not read it; Scale emits it. |
 | `--mono-color`        | single                                                                                                     | Declared by theme sheets for completeness; nothing in Bento or Mux reads it today.                        |

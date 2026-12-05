@@ -32,7 +32,6 @@ import { fileURLToPath } from 'node:url';
 
 import prettier from 'prettier';
 
-import { findClosingBrace } from '../extensions/bento-shell/css-blocks.mjs';
 import {
   exitOnMuxSourceError,
   loadMuxPublicCss,
@@ -43,6 +42,11 @@ import {
   themeSchemeDeclarations,
 } from './mux-css.mjs';
 import { defaultThemeSourceErrors, extractToken, harbourTextColours } from './default-theme.mjs';
+import {
+  extractForegroundOverrides,
+  formatShortColourNames,
+  shortColourNames,
+} from './theme-colour-names.mjs';
 import { rewriteThemeSelectors } from './theme-selector.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -84,69 +88,6 @@ function writeIfChanged(path, content) {
 
 function compilePresetCss(id, css) {
   return rewriteThemeSelectors(css, id, { attributeQuote: "'" }).trimEnd();
-}
-
-function scanCssRules(css, atRules = [], rules = []) {
-  let cursor = 0;
-  while (cursor < css.length) {
-    const openIndex = css.indexOf('{', cursor);
-    if (openIndex < 0) break;
-    const closeIndex = findClosingBrace(css, openIndex);
-    if (closeIndex < 0) usageError('Bento preset CSS has an unterminated block');
-    const prelude = css
-      .slice(cursor, openIndex)
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .trim();
-    const body = css.slice(openIndex + 1, closeIndex);
-    if (prelude.startsWith('@')) {
-      scanCssRules(body, [...atRules, prelude], rules);
-    } else if (prelude) {
-      rules.push({ atRules, selector: prelude, body });
-    }
-    cursor = closeIndex + 1;
-  }
-  return rules;
-}
-
-// A custom theme's text colour overrides, declared under their Mux names
-// (--muxui-semantic-color-color-N-fg, --muxui-semantic-color-neutral-N-fg).
-const FOREGROUND_OVERRIDE = /(--muxui-semantic-color-(?:color|neutral)-\d+-fg)\s*:\s*([^;]+);/g;
-// The short colour names the removed alias bridge translated (--color-N, --neutral-N and
-// their -fg forms); nothing declares them any more, so a declaration or read is dead.
-const SHORT_COLOUR_NAME =
-  /--(?:color|neutral(?:-default)?)-\d+-fg(?![\w-])|--(?:color|neutral)-\d+(?![\w-])/;
-
-function extractForegroundOverrides(css) {
-  const overrides = {
-    root: new Map(),
-    light: new Map(),
-    dark: new Map(),
-  };
-  for (const { atRules, selector, body } of scanCssRules(css)) {
-    const context = `${atRules.join(' ')} ${selector}`;
-    const notDark = /not\(\s*\[data-color-mode\s*=\s*['"]dark['"]\s*\]\s*\)/.test(context);
-    const notLight = /not\(\s*\[data-color-mode\s*=\s*['"]light['"]\s*\]\s*\)/.test(context);
-    const explicitContext = context.replace(
-      /not\(\s*\[data-color-mode\s*=\s*['"][^)]*\]\s*\)/g,
-      '',
-    );
-    const mode =
-      /prefers-color-scheme:\s*dark/.test(explicitContext) ||
-      /data-color-mode\s*=\s*['"]dark['"]|\.dark(?:\s|\.|#|$)/.test(explicitContext) ||
-      notLight
-        ? 'dark'
-        : /data-color-mode\s*=\s*['"]light['"]|\.light(?:\s|\.|#|$)/.test(explicitContext) ||
-            notDark
-          ? 'light'
-          : selector.includes(':root')
-            ? 'root'
-            : null;
-    if (!mode) continue;
-    for (const match of body.matchAll(FOREGROUND_OVERRIDE)) {
-      overrides[mode].set(match[1], match[2].trim());
-    }
-  }
-  return overrides;
 }
 
 function formatForegroundOverrides(overrides) {
@@ -288,11 +229,11 @@ for (const id of localIds) {
 
 const localThemeSources = localIds.map((id) => {
   const css = readFileSync(resolve(PRESETS_DIR, `${id}.css`), 'utf-8');
-  const shortName = SHORT_COLOUR_NAME.exec(css.replace(/\/\*[\s\S]*?\*\//g, ''))?.[0];
-  if (shortName) {
+  const shortNames = shortColourNames(css);
+  if (shortNames.length > 0) {
     usageError(
-      `${id}.css uses the short colour name ${shortName}; use its Mux name, such as ` +
-        '--muxui-semantic-color-color-N-fg or --muxui-semantic-color-color-N (docs/themes.md)',
+      `${id}.css uses colour names nothing declares; use their Mux names (docs/themes.md):\n  ` +
+        formatShortColourNames(shortNames).join('\n  '),
     );
   }
   const name = extractPresetName(css, id);
@@ -372,15 +313,21 @@ if (defaultSourceErrors.length > 0) {
   );
 }
 
+function foregroundOverrides(theme) {
+  try {
+    return extractForegroundOverrides(theme.sourceCss);
+  } catch (error) {
+    return usageError(`${theme.id}.css: ${error.message}`);
+  }
+}
+
 const localThemes = localThemeSources.map((theme) => ({
   ...theme,
   brandShades: publicBrandShades,
   neutralShades: publicNeutralShades,
   neutral20: extractToken(theme.sourceCss, '--neutral-default-20') ?? defaultNeutral20,
   foregroundOverrides:
-    theme.id === DEFAULT_THEME_ID
-      ? defaultForegrounds
-      : extractForegroundOverrides(theme.sourceCss),
+    theme.id === DEFAULT_THEME_ID ? defaultForegrounds : foregroundOverrides(theme),
 }));
 const themes = [...localThemes, ...canonicalThemes];
 const muxCompatibilityBlocks = buildMuxCompatibilityCss(

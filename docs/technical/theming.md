@@ -45,10 +45,16 @@ Shell theme flow:
 - Repo-local custom themes (none ship) get no APCA choice. Their text colours are
   the fixed endpoints `styles.css` maps each shade to, resolved against the
   custom ladder, plus any `--muxui-semantic-color-*-fg` overrides the source CSS
-  declares, copied verbatim into the theme's light and dark projection rules
-  (`extractForegroundOverrides`). The sync rejects a custom file that declares or
-  reads a short colour name (`--color-N`, `--neutral-N`, `--color-N-fg` and the
-  like): nothing declares those, and it no longer translates them. Bento computes
+  declares, copied verbatim into the theme's light, dark or base projection rule
+  by the selector they sit under (`extractForegroundOverrides` in
+  `scripts/theme-colour-names.mjs`; a value ends at `;` or at the end of its
+  block). The sync rejects a custom file that declares or reads a short colour
+  name (`--color-N`, `--neutral-N`, `--color-N-fg` and the like) or
+  `--muxui-semantic-color-neutral-default-N-fg`, listing each hit with its line
+  and Mux name: nothing declares those, and it no longer translates them. The
+  importer runs the same check on the preset it would write and refuses without
+  writing; if the sync still rejects the written preset, the importer puts the
+  previous file (or none) back. Bento computes
   no contrast and must not import Mux's private compiler, so an APCA custom theme
   needs its `-fg` overrides chosen outside Bento.
 - `extensions/bento-shell/src/theme/themeSheets.ts` attaches a theme's sheet as
