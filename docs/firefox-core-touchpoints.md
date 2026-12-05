@@ -2457,8 +2457,12 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   change: Firefox 161's `restore-from-backup.css` reads
   `var(--label-font-weight, normal)`, which the bridge filled with Mux's label weight; it
   now falls back to `normal`, so the restore-from-backup password label in
-  about:preferences uses Firefox's normal weight. Bento adds no override for it. One
-  intended change: patch 12's `--background-color-overlay` reads
+  about:preferences uses Firefox's normal weight. Bento adds no override for it. Also
+  accepted: the link preview card (`genai/content/link-preview-card.css`, in the browser
+  window) reads `var(--space-xs)` for its key points gap, which the bridge filled; it now
+  gets no gap, as in stock Firefox (key points need ML, which `prefs/bento.js` turns off).
+  A check of every removed name against Firefox 161 found no other reader in a document
+  that links the sheet. One intended change: patch 12's `--background-color-overlay` reads
   `--muxui-semantic-effect-scrim` (neutral-100 at 48%) in place of the removed
   `--scrim-strong` (72%), so the about:preferences overlay is lighter. A document that
   links `bento-chrome-tokens.css` without the root theme attributes now gets Mux's
