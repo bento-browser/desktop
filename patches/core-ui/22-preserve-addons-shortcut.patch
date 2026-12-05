@@ -1,4 +1,4 @@
-From 14c05c82dc29800073c6390ac8aabd79ccc7357b Mon Sep 17 00:00:00 2001
+From fb1c663c62117aee18f292bd9f7094936ffdffb7 Mon Sep 17 00:00:00 2001
 From: Bento Patch Stack <patch-stack@bentobrowser.invalid>
 Date: Wed, 11 Nov 2026 01:29:51 +1100
 Subject: [PATCH] Preserve Bento Add-ons shortcut and omit native tab search
@@ -26,10 +26,10 @@ index 4c0f4eb017ff661a847dc64068389a553d832472..866af17f6716e2ffa775c3053a7bfad4
              disabled="true" data-l10n-id="menu-history-undo-menu">
          <menupopup id="historyUndoPopup"
 diff --git a/browser/base/content/browser-sets.inc.xhtml b/browser/base/content/browser-sets.inc.xhtml
-index c74706582727173690d52285bbde7a5baa90a7da..cb0ed4b303c021d3e91095374ff88aa937833d37 100644
+index e08dd713b725b1c48476de6a2eabfec22921b87a..08c23431b70fa463a5f72f862a38b22bd785289d 100644
 --- a/browser/base/content/browser-sets.inc.xhtml
 +++ b/browser/base/content/browser-sets.inc.xhtml
-@@ -116,7 +116,6 @@
+@@ -117,7 +117,6 @@
      <command id="History:UndoCloseWindow" />
      <command id="History:RestoreLastClosedTabOrWindowOrSession" />
      <command id="History:SearchHistory" />
@@ -37,7 +37,7 @@ index c74706582727173690d52285bbde7a5baa90a7da..cb0ed4b303c021d3e91095374ff88aa9
  
      <!-- The keys for these commands are registered dynamically by gGfxUtils
           when gfx.webrender.debug.enable-capture is set. -->
-@@ -185,7 +184,7 @@
+@@ -186,7 +185,7 @@
           modifiers="accel"
  #endif
           command="Tools:Downloads"/>
@@ -46,7 +46,7 @@ index c74706582727173690d52285bbde7a5baa90a7da..cb0ed4b303c021d3e91095374ff88aa9
      <key id="openFileKb" data-l10n-id="file-open-shortcut" command="Browser:OpenFile"  modifiers="accel"/>
      <key id="key_savePage" data-l10n-id="save-page-shortcut" command="Browser:SavePage" modifiers="accel" reserved="true"/>
      <key id="printKb" data-l10n-id="print-shortcut" command="cmd_print"  modifiers="accel"/>
-@@ -351,7 +350,6 @@
+@@ -352,7 +351,6 @@
      <key id="key_privatebrowsing" command="Tools:PrivateBrowsing" data-l10n-id="private-browsing-shortcut"
           modifiers="accel,shift" reserved="true"/>
      <key id="key_screenshot" data-l10n-id="screenshot-shortcut" command="Browser:Screenshot" modifiers="accel,shift"/>
@@ -55,7 +55,7 @@ index c74706582727173690d52285bbde7a5baa90a7da..cb0ed4b303c021d3e91095374ff88aa9
  #ifdef XP_MACOSX
      <key id="key_sanitize_mac" command="Tools:Sanitize" keycode="VK_BACK" modifiers="accel,shift"/>
 diff --git a/browser/base/content/browser-sets.js b/browser/base/content/browser-sets.js
-index d3da8787f466ced22592c4f1a241f68a0dfcd283..b35e13159160c97a219374b85ed45515bd4e993d 100644
+index cd16207f169bbda5831c5f28bb827d9e453ef0be..2850a2203fe079e1e8d34743ee24c7f201e4ee70 100644
 --- a/browser/base/content/browser-sets.js
 +++ b/browser/base/content/browser-sets.js
 @@ -169,13 +169,6 @@ document.addEventListener(

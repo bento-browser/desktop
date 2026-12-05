@@ -1,4 +1,4 @@
-From 4cf2eeb78bba1cb4d2efa58030f9953f8d6e31ea Mon Sep 17 00:00:00 2001
+From 07758dbe7cd2894d759e849873e3b4d1b50f5dd6 Mon Sep 17 00:00:00 2001
 From: Bento Patch Stack <patch-stack@bentobrowser.invalid>
 Date: Mon, 12 Oct 2026 07:04:08 +1100
 Subject: [PATCH] Hide the About updates group when the updater is not built in

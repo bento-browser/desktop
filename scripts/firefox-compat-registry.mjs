@@ -52,7 +52,7 @@
 //           engine tree.
 //   reg     optional [file, regex] proving a resource:// module is registered.
 
-export const BASELINE = '160.0';
+export const BASELINE = '161.0';
 
 const FF = {
   tabbrowser: 'browser/components/tabbrowser/Tabbrowser.sys.mjs',
@@ -93,6 +93,7 @@ const FF = {
   placesUIUtils: 'browser/components/places/PlacesUIUtils.sys.mjs',
   bookmarksSidebarJs: 'browser/components/places/content/bookmarksSidebar.js',
   bookmarksSidebarXhtml: 'browser/components/places/content/bookmarksSidebar.xhtml',
+  mozInputText: 'toolkit/content/widgets/moz-input-text/moz-input-text.css',
   windowGlobalParent: 'dom/ipc/WindowGlobalParent.cpp',
   eventStateManager: 'dom/events/EventStateManager.cpp',
   nsGlobalWindowOuter: 'dom/base/nsGlobalWindowOuter.cpp',
@@ -201,7 +202,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['attachTabSelectListener'],
     use: 'No-ops while split view is active so Firefox does not deactivate panel docShells.',
-    at: [FF.tabbrowser, '^\\s+on_visibilitychange\\(', 9485],
+    at: [FF.tabbrowser, '^\\s+on_visibilitychange\\(', 9556],
   },
   {
     id: 'gBrowser._findTabToBlurTo',
@@ -211,7 +212,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['attachTabSelectListener'],
     use: 'Excludes panel and other-workspace tabs when Firefox picks the next selected tab.',
-    at: [FF.tabbrowser, '^\\s+_findTabToBlurTo\\(', 7218],
+    at: [FF.tabbrowser, '^\\s+_findTabToBlurTo\\(', 7285],
   },
   {
     id: 'gBrowser.insertBrowser',
@@ -220,7 +221,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['materializePanelTab'],
     use: 'Materializes restored pending panel tabs without selecting them (public since 157; _insertBrowser before).',
-    at: [FF.tabbrowser, '^\\s+insertBrowser\\(', 3382],
+    at: [FF.tabbrowser, '^\\s+insertBrowser\\(', 3398],
   },
   {
     id: 'gBrowser.discardBrowser',
@@ -228,8 +229,8 @@ export const MEMBERS = [
     how: 'calls',
     probe: 'R',
     sites: ['attachRestoredPinnedTabUnload'],
-    use: 'Unloads a pinned tab Firefox restored pending (a real browser, not a lazy one), without force: its own guard refuses the selected, closing, dialog and beforeunload cases. The tab keeps its session state and loads when selected.',
-    at: [FF.tabbrowser, '^\\s+discardBrowser\\(aTab, aForceDiscard\\)', 3538],
+    use: 'Unloads a pinned tab Firefox restored pending (a real browser, not a lazy one), without force: its own guard refuses the selected, closing, dialog and beforeunload cases. The tab keeps its session state and loads when selected. Since 161 the second argument is an options object ({ forceDiscard = false, renderDiscarded, skipOnClose }, the last two defaulting to forceDiscard); Bento passes none, so the tab gets neither the discarded nor the discarded-skip-on-close attribute, as before.',
+    at: [FF.tabbrowser, '^\\s+discardBrowser\\(\\s*aTab,\\s*\\{\\s*forceDiscard = false,', 3568],
   },
   {
     id: 'MozTabbrowserTab.isEmpty',
@@ -239,7 +240,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['attachTabSelectListener'],
     use: 'Prototype getter wrapped so a panel browser with no browsingContext reads as not empty.',
-    at: [FF.tab, '^\\s+get isEmpty\\(', 336],
+    at: [FF.tab, '^\\s+get isEmpty\\(', 348],
   },
   {
     id: 'MozTabbrowserTab.splitview',
@@ -249,7 +250,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['reconcilePanelsSplitView', 'makeSplitViewMarker'],
     use: 'Prototype getter shadowed per tab with Object.defineProperty to carry the Bento split marker.',
-    at: [FF.tab, '^\\s+get splitview\\(', 458],
+    at: [FF.tab, '^\\s+get splitview\\(', 470],
   },
   {
     id: 'MozBrowser.prototype.removeProgressListener',
@@ -270,7 +271,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['reconcilePanelsSplitView'],
     use: 'Lays the main tab and panel tabs into tabpanels as split-view panels.',
-    at: [FF.tabbrowser, '^\\s+showSplitViewPanels\\(', 4231],
+    at: [FF.tabbrowser, '^\\s+showSplitViewPanels\\(', 4272],
   },
   {
     id: 'gBrowser.activeSplitView',
@@ -279,7 +280,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['patchPopupNotificationsForSplitView'],
     use: 'Getter over the private #activeSplitView field; lists browsers that count as visible.',
-    at: [FF.tabbrowser, '^\\s+get activeSplitView\\(', 527],
+    at: [FF.tabbrowser, '^\\s+get activeSplitView\\(', 540],
   },
   {
     id: 'gBrowser.on_TabSplitViewActivate',
@@ -288,7 +289,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['reconcilePanelsSplitView'],
     use: 'Bento dispatches TabSplitViewActivate so Firefox stores its marker in #activeSplitView.',
-    at: [FF.tabbrowser, '^\\s+on_TabSplitViewActivate\\(', 9550],
+    at: [FF.tabbrowser, '^\\s+on_TabSplitViewActivate\\(', 9625],
   },
   {
     id: 'gBrowser.on_TabSplitViewDeactivate',
@@ -297,7 +298,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['reconcilePanelsSplitView', 'forceMainOnlyChromeState'],
     use: 'Bento dispatches TabSplitViewDeactivate with the same marker object (identity check) to clear it.',
-    at: [FF.tabbrowser, '^\\s+on_TabSplitViewDeactivate\\(', 9555],
+    at: [FF.tabbrowser, '^\\s+on_TabSplitViewDeactivate\\(', 9630],
   },
   {
     id: 'gBrowser.warmupTab',
@@ -306,7 +307,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['reconcilePanelsSplitView'],
     use: 'Recreates the AsyncTabSwitcher that destroys itself after each tab switch.',
-    at: [FF.tabbrowser, '^\\s+warmupTab\\(', 9256],
+    at: [FF.tabbrowser, '^\\s+warmupTab\\(', 9327],
   },
   {
     id: 'gBrowser.tabpanels.splitViewPanels',
@@ -361,7 +362,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['src/browser/base/content/bento-shell-mount.css#split-view-footer'],
     use: 'showSplitViewPanels inserts a footer into each panel; Bento hides it with a mount stylesheet rule.',
-    at: [FF.tabbrowser, 'createXULElement\\("split-view-footer"\\)', 4257],
+    at: [FF.tabbrowser, 'createXULElement\\("split-view-footer"\\)', 4298],
   },
   {
     id: '#navigator-toolbox[fullscreenShouldAnimate]',
@@ -406,7 +407,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['src/browser/base/content/bento-chrome-theme.css#browserSidebarContainer'],
     use: 'Every tab keeps a .browserSidebarContainer in #tabbrowser-tabpanels; the mode flip fade gives the ones that are neither selected nor split no transitions (hundreds of invisible elements with many tabs).',
-    at: [FF.tabbrowser, 'browserSidebarContainer', 3261],
+    at: [FF.tabbrowser, 'browserSidebarContainer', 3277],
   },
   {
     id: 'tabpanels .deck-selected class',
@@ -433,7 +434,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['reconcilePanelsSplitView', 'getLivePanelBrowser'],
     use: 'Bento finds a panel browser as :scope > .browserContainer browser inside the tab panel.',
-    at: [FF.tabbrowser, 'browserContainer\\.className = "browserContainer"', 3258],
+    at: [FF.tabbrowser, 'browserContainer\\.className = "browserContainer"', 3274],
   },
 
   // ── gBrowser calls that are not plain tab API ──
@@ -444,7 +445,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['attachTabSelectListener', 'reconcilePanelsSplitView'],
     use: 'The #tabbrowser-tabpanels element hosting every panel; attachTabSelectListener waits for it.',
-    at: [FF.tabbrowser, 'this\\.tabpanels = this\\.document\\.getElementById', 242],
+    at: [FF.tabbrowser, 'this\\.tabpanels = this\\.document\\.getElementById', 244],
   },
   {
     id: 'gBrowser.tabContainer',
@@ -456,7 +457,7 @@ export const MEMBERS = [
       'extensions/bento-tools/experiments/bento-tab-state/api.js#tabContainer',
     ],
     use: 'Receives TabSelect/TabOpen listeners; attachTabSelectListener waits for it. bento-tab-state observes its subtree for the crashed attribute and listens to its TabOpen to record each tab\'s creation kind.',
-    at: [FF.tabbrowser, 'this\\.tabContainer = this\\.document\\.getElementById', 238],
+    at: [FF.tabbrowser, 'this\\.tabContainer = this\\.document\\.getElementById', 240],
   },
   {
     id: 'MozTabbrowserTab.linkedPanel',
@@ -510,7 +511,7 @@ export const MEMBERS = [
       'openFirefoxSearchSettings',
     ],
     use: 'Opens privileged URLs (about:preferences, devtools toolbox) that tabs.create rejects; the window handover opens the blank tab that holds a closing window open (null when the tab cannot be made).',
-    at: [FF.tabbrowser, '^\\s+addTrustedTab\\(', 3702],
+    at: [FF.tabbrowser, '^\\s+addTrustedTab\\(', 3743],
   },
   {
     id: 'gBrowser.addTab',
@@ -519,7 +520,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['addNewPanel'],
     use: 'Creates the tab behind a new panel with the add-as-panel marker URL.',
-    at: [FF.tabbrowser, '^\\s+addTab\\(', 3825],
+    at: [FF.tabbrowser, '^\\s+addTab\\(', 3866],
   },
   {
     id: 'gBrowser.getTabForBrowser',
@@ -532,9 +533,10 @@ export const MEMBERS = [
       'notePageClose',
       'patches/core-ui/04-inspect-panel-browser.patch#getTabForBrowser',
       'extensions/bento-tools/experiments/bento-tab-state/api.js#getTabForBrowser',
+      'src/browser/actors/BentoKeyParent.sys.mjs#getTabForBrowser',
     ],
-    use: "Maps a panel browser to its tab; patch 04 uses it to inspect the right-clicked panel, a page's window.close() uses it to name the tab that asked, and bento-tab-state names the tab a location change belongs to.",
-    at: [FF.tabbrowser, '^\\s+getTabForBrowser\\(', 1462],
+    use: "Maps a panel browser to its tab; patch 04 uses it to inspect the right-clicked panel, a page's window.close() uses it to name the tab that asked, bento-tab-state names the tab a location change belongs to, and BentoKeyParent accepts a key message only from a tab of its window.",
+    at: [FF.tabbrowser, '^\\s+getTabForBrowser\\(', 1475],
   },
   {
     id: 'gBrowser.selectedBrowsers',
@@ -546,7 +548,7 @@ export const MEMBERS = [
       'shownBrowsers',
     ],
     use: 'Patch 11 lets DOM fullscreen requests come from any browser active in the split. shownBrowsers hands the Bookmarks view the browsers the window shows (the selected browser alone outside a split view): isTabDialogShowing checks each for a showing tab dialog, and isPageContainerShown tells a dialog of a shown tab from one of a background tab.',
-    at: [FF.tabbrowser, '^\\s+get selectedBrowsers\\(', 682],
+    at: [FF.tabbrowser, '^\\s+get selectedBrowsers\\(', 695],
   },
   {
     id: 'gBrowser.moveTabBefore',
@@ -555,7 +557,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['handleTabMoveTitle'],
     use: 'Sidebar drag-reorder; skips the moveTabTo path that reads element.splitview.',
-    at: [FF.tabbrowser, '^\\s+moveTabBefore\\(', 8182],
+    at: [FF.tabbrowser, '^\\s+moveTabBefore\\(', 8253],
   },
   {
     id: 'gBrowser.moveTabAfter',
@@ -564,7 +566,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['handleTabMoveTitle'],
     use: 'Sidebar drag-reorder; skips the moveTabTo path that reads element.splitview.',
-    at: [FF.tabbrowser, '^\\s+moveTabAfter\\(', 8205],
+    at: [FF.tabbrowser, '^\\s+moveTabAfter\\(', 8276],
   },
 
   {
@@ -575,7 +577,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['hideBentoSplitViewMarkers'],
     use: "Hides Bento's split-view markers while Firefox picks the element it hands a torn-out window (aTab.splitview ?? aTab).",
-    at: [FF.tabbrowser, '^\\s+replaceTabWithWindow\\(', 7868],
+    at: [FF.tabbrowser, '^\\s+replaceTabWithWindow\\(', 7939],
   },
   {
     id: 'gBrowser.replaceTabsWithWindow',
@@ -585,7 +587,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['hideBentoSplitViewMarkers'],
     use: 'Same as replaceTabWithWindow for the context-menu and multi-select tear-out (contextTab.splitview ?? contextTab).',
-    at: [FF.tabbrowser, '^\\s+replaceTabsWithWindow\\(', 7909],
+    at: [FF.tabbrowser, '^\\s+replaceTabsWithWindow\\(', 7980],
   },
   {
     id: 'getTabToAdopt XULElement',
@@ -604,7 +606,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['handOverTabsBeforeClose'],
     use: "Moves a closing window's live tabs into a window that stays open (the docShell swap behind tabs.move; the tab id is kept). Returns the new tab, or null when the swap is refused, after removing the empty twin it made (the tab's id and custom values went to the twin).",
-    at: [FF.tabbrowser, '^\\s+adoptTab\\(', 8616],
+    at: [FF.tabbrowser, '^\\s+adoptTab\\(', 8687],
   },
   {
     id: 'swapBrowsersAndCloseOther closeWindow',
@@ -613,7 +615,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['handOverTabsBeforeClose'],
     use: 'Adopting the last tab of a window closes that window from inside adoptTab (window.close(), so DOMWindowClose again) and returns before TabClose, which a DevTools toolbox moves with. The handover keeps a blank selected tab in the closing window so no adoption is its last tab. A pending tab is moved by state, which drops its custom tab values. It returns false for a private or Fission mismatch, a non-remote source tab (the twin is remote), a closing source tab, or a source tabbrowser whose window is closing; the handover rules out all but the last, which is only set once the last tab is already gone.',
-    at: [FF.tabbrowser, 'aOtherTab\\.documentGlobal\\.close\\(\\)', 7532],
+    at: [FF.tabbrowser, 'aOtherTab\\.documentGlobal\\.close\\(\\)', 7603],
   },
   {
     id: 'SessionStore adoptedTab custom values',
@@ -622,7 +624,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['handOverTabsBeforeClose'],
     use: "SessionStore moves a tab's custom values to the adopting twin on TabOpen, so the handover value is written after adoptTab and a refused adoption (which removes the twin) takes them away. Restoring a pending tab's state without extData deletes them, so the mount copies them back.",
-    at: [FF.sessionStore, 'this\\.#moveCustomTabValue\\(detail\\.adoptedTab', 1590],
+    at: [FF.sessionStore, 'this\\.#moveCustomTabValue\\(detail\\.adoptedTab', 1617],
   },
   {
     id: 'FrameLoader.prototype.requestTabStateFlush',
@@ -649,7 +651,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['adoptTabInto'],
     use: "On TabClose with adoptedBy, SessionStore flushes the old browser and, in the promise's then, copies its cached tab state (session history) to the adopting twin. A flush that never settles leaves the adopted tab without history in SessionStore until it navigates.",
-    at: [FF.sessionStore, 'lazy\\.TabStateFlusher\\.flush\\(aFromBrowser\\)\\.then', 3217],
+    at: [FF.sessionStore, 'lazy\\.TabStateFlusher\\.flush\\(aFromBrowser\\)\\.then', 3246],
   },
   {
     id: 'moz-src:///browser/components/sessionstore/SessionSaver.sys.mjs',
@@ -677,7 +679,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['attachWindowCloseHandover', 'handOverTabsBeforeClose'],
     use: "Chrome-only event the window receives before a script close (window.close(), windows.remove, Cmd+Shift+W after WindowIsClosing) tears it down, and on a quit. Nothing after it can cancel the close once it passes, so the window's live tabs are handed to a window that stays here.",
-    at: [FF.nsGlobalWindowOuter, 'DispatchCustomEvent\\(u"DOMWindowClose"_ns', 6140],
+    at: [FF.nsGlobalWindowOuter, 'DispatchCustomEvent\\(u"DOMWindowClose"_ns', 6123],
   },
   {
     id: 'BrowserElementParent DOMWindowClose',
@@ -704,7 +706,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['attachPaletteEscListener'],
     use: "The chrome process sees a key event for a remote <browser> before that browser's document does: EventStateManager dispatches it in the parent, with the <browser> element as event.target, and only then forwards it to the child with SendRealKeyEvent. The capture-phase Esc listener relies on this to skip an Esc aimed at the Settings or command palette frame (event.target.id) and leave it to that document; if the order changed, it would either miss the frame or consume Esc for every stage.",
-    at: [FF.eventStateManager, 'remote->SendRealKeyEvent\\(\\*keyboardEvent\\)', 2311],
+    at: [FF.eventStateManager, 'remote->SendRealKeyEvent\\(\\*keyboardEvent\\)', 2314],
   },
   {
     id: 'DOMWillOpenModalDialog',
@@ -722,7 +724,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['attachBookmarksViewDialogListener', 'closeBookmarksViewForDialog'],
     use: "Bubbling event SubDialog dispatches on a dialog's overlay once it is sized and shown, after TabDialogBox set tabDialogShowing. Every tab dialog fires it, also those that fire no DOMWillOpenModalDialog (print preview, share, screenshots), so the Bookmarks view closes for any dialog whose overlay sits in the .browserSidebarContainer of a browser the window shows. A window-level dialog (gDialogBox) is outside that container and leaves the view open, and so does a dialog of a background tab.",
-    at: [FF.subDialog, 'new CustomEvent\\("dialogopen"', 501],
+    at: [FF.subDialog, 'new CustomEvent\\("dialogopen"', 539],
   },
   {
     id: 'tabDialogShowing',
@@ -731,7 +733,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['isTabDialogShowing'],
     use: "Attribute on a <browser> while its TabDialogBox has a dialog open, tab-modal prompts and content prompts included: _onFirstDialogOpen sets it when the first dialog opens and _onLastDialogClose removes it with the last. Firefox reads it for the selected browser the same way (popup notification suppression, tab-switch focus). The Bookmarks view refuses to open while a browser the window shows has it, cancels a pending open at its reveal, and closes when a tab that has it is selected (TabSelect) or joins the split view, because the prompt is drawn in the .browserSidebarContainer that the view hides. Firefox focuses an existing dialog on selection and fires no dialog event for it.",
-    at: [FF.browserJs, 'this\\.browser\\.setAttribute\\("tabDialogShowing", true\\)', 4599],
+    at: [FF.browserJs, 'this\\.browser\\.setAttribute\\("tabDialogShowing", true\\)', 4607],
   },
   {
     id: 'TabDialogBox._containerFor',
@@ -740,7 +742,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['closeBookmarksViewForDialog', 'isPageContainerShown'],
     use: "Where a tab dialog is drawn: appended to browser.closest('.browserSidebarContainer, .webextension-popup-stack, .sidebar-browser-stack'). The Bookmarks view hides every .browserSidebarContainer under its host, so a dialog there is invisible; closeBookmarksViewForDialog tells that container from a window-level dialog by the same selector, and isPageContainerShown compares it with the container of each browser the window shows. If Firefox draws page prompts elsewhere, the view would stay open over them or close for dialogs it does not hide.",
-    at: [FF.browserJs, 'static _containerFor\\(browser\\) \\{\\s*return browser\\.closest\\(\\s*"\\.browserSidebarContainer', 4471],
+    at: [FF.browserJs, 'static _containerFor\\(browser\\) \\{\\s*return browser\\.closest\\(\\s*"\\.browserSidebarContainer', 4475],
   },
 
   {
@@ -759,7 +761,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['findHandoverSurvivor'],
     use: 'A window-modal dialog is up in the candidate window (the closing-tabs warning is one): the window may be about to close, so it takes no tabs.',
-    at: [FF.browserJs, '^\\s+get isOpen\\(', 4775],
+    at: [FF.browserJs, '^\\s+get isOpen\\(', 4783],
   },
 
   // ── <browser> element ──
@@ -1043,7 +1045,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['openPrivateDownloadsChoiceIfNeeded'],
     use: 'Shows the private-downloads choice subview when the sidebar opens the panel.',
-    at: [FF.downloads, '^  openWhenReady\\(', 1839],
+    at: [FF.downloads, '^  openWhenReady\\(', 1838],
   },
   {
     id: 'gIdentityHandler._initializePopup',
@@ -1079,7 +1081,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['closeNativeUrlbarPopup'],
     use: 'Bento closes the native urlbar results view when its own address bar opens.',
-    at: [FF.urlbarInput, '^\\s+this\\.view = new UrlbarView', 475],
+    at: [FF.urlbarInput, '^\\s+this\\.view = new UrlbarView', 476],
   },
   {
     id: 'gURLBar.view.close',
@@ -1097,7 +1099,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['readSidebarAddressDisplayUrl'],
     use: 'Sidebar address row shows the urlbar display value for the selected tab.',
-    at: [FF.urlbarInput, '^\\s+get untrimmedValue\\(', 3149],
+    at: [FF.urlbarInput, '^\\s+get untrimmedValue\\(', 3160],
   },
   {
     id: 'gURLBar.value',
@@ -1106,7 +1108,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['readSidebarAddressDisplayUrl'],
     use: 'Fallback display value for the sidebar address row.',
-    at: [FF.urlbarInput, '^\\s+get value\\(', 3141],
+    at: [FF.urlbarInput, '^\\s+get value\\(', 3152],
   },
   {
     id: 'OpenBrowserWindow',
@@ -1171,7 +1173,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['installOpenInNewPanelBookmarkMenuItem'],
     use: 'placesContextShowing stashes the resolved view on the menupopup; Bento reads its selectedNode.',
-    at: [FF.placesUIUtils, 'menupopup\\._view = this\\.getViewForNode', 1471],
+    at: [FF.placesUIUtils, 'menupopup\\._view = this\\.getViewForNode', 1497],
   },
   {
     id: 'searchBookmarks',
@@ -1208,6 +1210,18 @@ export const MEMBERS = [
     sites: ['runNativeBookmarksSearch'],
     use: 'Native bookmarks sidebar search input that Bento replaces.',
     at: [FF.bookmarksSidebarXhtml, 'id="search-box"', 52],
+  },
+  {
+    id: 'moz-input-text --input-background-color',
+    kind: 'source',
+    how: 'writes',
+    probe: 'E',
+    sites: [
+      'src/browser/base/content/bento-chrome-theme.css#--input-background-color',
+      'patches/core-ui/12-center-native-preferences.patch#--input-search-border-radius',
+    ],
+    use: "The History sidebar's moz-input-search fills its shadow input from --input-background-color (with --input-border, --input-border-radius, --input-search-border-radius, --input-min-height and the icon sizes); Bento's sheet cannot reach that shadow root, so it sets these names on the host. The 160 sheets do not read the --input-text-* names Bento set before (the release that dropped them is unknown; the field was already dark on 159.0.1), which left the field dark grey in light mode. Patch core-ui/12 sets the same names in preferences.css for the Settings and Site Data search fields.",
+    at: [FF.mozInputText, 'background-color: var\\(--input-background-color\\)', 13],
   },
 
   // ── Chrome DOM ids Bento looks up ──
@@ -1316,7 +1330,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['attachTopUrlbarModalListener'],
     use: 'Native urlbar text input; Bento blurs it and opens its own address overlay instead.',
-    at: [FF.urlbarInput, 'this\\.inputField\\.id = "urlbar-input"', 457],
+    at: [FF.urlbarInput, 'this\\.inputField\\.id = "urlbar-input"', 458],
   },
   {
     id: 'stop-reload-button',
@@ -1432,7 +1446,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['createBookmarksToolbarHost'],
     use: 'Attribute on #bento-bookmarks-toolbar-host. CustomizableUI skips such children of a customizable toolbar when it builds placements, saves them and resets, so the host is not mistaken for a widget and removed.',
-    at: [FF.customizableUI, 'getAttribute\\("skipintoolbarset"\\) != "true"', 1530],
+    at: [FF.customizableUI, 'getAttribute\\("skipintoolbarset"\\) != "true"', 1553],
   },
   {
     id: 'PlacesCommandHook.bookmarkPage',
@@ -1464,7 +1478,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['retargetLibraryKeyToBookmarksView', 'restoreLibraryKey'],
     use: "Firefox's Show All Bookmarks (Library) key in mainKeyset. Bento removes its command attribute (keeping the value on the key in data-bento-library-command) and listens for the command event the key then raises on itself, to toggle the Bookmarks view. Turning the Bookmarks manager off in Settings puts the command attribute back, so the key opens the Library again. The menu items and toolbar buttons keep Browser:ShowAllBookmarks, so the Library stays reachable. A private window keeps the stock key.",
-    at: [FF.browserSets, '<key id="manBookmarkKb"', 291],
+    at: [FF.browserSets, '<key id="manBookmarkKb"', 292],
   },
   {
     id: 'mainPopupSet',
@@ -1509,7 +1523,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['installOpenInNewPanelMenuItem', 'installInspectInPanelMenuItems'],
     use: 'Content context menu that receives the Open in New Panel and Inspect in Panel items.',
-    at: [FF.popupset, '<menupopup id="contentAreaContextMenu"', 680],
+    at: [FF.popupset, '<menupopup id="contentAreaContextMenu"', 794],
   },
   {
     id: 'placesContext',
@@ -1554,7 +1568,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['installBentoSettingsAppMenuItem'],
     use: 'Hides the app menu after a click or Enter on any subviewbutton without closemenu="none". Bento Settings relies on it to close the menu and does not hide the panel itself.',
-    at: [FF.customizableUI, '^  maybeAutoHidePanel\\(aEvent\\) \\{', 3220],
+    at: [FF.customizableUI, '^  maybeAutoHidePanel\\(aEvent\\) \\{', 3243],
   },
   {
     id: 'context-openlink',
@@ -1581,7 +1595,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['installInspectInPanelMenuItems'],
     use: 'Native Inspect item that Bento clones as Inspect in Panel.',
-    at: [FF.contextMenuXhtml, '<menuitem id="context-inspect"', 480],
+    at: [FF.contextMenuXhtml, '<menuitem id="context-inspect"', 483],
   },
   {
     id: 'context-inspect-a11y',
@@ -1590,7 +1604,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['installInspectInPanelMenuItems'],
     use: 'Native accessibility Inspect item that Bento clones as Inspect in Panel.',
-    at: [FF.contextMenuXhtml, '<menuitem id="context-inspect-a11y"', 475],
+    at: [FF.contextMenuXhtml, '<menuitem id="context-inspect-a11y"', 478],
   },
   {
     id: 'placesContext_open:newcontainertab',
@@ -1656,7 +1670,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['sanitizeClipboardUrlText'],
     use: 'Parent-only URI fixup info that the clipboard sanitizer takes as its second argument.',
-    at: [FF.urlbarUtils, '^\\s+getFixupPrimitives\\(', 521],
+    at: [FF.urlbarUtils, '^\\s+getFixupPrimitives\\(', 532],
   },
   {
     id: 'chrome://browser/content/urlbar/UrlbarShared.mjs',
@@ -1676,7 +1690,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['sanitizeClipboardUrlText'],
     use: 'Clipboard sanitizer; Bento falls back to stripping line breaks when it is absent.',
-    at: [FF.urlbarShared, '^\\s+sanitizeTextFromClipboard\\(', 1006],
+    at: [FF.urlbarShared, '^\\s+sanitizeTextFromClipboard\\(', 1015],
   },
   {
     id: 'moz-src:///toolkit/components/search/SearchService.sys.mjs',
@@ -1701,7 +1715,7 @@ export const MEMBERS = [
       'extensions/bento-tools/experiments/bento-privacy/api.js#ensureSearchReady',
     ],
     use: 'Awaited before any engine lookup.',
-    at: [FF.searchService, '^\\s+get promiseInitialized\\(', 294],
+    at: [FF.searchService, '^\\s+get promiseInitialized\\(', 297],
   },
   {
     id: 'SearchService.getEngineById',
@@ -1713,7 +1727,7 @@ export const MEMBERS = [
       'extensions/bento-tools/experiments/bento-privacy/api.js#getEngine',
     ],
     use: 'Resolves a search engine by id.',
-    at: [FF.searchService, '^\\s+getEngineById\\(', 400],
+    at: [FF.searchService, '^\\s+getEngineById\\(', 403],
   },
   {
     id: 'SearchService.getDefault',
@@ -1722,7 +1736,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-privacy/api.js#getDefaultSearchEngine'],
     use: 'Reads the default engine for the search settings.',
-    at: [FF.searchService, '^\\s+async getDefault\\(', 181],
+    at: [FF.searchService, '^\\s+async getDefault\\(', 184],
   },
   {
     id: 'SearchService.getVisibleEngines',
@@ -1731,7 +1745,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-privacy/api.js#getSearchEngines'],
     use: 'Lists engines for the search settings.',
-    at: [FF.searchService, '^\\s+async getVisibleEngines\\(', 447],
+    at: [FF.searchService, '^\\s+async getVisibleEngines\\(', 450],
   },
   {
     id: 'SearchService.setDefault',
@@ -1740,7 +1754,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-privacy/api.js#setDefaultSearchEngine'],
     use: 'Changes the default engine from the search settings.',
-    at: [FF.searchService, '^\\s+async setDefault\\(', 195],
+    at: [FF.searchService, '^\\s+async setDefault\\(', 198],
   },
   {
     id: 'SearchService.setDefaultPrivate',
@@ -1749,7 +1763,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-privacy/api.js#setDefaultSearchEngine'],
     use: 'Mirrors the default engine into private windows when they share one.',
-    at: [FF.searchService, '^\\s+async setDefaultPrivate\\(', 219],
+    at: [FF.searchService, '^\\s+async setDefaultPrivate\\(', 222],
   },
   {
     id: 'SearchService.CHANGE_REASON',
@@ -1758,7 +1772,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-privacy/api.js#setDefaultSearchEngine'],
     use: 'Reason constant passed to setDefault and setDefaultPrivate.',
-    at: [FF.searchService, '^\\s+CHANGE_REASON = Object\\.freeze', 106],
+    at: [FF.searchService, '^\\s+CHANGE_REASON = Object\\.freeze', 109],
   },
   {
     id: 'moz-src:///toolkit/components/search/SearchUtils.sys.mjs',
@@ -1777,7 +1791,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-privacy/api.js#iconUrlToDataUrl'],
     use: 'Fetches an engine icon over a privileged channel.',
-    at: [FF.searchUtils, '^\\s+async fetchIcon\\(', 599],
+    at: [FF.searchUtils, '^\\s+async fetchIcon\\(', 602],
   },
   {
     id: 'SearchEngine.getIconURL',
@@ -1786,7 +1800,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-privacy/api.js#getEngineIconUrl'],
     use: 'Reads an engine icon URL (optional call). Configured engines return blob:system/<uuid>, which the experiment fetches; user-added and add-on engines return data: or moz-extension: URLs.',
-    at: [FF.searchEngine, '^\\s+async getIconURL\\(', 1668],
+    at: [FF.searchEngine, '^\\s+async getIconURL\\(', 1677],
   },
   {
     id: 'resource://gre/modules/Timer.sys.mjs',
@@ -1824,7 +1838,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-privacy/api.js#UI_SCALE_PREF'],
     use: "The interface scale. An absolute float, device pixels per CSS pixel, whose default -1 follows the display, so Bento writes the chosen factor times the display's own ratio (a string pref, which is how a float static pref is stored) and clears the pref at a factor of 1. A change of type, default or meaning breaks every scale.",
-    at: [FF.staticPrefList, '^- name: layout\\.css\\.devPixelsPerPx\\n  type: AtomicFloat\\n  value: -1\\.0f', 11197],
+    at: [FF.staticPrefList, '^- name: layout\\.css\\.devPixelsPerPx\\n  type: AtomicFloat\\n  value: -1\\.0f', 11266],
   },
   {
     id: 'nsPresContext devPixelsPerPx change',
@@ -1833,7 +1847,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-privacy/api.js#UI_SCALE_PREF'],
     use: 'Every presentation context re-reads layout.css.devPixelsPerPx when the pref changes, which is what makes a scale change reach the chrome, the shell documents and web content of every open window with no reload.',
-    at: [FF.nsPresContext, 'prefName\\.EqualsLiteral\\("layout\\.css\\.devPixelsPerPx"\\)', 537],
+    at: [FF.nsPresContext, 'prefName\\.EqualsLiteral\\("layout\\.css\\.devPixelsPerPx"\\)', 539],
   },
   {
     id: 'Window.desktopToDeviceScale',
@@ -1860,7 +1874,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-privacy/api.js#activate'],
     use: "Chrome-only event, bubbling, that a browser window receives when it becomes the active window. The interface scale reads the display ratio again then, since the pref it wrote is absolute and the window now in use may be on a display of another density.",
-    at: [FF.nsFocusManager, 'aActive \\? u"activate"_ns : u"deactivate"_ns', 1657],
+    at: [FF.nsFocusManager, 'aActive \\? u"activate"_ns : u"deactivate"_ns', 1658],
   },
   {
     id: 'MozUpdateWindowPos window root event',
@@ -1869,7 +1883,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-privacy/api.js#MozUpdateWindowPos'],
     use: 'Dispatched at the window root (not the window, and it does not bubble) each time the widget reports a move; a drag fires it for every step. The interface scale reads the display ratio again, which is how a window dragged to a display of another density is noticed. The listener goes on Window.windowRoot.',
-    at: [FF.appWindow, 'u"MozUpdateWindowPos"_ns, CanBubble::eNo', 2528],
+    at: [FF.appWindow, 'u"MozUpdateWindowPos"_ns, CanBubble::eNo', 2507],
   },
   {
     id: 'Window.windowRoot',
@@ -1890,7 +1904,7 @@ export const MEMBERS = [
     at: [
       FF.nsCocoaWindow,
       '^  mGeckoWindow->BackingScaleFactorChanged\\(\\);\\n  mGeckoWindow->ReportMoveEvent\\(\\);',
-      7962,
+      8005,
     ],
   },
   {
@@ -1921,7 +1935,7 @@ export const MEMBERS = [
     sites: ['showEmbeddedBrowserImportFromWelcome', 'restartToBrowserImportFromWelcome'],
     use: 'Opens the migration wizard from the welcome flow.',
     exports: ['MigrationUtils'],
-    at: [FF.migrationUtils, '^export \\{ MigrationUtilsSingleton as MigrationUtils \\}', 1244],
+    at: [FF.migrationUtils, '^export \\{ MigrationUtilsSingleton as MigrationUtils \\}', 1279],
     reg: ['browser/components/migration/moz.build', '"MigrationUtils\\.sys\\.mjs",'],
   },
   {
@@ -1931,7 +1945,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['restartToBrowserImportFromWelcome'],
     use: 'Shows the migration wizard with the NEWTAB entrypoint.',
-    at: [FF.migrationUtils, '^\\s+showMigrationWizard\\(', 615],
+    at: [FF.migrationUtils, '^\\s+showMigrationWizard\\(', 616],
   },
   {
     id: 'resource:///modules/ExtensionsUI.sys.mjs',
@@ -1965,7 +1979,7 @@ export const MEMBERS = [
     sites: ['getSessionStore'],
     use: 'Workspace assignment is stored as a custom tab value.',
     exports: ['SessionStore'],
-    at: [FF.sessionStore, '^export const SessionStore\\b', 9396],
+    at: [FF.sessionStore, '^export const SessionStore\\b', 9517],
   },
   {
     id: 'resource://gre/modules/Extension.sys.mjs',
@@ -2069,7 +2083,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-tab-state/api.js#onTabOpen'],
     use: 'Tabbrowser dispatches TabOpen from addTab (and createTabsForSessionRestore) on the caller\'s stack, so the synchronous frames of a TabOpen listener (Components.stack and its caller chain) include whoever created the tab. bento-tab-state reads that stack.',
-    at: [FF.tabbrowser, 'if \\(insertTab\\) \\{\\n\\s+// Fire a TabOpen event[\\s\\S]{0,120}this\\.#fireTabOpen\\(t, tabOpenDetail\\);', 4039],
+    at: [FF.tabbrowser, 'if \\(insertTab\\) \\{\\n\\s+// Fire a TabOpen event[\\s\\S]{0,120}this\\.#fireTabOpen\\(t, tabOpenDetail\\);', 4074],
   },
   {
     id: 'tabs.onCreated a microtask after TabOpen',
@@ -2096,7 +2110,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-tab-state/api.js#sessionStoreOnStack'],
     use: 'undoCloseTab creates the tab with addTrustedTab and calls #restoreTab (which attaches its custom values) before returning, so the tab is "restoring" by its stack and its values are readable at tabs.onCreated.',
-    at: [FF.sessionStore, 'tabbrowser\\.addTrustedTab\\(null, \\{[\\s\\S]{0,400}?\\}\\)\\);\\n\\n\\s+// restore tab content\\n\\s+this\\.#restoreTab\\(tab, state\\);', 4613],
+    at: [FF.sessionStore, 'tabbrowser\\.addTrustedTab\\(null, \\{[\\s\\S]{0,400}?\\}\\)\\);\\n\\n\\s+// restore tab content\\n\\s+this\\.#restoreTab\\(tab, state\\);', 4637],
   },
   {
     id: 'SessionStore.duplicateTab restores after a flush',
@@ -2105,7 +2119,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-tab-state/api.js#sessionStoreOnStack'],
     use: 'duplicateTab creates the tab synchronously (SessionStore on the TabOpen stack) but attaches its custom values only after TabStateFlusher.flush resolves, after tabs.onCreated. This is why the stack, not the presence of values, decides "restoring"; bento-tools keeps its retries for such a tab.',
-    at: [FF.sessionStore, 'let newTab = aWindow\\.gBrowser\\.addTrustedTab\\(null, tabOptions\\);[\\s\\S]{0,1200}?lazy\\.TabStateFlusher\\.flush\\(browser\\)\\.then\\(', 4093],
+    at: [FF.sessionStore, 'let newTab = aWindow\\.gBrowser\\.addTrustedTab\\(null, tabOptions\\);[\\s\\S]{0,1200}?lazy\\.TabStateFlusher\\.flush\\(browser\\)\\.then\\(', 4102],
   },
   {
     id: 'tab[pending] at TabOpen',
@@ -2114,7 +2128,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-tab-state/api.js#pending'],
     use: 'SessionStore marks a tab it restores into with the pending attribute (#restoreTab); bento-tab-state counts a tab that already has it at TabOpen as "restoring".',
-    at: [FF.sessionStore, '^\\s+tab\\.setAttribute\\("pending", "true"\\);', 6810],
+    at: [FF.sessionStore, '^\\s+tab\\.setAttribute\\("pending", "true"\\);', 6872],
   },
   {
     id: 'moz-src:///browser/components/tabbrowser/Tabbrowser.sys.mjs',
@@ -2124,7 +2138,7 @@ export const MEMBERS = [
     exports: ['Tabbrowser'],
     sites: ['extensions/bento-tools/experiments/bento-tab-state/api.js#Tabbrowser.sys.mjs'],
     use: 'Supplies the static isTab classifier for crashed-attribute records; Firefox 159 moved it off the gBrowser instance.',
-    at: [FF.tabbrowser, '^export class Tabbrowser\\b', 212],
+    at: [FF.tabbrowser, '^export class Tabbrowser\\b', 214],
     reg: ['browser/components/tabbrowser/moz.build', '"Tabbrowser\\.sys\\.mjs",'],
   },
   {
@@ -2134,7 +2148,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-tab-state/api.js#isTab'],
     use: 'Keeps only <tab> elements from the crashed-attribute records: a tab copies the attribute onto its icon children, which would otherwise be given tab ids.',
-    at: [FF.tabbrowser, '^\\s+static isTab\\(element\\) \\{', 8019],
+    at: [FF.tabbrowser, '^\\s+static isTab\\(element\\) \\{', 8090],
   },
   {
     id: 'tab[crashed] set',
@@ -2156,7 +2170,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-tab-state/api.js#CRASHED_ATTRIBUTE'],
     use: 'TabProgressListener removes the crashed attribute when the tab starts a load; updateBrowserRemoteness removes it when the tab gets a new content process. bento-tab-state re-reads the tab on the attribute change.',
-    at: [FF.tabbrowser, 'this\\._tab\\.removeAttribute\\("crashed"\\)', 10641],
+    at: [FF.tabbrowser, 'this\\._tab\\.removeAttribute\\("crashed"\\)', 10716],
   },
   {
     id: 'tab[crashed] cleared by a revive',
@@ -2165,7 +2179,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-tab-state/api.js#CRASHED_ATTRIBUTE'],
     use: 'SessionStore.reviveCrashedTab (the crashed page buttons, Restore All, a background crash) removes the crashed attribute; bento-tab-state re-reads the tab on the attribute change.',
-    at: [FF.sessionStore, '^\\s+aTab\\.removeAttribute\\("crashed"\\);\\n\\n\\s+browser\\.loadURI\\(lazy\\.blankURI', 5610],
+    at: [FF.sessionStore, '^\\s+aTab\\.removeAttribute\\("crashed"\\);\\n\\n\\s+browser\\.loadURI\\(lazy\\.blankURI', 5653],
   },
   {
     id: 'lazy browser documentURI inserts the browser',
@@ -2174,7 +2188,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-tab-state/api.js#documentURI'],
     use: 'A lazy tab\'s stand-in browser lists documentURI among the properties whose getter inserts the real browser (Tabbrowser #browserBindingProperties, #createLazyBrowser default branch), which gives the tab a panel and wakes it. bento-tab-state therefore reads documentURI only when the tab has a linkedPanel.',
-    at: [FF.tabbrowser, '^\\s+"documentURI",\\n\\s+"remoteType",', 436],
+    at: [FF.tabbrowser, '^\\s+"documentURI",\\n\\s+"remoteType",', 449],
   },
   {
     id: 'discarded tab drops its linkedpanel',
@@ -2183,7 +2197,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-tab-state/api.js#linkedPanel'],
     use: 'discardBrowser removes the linkedpanel attribute and installs a lazy browser; a tab restored by the session store starts lazy the same way. No linkedPanel is how bento-tab-state recognises a tab whose document it must not read.',
-    at: [FF.tabbrowser, 'aTab\\.removeAttribute\\("linkedpanel"\\);\\n\\n\\s+this\\.#createLazyBrowser\\(aTab\\)', 3609],
+    at: [FF.tabbrowser, 'aTab\\.removeAttribute\\("linkedpanel"\\);\\n\\n\\s+this\\.#createLazyBrowser\\(aTab\\)', 3650],
   },
   {
     id: 'MozBrowser.documentURI',
@@ -2201,7 +2215,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-tab-state/api.js#addTabsProgressListener'],
     use: 'Registers a plain-object listener that hears every tab, selected or not, so bento-tab-state notices a tab show or leave an error page.',
-    at: [FF.tabbrowser, '^\\s+addTabsProgressListener\\(aListener\\)', 7724],
+    at: [FF.tabbrowser, '^\\s+addTabsProgressListener\\(aListener\\)', 7795],
   },
   {
     id: 'gBrowser.removeTabsProgressListener',
@@ -2210,7 +2224,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-tab-state/api.js#removeTabsProgressListener'],
     use: 'Removes that listener when its window closes or the experiment shuts down.',
-    at: [FF.tabbrowser, '^\\s+removeTabsProgressListener\\(aListener\\)', 7734],
+    at: [FF.tabbrowser, '^\\s+removeTabsProgressListener\\(aListener\\)', 7805],
   },
   {
     id: 'tabsProgressListener.onLocationChange',
@@ -2219,7 +2233,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-tab-state/api.js#onLocationChange'],
     use: "TabProgressListener forwards a tab's onLocationChange to tabs listeners as (browser, webProgress, request, location, flags), after the remote browser has updated its documentURI. bento-tab-state reads the new document there. Firefox withholds it only while the tab's listener still treats the tab as its initial about:blank; the first request of a crashed-tab page or an error page ends that.",
-    at: [FF.tabbrowser, 'this\\._callProgressListeners\\("onLocationChange", \\[', 10958],
+    at: [FF.tabbrowser, 'this\\._callProgressListeners\\("onLocationChange", \\[', 11033],
   },
   {
     id: 'error page documentURI',
@@ -2291,7 +2305,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-tab-state/api.js#nssFailure2'],
     use: 'A TLS failure that is not a bad certificate; the page and the identity panel (_isCertErrorPage) treat it like one, so it is reported as certificate-warning.',
-    at: [FF.aboutNetError, 'gIsCertError \\|\\| gErrorCode == "nssFailure2"', 87],
+    at: [FF.aboutNetError, 'gIsCertError \\|\\| gErrorCode == "nssFailure2"', 88],
   },
   {
     id: 'about:neterror e=blockedByPolicy',
@@ -2300,7 +2314,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-tab-state/api.js#blockedByPolicy'],
     use: 'A site an enterprise policy blocks; the page is titled Blocked Page, so it is reported as blocked.',
-    at: [FF.nsDocShell, 'error = "blockedByPolicy"', 3789],
+    at: [FF.nsDocShell, 'error = "blockedByPolicy"', 3792],
   },
   {
     id: 'about:httpsonlyerror',
@@ -2502,7 +2516,7 @@ export const MEMBERS = [
       'attachBookmarksViewDialogListener',
     ],
     use: 'Reconciles panels, refreshes the panel navigator, and snapshots the sidebar address when the selected tab changes. The Bookmarks view also closes if the tab now selected has a showing dialog: updateCurrentBrowser sets the selected browser before it fires the event, and Firefox focuses that dialog right after.',
-    at: [FF.tabbrowser, 'new this\\.documentGlobal\\.CustomEvent\\("TabSelect"', 2149],
+    at: [FF.tabbrowser, 'new this\\.documentGlobal\\.CustomEvent\\("TabSelect"', 2165],
   },
   {
     id: 'TabSplitViewActivate',
@@ -2511,7 +2525,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['attachBookmarksViewDialogListener'],
     use: "Window event that Bento's panel reconcile and Firefox's split view both dispatch when a split view becomes the shown one; Tabbrowser's own window listener (on_TabSplitViewActivate) stores it, which is what gBrowser.selectedBrowsers lists. The Bookmarks view looks for a showing tab dialog among the new browsers (on a timer, so the order of the listeners does not matter).",
-    at: [FF.tabbrowser, 'documentGlobal\\.addEventListener\\("TabSplitViewActivate", this\\)', 266],
+    at: [FF.tabbrowser, 'documentGlobal\\.addEventListener\\("TabSplitViewActivate", this\\)', 269],
   },
   {
     id: 'TabOpen',
@@ -2520,7 +2534,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['attachTabSelectListener'],
     use: 'Reconciles panels when a tab opens (new-tab flows where TabSelect does not reach the listener).',
-    at: [FF.tabbrowser, 'new this\\.documentGlobal\\.CustomEvent\\("TabOpen"', 5671],
+    at: [FF.tabbrowser, 'new this\\.documentGlobal\\.CustomEvent\\("TabOpen"', 5719],
   },
   {
     id: 'TabBrowserInserted',
@@ -2529,7 +2543,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['attachAboutThemePublisher'],
     use: "Publishes the window's about: page theme for a browser inserted after its tab opened (a lazy tab), before that browser's first load reads it.",
-    at: [FF.tabbrowser, 'new this\\.documentGlobal\\.CustomEvent\\("TabBrowserInserted"', 3488],
+    at: [FF.tabbrowser, 'new this\\.documentGlobal\\.CustomEvent\\("TabBrowserInserted"', 3504],
   },
   {
     id: 'TabBrowserDiscarded',
@@ -2538,7 +2552,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['attachAboutThemePublisher'],
     use: "Removes a discarded tab's about: page theme entry: discarding destroys the browser's frame loader, so its browserId reads 0 until a restore inserts it with a new id.",
-    at: [FF.tabbrowser, 'new this\\.documentGlobal\\.CustomEvent\\("TabBrowserDiscarded"', 3615],
+    at: [FF.tabbrowser, 'new this\\.documentGlobal\\.CustomEvent\\("TabBrowserDiscarded"', 3656],
   },
   {
     id: 'TabClose detail.adoptedBy',
@@ -2547,7 +2561,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['attachAboutThemePublisher'],
     use: "Removes a closed browser's about: page theme entry, but keeps the entry of a tab another window adopted (detail.adoptedBy, as in Bento's close handover); that window republishes it.",
-    at: [FF.tabbrowser, 'adoptedBy: adoptedByTab,', 6872],
+    at: [FF.tabbrowser, 'adoptedBy: adoptedByTab,', 6922],
   },
   {
     id: 'SwapDocShells',
@@ -2557,6 +2571,15 @@ export const MEMBERS = [
     sites: ['attachAboutThemePublisher'],
     use: 'Republishes the about: page theme after a tab moves into this window: the adopting browser carries the moved browser id once the docshell swap is done.',
     at: [FF.browserEl, 'new CustomEvent\\("SwapDocShells"', 1650],
+  },
+  {
+    id: 'EventStateManager.PostHandleKeyboardEvent',
+    kind: 'source',
+    how: 'listens',
+    probe: 'E',
+    sites: ['noteContentKeyPress', 'takeContentKeyPress'],
+    use: "A keydown aimed at a focused remote <browser> is dispatched in the chrome window first, with that <browser> as its target, and forwarded to content only afterwards (PostHandleKeyboardEvent, IsWaitingReplyFromRemoteProcess). The mount script records each trusted Cmd/Ctrl+Shift+Left/Right seen there as a press, and a BentoKey:Cycle from content cycles panels only by consuming one for its <browser>.",
+    at: ['dom/events/EventStateManager.cpp', 'aKeyboardEvent->IsWaitingReplyFromRemoteProcess\\(\\)', 3996],
   },
   {
     id: 'DOMDocElementInserted',
@@ -2587,7 +2610,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['setupPanelNavigator', 'attachSidebarAddressSnapshotListeners'],
     use: 'Refreshes the panel navigator and the sidebar address snapshot when a tab attribute (title, busy, image) changes.',
-    at: [FF.tabbrowser, 'new this\\.documentGlobal\\.CustomEvent\\("TabAttrModified"', 2456],
+    at: [FF.tabbrowser, 'new this\\.documentGlobal\\.CustomEvent\\("TabAttrModified"', 2472],
   },
   {
     id: 'SSTabRestored',
@@ -2596,7 +2619,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['attachSidebarAddressSnapshotListeners'],
     use: 'Refreshes the sidebar address snapshot after session restore fills a tab.',
-    at: [FF.sessionStore, 'initEvent\\("SSTabRestored"', 8369],
+    at: [FF.sessionStore, 'initEvent\\("SSTabRestored"', 8433],
   },
   {
     id: 'SSTabRestoring',
@@ -2605,7 +2628,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['attachRestoredPinnedTabUnload'],
     use: "Fires on a restored tab as the last step of SessionStore's history restore (#restoreHistoryComplete), also in a window restored without SSWindowRestored. A browser discarded before it is re-inserted by that restore, so Bento unloads a pending pinned tab one task after its event, or loads it when the window renders it as a panel.",
-    at: [FF.sessionStore, 'initEvent\\("SSTabRestoring"', 8842],
+    at: [FF.sessionStore, 'initEvent\\("SSTabRestoring"', 8957],
   },
   {
     id: 'SessionStore pending-tab reload restore',
@@ -2614,7 +2637,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['attachRestoredPinnedTabUnload'],
     use: "Bento loads a pending pinned tab that is a rendered panel with linkedBrowser.reload() in its SSTabRestoring handler. The history restore registers #listenForNavigations just before it dispatches that event, and the listener's onHistoryReload starts the content restore (#restoreTabContentForBrowser, which marks the pending tab as restoring and clears 'pending'). A reload before the listener exists is not intercepted.",
-    at: [FF.sessionStore, 'onHistoryReload: \\(\\) => \\{', 8723],
+    at: [FF.sessionStore, 'onHistoryReload: \\(\\) => \\{', 8801],
   },
   {
     id: 'tab [pending] attribute',
@@ -2628,7 +2651,7 @@ export const MEMBERS = [
       'adoptTabInto',
     ],
     use: 'SessionStore sets it on every restored tab that has not loaded yet and clears it when the content restore starts; it is the only sign of a pending tab (the saved address is already the browser URL). Bento selects pinned tabs to unload by it, reloads a pending pinned panel tab the window renders, reloads a pending panel tab it materializes, and copies the custom values of a pending tab it adopts.',
-    at: [FF.sessionStore, '^\\s+tab\\.setAttribute\\("pending", "true"\\)', 6810],
+    at: [FF.sessionStore, '^\\s+tab\\.setAttribute\\("pending", "true"\\)', 6872],
   },
   {
     id: 'tab [soundplaying] attribute',
@@ -2637,7 +2660,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['shouldUnloadRestoredPinnedTab', 'isMainTabAudioPlaying'],
     use: 'A tab playing audio is never unloaded as a pending pinned tab, and the panel navigator shows the playing state of the main tab by it.',
-    at: [FF.tab, 'this\\.toggleAttribute\\("soundplaying", true\\)', 921],
+    at: [FF.tab, 'this\\.toggleAttribute\\("soundplaying", true\\)', 933],
   },
   {
     id: 'tab [sharing] attribute',
@@ -2646,7 +2669,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['shouldUnloadRestoredPinnedTab'],
     use: 'A tab sharing the camera, microphone or screen is never unloaded as a pending pinned tab.',
-    at: [FF.tabbrowser, 'tab\\.setAttribute\\("sharing", aState\\.webRTC\\.sharing\\)', 2498],
+    at: [FF.tabbrowser, 'tab\\.setAttribute\\("sharing", aState\\.webRTC\\.sharing\\)', 2514],
   },
   {
     id: 'TabRestoreQueue pinned on-demand gate',
@@ -2658,7 +2681,7 @@ export const MEMBERS = [
     at: [
       FF.sessionStore,
       'let restorePinned = !\\(restoreOnDemand && restorePinnedTabsOnDemand\\);',
-      9497,
+      9618,
     ],
   },
   {
@@ -2668,7 +2691,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['attachBentoDomFullscreenRequesterTracking', 'markBentoDomFullscreenRequester'],
     use: 'Marks the panel whose page requested DOM fullscreen.',
-    at: [FF.documentCpp, 'u"MozDOMFullscreen:Entered"_ns', 17247],
+    at: [FF.documentCpp, 'u"MozDOMFullscreen:Entered"_ns', 17311],
   },
   {
     id: 'MozDOMFullscreen:Exited',
@@ -2677,7 +2700,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['attachBentoDomFullscreenRequesterTracking', 'clearBentoDomFullscreenRequester'],
     use: 'Clears the DOM fullscreen requester mark.',
-    at: [FF.documentCpp, 'u"MozDOMFullscreen:Exited"_ns', 16238],
+    at: [FF.documentCpp, 'u"MozDOMFullscreen:Exited"_ns', 16290],
   },
   {
     id: 'aftercustomization',
@@ -2690,7 +2713,7 @@ export const MEMBERS = [
       'watchPanelNavigatorToolbarPlacement',
     ],
     use: 'Re-aligns toolbar navigation buttons and the bookmarks toolbar, and re-mounts the panel navigator, after the user customizes the toolbar.',
-    at: [FF.customizeMode, 'dispatchToolboxEvent\\("aftercustomization"', 701],
+    at: [FF.customizeMode, 'dispatchToolboxEvent\\("aftercustomization"', 690],
   },
 
   // ── Members Bento patches call, and the window options pass-through ──
@@ -2701,7 +2724,7 @@ export const MEMBERS = [
     probe: 'R',
     sites: ['patches/window-sync/02-tabbrowser-bento-sync.patch#_endRemoveTab'],
     use: 'Finishes closing the source tab after a window-to-window browser swap (patch window-sync/02).',
-    at: [FF.tabbrowser, '^\\s+_endRemoveTab\\(aTab\\)', 6931],
+    at: [FF.tabbrowser, '^\\s+_endRemoveTab\\(aTab\\)', 6998],
   },
   {
     id: 'Tabbrowser.#endRemoveArgs',
@@ -2710,7 +2733,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['patches/window-sync/02-tabbrowser-bento-sync.patch#endRemoveArgs'],
     use: 'Reads the [closeWindow, newTab] arguments #beginRemoveTab stores in the class-private WeakMap when a browser swap closes the source tab (patch window-sync/02).',
-    at: [FF.tabbrowser, 'Tabbrowser\\.#endRemoveArgs\\.set\\(aTab, \\[closeWindow, newTab\\]\\)', 6784],
+    at: [FF.tabbrowser, 'Tabbrowser\\.#endRemoveArgs\\.set\\(aTab, \\[closeWindow, newTab\\]\\)', 6851],
   },
   {
     id: 'OpenBrowserWindow options',
@@ -2750,7 +2773,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['patches/core-ui/18-native-root-view-transition-capture.patch#GetRootElementStyleFrame', 'patches/core-ui/19-native-mode-transition-input.patch#GetRootElementStyleFrame'],
     use: 'Uses the actual document root style frame to test capture state; the existing root capture wrapper resolves its image key through the same frame.',
-    at: ['layout/base/nsCSSFrameConstructor.h', 'nsIFrame\\* GetRootElementStyleFrame\\(', 333],
+    at: ['layout/base/nsCSSFrameConstructor.h', 'nsIFrame\\* GetRootElementStyleFrame\\(', 341],
   },
   {
     id: 'NS_FRAME_CAPTURED_IN_VIEW_TRANSITION',
@@ -2768,7 +2791,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['patches/core-ui/18-native-root-view-transition-capture.patch#nsDisplayViewTransitionCapture'],
     use: 'Reuses the root snapshot image-key and snapshot-containing-block coordinate path with aIsRoot=true; ViewTransition/NAC top-layer items remain outside its children.',
-    at: ['layout/painting/nsDisplayList.cpp', '^WebRenderCommandsResult nsDisplayViewTransitionCapture::CreateWebRenderCommands\\(', 5594],
+    at: ['layout/painting/nsDisplayList.cpp', '^WebRenderCommandsResult nsDisplayViewTransitionCapture::CreateWebRenderCommands\\(', 5641],
   },
 
   // ── Native theme-only transition input during rendering suppression ──
@@ -2776,31 +2799,31 @@ export const MEMBERS = [
     id: 'ViewTransition.CaptureOldState', kind: 'source', how: 'overrides', probe: 'E',
     sites: ['patches/core-ui/19-native-mode-transition-input.patch#CaptureOldState'],
     use: 'Latches the explicit native theme-input contract only after successful old capture collection: same document, no callback, own system browser root and exactly its actual root style frame.',
-    at: ['dom/view-transitions/ViewTransition.cpp', '^Maybe<SkipTransitionReason> ViewTransition::CaptureOldState\\(', 1516],
+    at: ['dom/view-transitions/ViewTransition.cpp', '^Maybe<SkipTransitionReason> ViewTransition::CaptureOldState\\(', 1562],
   },
   {
     id: 'ViewTransition.CaptureNewState', kind: 'source', how: 'overrides', probe: 'E',
     sites: ['patches/core-ui/19-native-mode-transition-input.patch#CaptureNewState'],
     use: 'Rejects an opted-in transaction before animation if new capture membership is missing, renamed or includes a non-root frame; ordinary transitions retain upstream membership behavior.',
-    at: ['dom/view-transitions/ViewTransition.cpp', '^Maybe<SkipTransitionReason> ViewTransition::CaptureNewState\\(', 1620],
+    at: ['dom/view-transitions/ViewTransition.cpp', '^Maybe<SkipTransitionReason> ViewTransition::CaptureNewState\\(', 1670],
   },
   {
     id: 'ViewTransition.CreateCrossDocument', kind: 'source', how: 'overrides', probe: 'E',
     sites: ['patches/core-ui/19-native-mode-transition-input.patch#CreateCrossDocument'],
     use: 'Marks cross-document transitions explicitly so the null update callback used by that factory cannot satisfy the same-document native input contract.',
-    at: ['dom/view-transitions/ViewTransition.cpp', '^already_AddRefed<ViewTransition> ViewTransition::CreateCrossDocument\\(', 292],
+    at: ['dom/view-transitions/ViewTransition.cpp', '^already_AddRefed<ViewTransition> ViewTransition::CreateCrossDocument\\(', 333],
   },
   {
     id: 'Document.GetActiveViewTransition', kind: 'source', how: 'calls', probe: 'E',
     sites: ['patches/core-ui/19-native-mode-transition-input.patch#GetActiveViewTransition'],
     use: 'Uses the existing active transition to scope the internal input latch to its capture/update phase, without adding a Document or WebIDL API.',
-    at: ['dom/base/Document.h', 'ViewTransition\\* GetActiveViewTransition\\(', 4315],
+    at: ['dom/base/Document.h', 'ViewTransition\\* GetActiveViewTransition\\(', 4383],
   },
   {
     id: 'PresShell.EventHandler.GetFrameToHandleNonTouchEvent', kind: 'source', how: 'overrides', probe: 'E',
     sites: ['patches/core-ui/19-native-mode-transition-input.patch#GetFrameToHandleNonTouchEvent'],
     use: 'Consults the active native theme latch only inside rendering-suppressed input retargeting; eligible native input continues through existing hit testing.',
-    at: ['layout/base/PresShell.cpp', '^nsIFrame\\* PresShell::EventHandler::GetFrameToHandleNonTouchEvent\\(', 8086],
+    at: ['layout/base/PresShell.cpp', '^nsIFrame\\* PresShell::EventHandler::GetFrameToHandleNonTouchEvent\\(', 8099],
   },
   {
     id: 'TouchManager.SetupTarget', kind: 'source', how: 'overrides', probe: 'E',
@@ -2826,7 +2849,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['patches/core-ui/09-bento-firefox-profile-first-run-import.patch#startupOnlyMigrator'],
     use: 'Decides whether the Firefox profile migrator is offered only at startup (patch core-ui/09).',
-    at: [FF.firefoxProfileMigrator, '^\\s+get startupOnlyMigrator\\(\\)', 542],
+    at: [FF.firefoxProfileMigrator, '^\\s+get startupOnlyMigrator\\(\\)', 589],
   },
   {
     id: 'MigrationUtils.isStartupMigration',
@@ -2835,7 +2858,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['patches/core-ui/09-bento-firefox-profile-first-run-import.patch#isStartupMigration'],
     use: 'Tells the first-run import apart from a later import (patch core-ui/09).',
-    at: [FF.migrationUtils, '^\\s+get isStartupMigration\\(\\)', 567],
+    at: [FF.migrationUtils, '^\\s+get isStartupMigration\\(\\)', 568],
   },
   {
     id: 'MigrationUtils.profileStartup',
@@ -2844,7 +2867,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['patches/core-ui/09-bento-firefox-profile-first-run-import.patch#profileStartup'],
     use: "Reads the running profile's directory so the import skips it (patch core-ui/09).",
-    at: [FF.migrationUtils, '^\\s+get profileStartup\\(\\)', 578],
+    at: [FF.migrationUtils, '^\\s+get profileStartup\\(\\)', 579],
   },
   {
     id: 'MigrationUtils.resourceTypes',
@@ -2853,7 +2876,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['patches/core-ui/09-bento-firefox-profile-first-run-import.patch#resourceTypes'],
     use: 'Resource type constants the first-run import selects (patch core-ui/09).',
-    at: [FF.migrationUtils, '^\\s+resourceTypes = Object\\.freeze\\(', 217],
+    at: [FF.migrationUtils, '^\\s+resourceTypes = Object\\.freeze\\(', 218],
   },
   {
     id: 'nsAppRunner selectable-profile reset key',
@@ -2864,7 +2887,7 @@ export const MEMBERS = [
       'patches/core-ui/09-bento-firefox-profile-first-run-import.patch#firefox-selectable-profile',
     ],
     use: 'The migrator key nsAppRunner.cpp requests when a selectable profile is reset; the selectable-profile migrator and the refresh key set keep it (patch core-ui/09).',
-    at: [FF.nsAppRunner, '^\\s+aKey = "firefox-selectable-profile";', 6198],
+    at: [FF.nsAppRunner, '^\\s+aKey = "firefox-selectable-profile";', 6406],
   },
   {
     id: 'FirefoxSelectableProfileMigrator.key',
@@ -2886,7 +2909,7 @@ export const MEMBERS = [
       'patches/core-ui/09-bento-firefox-profile-first-run-import.patch#FIREFOX_REFRESH_MIGRATOR_KEYS',
     ],
     use: 'Keys that count as a Firefox profile refresh; Bento keeps the firefox-keyed names (patch core-ui/09).',
-    at: [FF.migrationUtils, '^const FIREFOX_REFRESH_MIGRATOR_KEYS = new Set\\(', 46],
+    at: [FF.migrationUtils, '^const FIREFOX_REFRESH_MIGRATOR_KEYS = new Set\\(', 47],
   },
   {
     id: 'MigrationWizard:Close',
@@ -2951,7 +2974,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['getMigrator'],
     use: "Gets a browser's migrator for the Import step's tiles. It does not await canGetPermissions(), so it also returns Chromium browsers whose data folder has no readable Local State; detection applies the wizard's own test as well.",
-    at: [FF.migrationUtils, '^\\s+async getMigrator\\(aKey\\)', 466],
+    at: [FF.migrationUtils, '^\\s+async getMigrator\\(aKey\\)', 467],
   },
   {
     id: 'MigratorBase.enabled',
@@ -2960,7 +2983,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['migrator?.enabled'],
     use: 'The wizard lists only enabled migrators (browser.migrate.<key>.enabled); the Import step applies the same test.',
-    at: [FF.migratorBase, '^\\s+get enabled\\(\\)', 219],
+    at: [FF.migratorBase, '^\\s+get enabled\\(\\)', 223],
   },
   {
     id: 'MigratorBase.hasPermissions',
@@ -2969,7 +2992,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['hasPermissions'],
     use: "Part of the wizard's test for listing a migrator, applied by the Import step.",
-    at: [FF.migratorBase, '^\\s+async hasPermissions\\(\\)', 232],
+    at: [FF.migratorBase, '^\\s+async hasPermissions\\(\\)', 236],
   },
   {
     id: 'MigratorBase.canGetPermissions',
@@ -2978,7 +3001,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['canGetPermissions'],
     use: "Part of the wizard's test for listing a migrator without permissions (Safari asks after the user picks it), applied by the Import step.",
-    at: [FF.migratorBase, '^\\s+async canGetPermissions\\(\\)', 260],
+    at: [FF.migratorBase, '^\\s+async canGetPermissions\\(\\)', 264],
   },
   {
     id: 'MigratorBase.getSourceProfiles',
@@ -2987,7 +3010,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['getSourceProfiles'],
     use: "Part of the wizard's test for listing a migrator: an array must be non-empty, null is a source without a profile list.",
-    at: [FF.migratorBase, '^\\s+getSourceProfiles\\(\\)', 118],
+    at: [FF.migratorBase, '^\\s+getSourceProfiles\\(\\)', 122],
   },
   {
     id: 'MigratorBase.brandImage',
@@ -2996,7 +3019,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['brandImage'],
     use: 'The chrome:// logo of a migrator; chrome re-encodes it as a data URL for the onboarding page, which cannot load chrome:// images.',
-    at: [FF.migratorBase, '^\\s+static get brandImage\\(\\)', 96],
+    at: [FF.migratorBase, '^\\s+static get brandImage\\(\\)', 100],
   },
   {
     id: 'migrator key chrome',
@@ -3005,7 +3028,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ["'chrome'"],
     use: 'Key of the Chrome migrator: the onboarding Import step reports availability under it and the wizard preselects it.',
-    at: [FF.chromeProfileMigrator, 'return "chrome";', 116],
+    at: [FF.chromeProfileMigrator, 'return "chrome";', 127],
   },
   {
     id: 'migrator key safari',
@@ -3014,7 +3037,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ["'safari'"],
     use: 'Key of the Safari migrator: the onboarding Import step reports availability under it and the wizard preselects it.',
-    at: [FF.safariProfileMigrator, 'return "safari";', 550],
+    at: [FF.safariProfileMigrator, 'return "safari";', 564],
   },
   {
     id: 'migrator key chromium-edge',
@@ -3023,7 +3046,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ["'chromium-edge'"],
     use: 'Key of the Edge migrator: the onboarding Import step reports availability under it and the wizard preselects it.',
-    at: [FF.chromeProfileMigrator, 'return "chromium-edge";', 1194],
+    at: [FF.chromeProfileMigrator, 'return "chromium-edge";', 1247],
   },
   {
     id: 'migrator key brave',
@@ -3032,7 +3055,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ["'brave'"],
     use: 'Key of the Brave migrator: the onboarding Import step reports availability under it and the wizard preselects it.',
-    at: [FF.chromeProfileMigrator, 'return "brave";', 1173],
+    at: [FF.chromeProfileMigrator, 'return "brave";', 1226],
   },
   {
     id: 'migrator key vivaldi',
@@ -3041,7 +3064,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ["'vivaldi'"],
     use: 'Key of the Vivaldi migrator: the onboarding Import step reports availability under it and the wizard preselects it.',
-    at: [FF.chromeProfileMigrator, 'return "vivaldi";', 1314],
+    at: [FF.chromeProfileMigrator, 'return "vivaldi";', 1367],
   },
   {
     id: 'migrator key opera',
@@ -3050,7 +3073,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ["'opera'"],
     use: 'Key of the Opera migrator: the onboarding Import step reports availability under it and the wizard preselects it.',
-    at: [FF.chromeProfileMigrator, 'return "opera";', 1257],
+    at: [FF.chromeProfileMigrator, 'return "opera";', 1310],
   },
   {
     id: 'migration-wizard.setState',
@@ -3068,7 +3091,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['src/browser/base/content/bento-migration-host.js#setComponentState'],
     use: "The wizard actor delivers every state through the element's own setState (Cu.waiveXrays(el).setState), which is what lets the host's wrapper see it.",
-    at: [FF.migrationWizardChild, 'Cu\\.waiveXrays\\(this\\.#wizardEl\\)\\.setState\\(', 436],
+    at: [FF.migrationWizardChild, 'Cu\\.waiveXrays\\(this\\.#wizardEl\\)\\.setState\\(', 454],
   },
   {
     id: 'migration-wizard selection state migratorKey',
@@ -3206,13 +3229,13 @@ export const MEMBERS = [
     id: 'nsDOMWindowUtils.UpdateLayerTree receipt fence', kind: 'source', how: 'reads', probe: 'E',
     sites: ['src/browser/actors/BentoShellBusChild.sys.mjs#submitModeDocument'],
     use: 'The child ACK follows WaitOnTransactionProcessed; the final parent compositor flush can therefore fence the shared scene-builder after all child display lists arrive.',
-    at: ['dom/base/nsDOMWindowUtils.cpp', 'renderer->WaitOnTransactionProcessed\\(', 432],
+    at: ['dom/base/nsDOMWindowUtils.cpp', 'renderer->WaitOnTransactionProcessed\\(', 433],
   },
   {
     id: 'nsIDOMWindowUtils.syncFlushCompositor', kind: 'source', how: 'calls', probe: 'E',
     sites: ['src/browser/actors/BentoModePresentation.sys.mjs#syncFlushCompositor'],
     use: 'One parent compositor fence follows current child submissions before old-root opacity playback. No per-frame flush.',
-    at: ['dom/interfaces/base/nsIDOMWindowUtils.idl', 'void syncFlushCompositor\\(', 2178],
+    at: ['dom/interfaces/base/nsIDOMWindowUtils.idl', 'void syncFlushCompositor\\(', 2186],
   },
   {
     id: 'GeometryUtils BoxQuadOptions.ignoreTransforms', kind: 'source', how: 'reads', probe: 'E',
@@ -3274,7 +3297,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['patches/core-ui/12-center-native-preferences.patch#DOMFrameContentLoaded', 'bridgePreferenceDialog'],
     use: "Chrome-only event fired on a top window, capture phase, when a frame's document has parsed; SubDialog injects its sheets on the same event. On the about:preferences window gSubDialog's dialogOptions.styleSheets carries bento-chrome-tokens.css and preferences.js copies the page root's data-bento-theme and data-color-mode onto a .dialogFrame document's root. On the browser window the mount script does the same for a .dialogFrame whose document links preferences.css (Clear recent history through gDialogBox): it inserts the token sheet before preferences.css and sets the Default theme and the window's mode. Either way the token sheet's aliases resolve in the dialog from its first paint.",
-    at: [FF.subDialog, 'this\\._window\\.addEventListener\\("DOMFrameContentLoaded", this, true\\)', 819],
+    at: [FF.subDialog, 'this\\._window\\.addEventListener\\("DOMFrameContentLoaded", this, true\\)', 857],
   },
   {
     id: 'dialogFrame',
@@ -3283,7 +3306,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['patches/core-ui/12-center-native-preferences.patch#dialogFrame'],
     use: 'Class of the <browser> in the about:preferences dialog template that SubDialog clones into #dialogStack for each Settings subdialog. preferences.js matches it on DOMFrameContentLoaded and queries #dialogStack .dialogFrame on each color mode change to copy the mode onto open subdialog roots.',
-    at: ['browser/components/preferences/preferences.xhtml', '<browser class="dialogFrame"', 284],
+    at: ['browser/components/preferences/preferences.xhtml', '<browser class="dialogFrame"', 279],
   },
   {
     id: 'window-modal-dialog-template',
@@ -3292,7 +3315,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['bridgePreferenceDialog'],
     use: "The browser window's gDialogBox clones this template's <browser class=\"dialogFrame\"> into #window-modal-dialog for each window-modal dialog (Clear recent history among them). The mount script matches .dialogFrame on DOMFrameContentLoaded and queries every .dialogFrame in the window on each color mode write (writeGrantedChromeMode), bridging only those whose document links preferences.css; tab-modal frames from #dialogStackTemplate carry the same class.",
-    at: ['browser/base/content/browser.xhtml', '<html:template id="window-modal-dialog-template">\\s*<vbox[^>]*>\\s*<hbox[^>]*>\\s*<browser class="dialogFrame"', 141],
+    at: ['browser/base/content/browser.xhtml', '<html:template id="window-modal-dialog-template">\\s*<vbox[^>]*>\\s*<hbox[^>]*>\\s*<browser class="dialogFrame"', 142],
   },
   {
     id: 'JSWindowActorParent.manager',
@@ -3409,7 +3432,7 @@ export const MEMBERS = [
     probe: 'E',
     sites: ['docs/build-tooling.md#AppUpdateURL'],
     use: 'CheckerService.getUpdateURL replaces the compiled update URL with the AppUpdateURL enterprise policy when one is active. The isolated round trip points a release build at the test update host this way, through the macOS preferences reader, so no test hostname is compiled in.',
-    at: [FF.updateService, 'if \\("AppUpdateURL" in policies\\)', 5506],
+    at: [FF.updateService, 'if \\("AppUpdateURL" in policies\\)', 5507],
   },
   {
     id: 'mach macos-sign command',

@@ -1728,7 +1728,6 @@
       overlayEntry({ id: 'menu', prewarm: true, navigate: setBentoMenuSrc }),
       overlayEntry({
         id: 'bookmarks-popup',
-        prewarm: true,
         created: true,
         canCreate: isBentoBookmarksActive,
         navigate: setBentoBookmarksPopupSrc,
@@ -10217,16 +10216,15 @@
     // because the panel container (a notificationbox) isn't a scroll
     // surface and keyboard focus is on chrome, not content.
     //
-    // We can't simply move keyboard focus to the panel's <browser>
-    // element to let the content's natural arrow-key handling take
-    // over: with focus in content (a remote process), the chrome
-    // keydown listener on `window` no longer sees shortcut key
-    // events, breaking cycling. Instead, use the chrome command
-    // dispatcher's cmd_scrollLine{Up,Down} which routes scroll
-    // commands across the multi-process boundary to whichever
-    // browser is currently focused. Brief focus shuffle: focus the
-    // browser to direct the command at it, dispatch, then restore
-    // focus to the container so shortcut cycling keeps working.
+    // Focus stays on the container: use the chrome command dispatcher's
+    // cmd_scrollLine{Up,Down}, which routes scroll commands across the
+    // multi-process boundary to whichever browser is currently focused.
+    // Brief focus shuffle: focus the browser to direct the command at it,
+    // dispatch, then restore focus to the container so it stays the
+    // cycle-focused panel. (Chrome keydown listeners on window do see keys
+    // aimed at a focused remote <browser>; the Cmd/Ctrl+Shift+Arrow branch
+    // above returns early there and leaves those keys to the BentoKey
+    // actor.)
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       const target = e.target;
       const isPanelContainer = !!(
@@ -18101,7 +18099,7 @@
     // sidebar's TabList.css behaviour.
     const reduceMotion = prefersReducedWorkspaceMotion();
     if (isWorkspaceTransition && !reduceMotion) {
-      // Crossfade-then-swap: fade the visible workspace contents out,
+      // Cut-then-fade-in: hide the visible workspace contents at once,
       // perform the reconcile DOM swap behind the opacity-0 curtain,
       // then fade back in. Without this, the panel strip / favicon
       // navigator / main content all swap instantly while only the
@@ -18150,9 +18148,10 @@
     });
   }
 
-  // Workspace-switch fade coordinator. Adds the fade-out class
-  // immediately, defers the reconcile until the fade-out CSS
-  // transition has visually completed, then queues a single rAF to
+  // Workspace-switch fade coordinator. Adds the curtain class, which
+  // hides the fade targets at once (the switching state has no
+  // transition), runs the reconcile behind it once afterMotion reports
+  // no fade-out left (at once today), then queues a single rAF to
   // remove the class and let the CSS transition handle fade-in.
   //
   // Key invariant: NOTHING moves during the fade. The reconcile runs
@@ -18168,8 +18167,8 @@
   // it's still present after WORKSPACE_FADE_WATCHDOG_MS. Without
   // these guards a single failed reconcile would strand opacity at
   // 0 — chrome would go blank until process restart.
-  // __workspaceSwitchTimer is the cancel function of the wait for the fade-out
-  // (afterMotion); the other two are timer ids. The fade and the stabilize window
+  // __workspaceSwitchTimer is the cancel function of the wait for a fade-out
+  // (afterMotion; none while the curtain cuts); the other two are timer ids. The fade and the stabilize window
   // take their lengths from the CSS (measureMotion); only the watchdog is a literal.
   let __workspaceSwitchTimer = null;
   let __workspaceFadeWatchdog = null;
@@ -18179,7 +18178,7 @@
   let __workspaceFadeCleanupFrame = null;
   const WORKSPACE_FADE_WATCHDOG_MS = 1500;
   // The element whose opacity transition times the workspace fade (the three fade
-  // targets share one CSS rule).
+  // targets share one CSS rule): 0 while the curtain is up, the fade-in after.
   function workspaceFadeTarget() {
     return (
       document.getElementById('bento-strip-container') ||
@@ -18264,7 +18263,10 @@
     // scroll without changing the final position.
     host.scrollLeft = host.scrollLeft;
   }
+  // Drops a previous switch's pending cleanup first: its frame would lift this curtain and
+  // clear this switch's watchdog, and its timer would end this switch's stabilize window.
   function armWorkspaceSwitchFade() {
+    cancelWorkspaceFadeCleanup();
     cancelStripScrollMotion();
     setWorkspaceFadeClasses(true);
   }
@@ -18422,8 +18424,12 @@
         });
       }
     };
-    // The fade-out is the CSS opacity transition on the fade targets; swap behind
-    // it once it has finished.
+    // The curtain cuts: the switching state has no opacity transition (Firefox has
+    // already swapped in the incoming page, so a fade-out would show it first), so
+    // afterMotion measures 0 and swaps synchronously; swapped is then already true and
+    // no cancel is kept. Keep the call: its computed-style read is the style flush that
+    // records opacity 0 before the cleanup frame removes the class, so the fade-in has
+    // a start value even when no frame ran with the curtain up.
     const fadeTarget = workspaceFadeTarget();
     if (fadeTarget) {
       const cancelSwap = afterMotion(
@@ -19467,6 +19473,15 @@
         // A menu still waiting for its document has no host to catch the click: the
         // click is outside it, so it cancels the open. A shown menu closes itself.
         if (overlays.hasPendingOpen('menu')) hideChromeMenu();
+        // The same for a bookmark popup still waiting for its document (every window's first
+        // open) or a Cmd+D still waiting for the sidebar star's answer: no popup host is up to
+        // catch the click. The press that asked for the popup is not cancelled by its own
+        // pointerdown, which chrome sees before the shell document or the panel header star acts
+        // on it, and neither Cmd+D nor the sidebar's answer is a pointerdown; a second star press
+        // cancels the waiting open and its click asks again, so one popup appears.
+        if (overlays.hasPendingOpen('bookmarks-popup') || pendingBookmarkPopupRequest !== null) {
+          hideBookmarkPopup();
+        }
         const host = document.getElementById('bento-addrbar-host');
         if (!host || !isOverlayOpen('bento-addrbar-host', isAddrbarVisible, 'addrbar')) return;
         const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
@@ -20383,10 +20398,13 @@
   // content from receiving any keys — breaking page-bound keyboard
   // extensions (Vimium j/k, Surfingkeys, etc.) inside panels.
   //
-  // The child listens for keydowns inside content, forwards Bento-
-  // bound keys to the parent (which dispatches a CustomEvent on this
-  // chrome window — see attachContentKeyBridgeListener below). All
-  // other keys pass through naturally so extensions still work.
+  // The child listens for keydowns inside content and forwards
+  // Cmd/Ctrl+Shift+Left/Right from non-editable targets to the parent,
+  // which dispatches a CustomEvent on this chrome window (see
+  // attachContentKeyBridgeListener below); the cycle runs only against a
+  // real key press chrome saw for that <browser>. Cmd/Ctrl+Left/Right and
+  // Cmd/Ctrl+L/E/T never reach content: chrome's own keydown handlers take
+  // them first. All other keys pass through so extensions still work.
   //
   // registerWindowActor is process-wide — the second window's
   // bento-shell-mount.js boot would throw because the actor is already
@@ -20411,6 +20429,18 @@
         // (delegating to the actor), shortcut cycling appears to "stop"
         // whenever the focused panel is on one of these URLs.
         matches: ['*://*/*', 'file:///*', 'moz-extension://*/*', 'about:newtab', 'about:blank'],
+        // Web pages, about:blank and file:// pages load in 'web',
+        // 'webIsolated=' and 'file' processes. With
+        // dom.jsipc.check_safeForUntrustedWebProcess (true by default)
+        // Firefox refuses an actor in those processes unless this is set,
+        // and Cmd/Ctrl+Shift+Arrow panel cycling then works only on
+        // privileged pages. A compromised content process can send any
+        // BentoKey message at any time, so a message alone never acts:
+        // BentoKeyParent passes on only a Cycle of 1 or -1 from a tab or
+        // Bento frame of this window, and attachContentKeyBridgeListener
+        // cycles only by consuming a trusted keydown chrome saw for that
+        // <browser> (residual risk: docs/technical/panel-traversal-focus.md).
+        safeForUntrustedWebProcess: true,
       });
     } catch (err) {
       // Already registered (second window): NotSupportedError, or
@@ -20450,22 +20480,53 @@
     }
   }
 
+  // Real key presses that BentoKeyParent may turn into a panel cycle. Chrome
+  // sees every keydown aimed at a focused remote <browser> before content does
+  // (EventStateManager forwards it in PostHandleKeyboardEvent), with that
+  // <browser> as the target, so a trusted Cmd/Ctrl+Shift+Left/Right seen here is
+  // proof the user pressed it in that <browser>. Each press is one entry; the
+  // Cycle event consumes one matching entry no older than
+  // CONTENT_KEY_PRESS_MAX_AGE_MS, so a content process cannot cycle panels
+  // without a press, from a <browser> the press did not go to, or twice per press.
+  // Reply events are skipped: after content declines a key, BrowserParent
+  // re-dispatches it in chrome as a trusted event with the same target, and a
+  // compromised process can return a held reply as a keydown at any later time.
+  const CONTENT_KEY_PRESS_MAX_AGE_MS = 1500;
+  const contentKeyPresses = new WeakMap();
+
+  function noteContentKeyPress(e) {
+    if (!e.isTrusted || e.isReplyEventFromRemoteContent || e.type !== 'keydown') return;
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    if (!e.shiftKey || e.altKey || (e.metaKey && e.ctrlKey)) return;
+    if (!(typeof e.getModifierState === 'function' ? e.getModifierState('Accel') : e.metaKey || e.ctrlKey)) return;
+    const browser = e.target;
+    if (browser?.localName !== 'browser') return;
+    const presses = contentKeyPresses.get(browser) ?? [];
+    presses.push({ direction: e.key === 'ArrowRight' ? 1 : -1, time: performance.now() });
+    contentKeyPresses.set(browser, presses);
+  }
+
+  function takeContentKeyPress(browser, direction) {
+    const presses = browser ? contentKeyPresses.get(browser) : null;
+    if (!presses) return false;
+    const now = performance.now();
+    while (presses.length && now - presses[0].time > CONTENT_KEY_PRESS_MAX_AGE_MS) presses.shift();
+    const index = presses.findIndex((press) => press.direction === direction);
+    if (index < 0) return false;
+    presses.splice(index, 1);
+    return true;
+  }
+
   // Listen for the CustomEvent dispatched by BentoKeyParent.
   // navigatePanels is closure-private, so the actor can't call it
   // directly — the event is the bridge.
   function attachContentKeyBridgeListener() {
+    window.addEventListener('keydown', noteContentKeyPress, true);
     window.addEventListener('BentoKey:Cycle', (e) => {
       const dir = e?.detail?.direction;
       if (dir !== 1 && dir !== -1) return;
+      if (!takeContentKeyPress(e.detail.browser, dir)) return;
       navigatePanels(dir);
-    });
-    window.addEventListener('BentoKey:PanelHistory', (e) => {
-      const dir = e?.detail?.direction;
-      if (dir !== 1 && dir !== -1) return;
-      navigateFocusedPanelHistory(dir);
-    });
-    window.addEventListener('BentoKey:AddrbarOpen', (e) => {
-      requestAddrbarOpen(e?.detail?.mode === 'newTab' ? 'newTab' : 'current');
     });
   }
 

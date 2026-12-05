@@ -69,6 +69,7 @@ function fakeBrowser() {
           }) as TabSnapshot,
       ),
     rename: vi.fn(async () => undefined),
+    isClosing: () => false,
     assignWorkspaceEagerly: vi.fn(async (id: number, workspaceId: string) => {
       workspaceByTab.set(id, workspaceId);
       return true;
@@ -134,9 +135,11 @@ describe('restoreParkedEntries', () => {
 
     expect(result).toEqual({ restored: true, unrestored: [] });
     expect(env.tabsOf('ws', 1)).toEqual(['https://one/', 'https://two/']);
+    // The first tab opens unselected and is selected once its workspace marker is written, so
+    // chrome sees a switch to another workspace and fades it.
     expect(browser.tabs.create).toHaveBeenNthCalledWith(1, {
       url: 'https://one/',
-      active: true,
+      active: false,
       windowId: 1,
     });
     expect(browser.tabs.create).toHaveBeenNthCalledWith(2, {
@@ -144,7 +147,82 @@ describe('restoreParkedEntries', () => {
       active: false,
       windowId: 1,
     });
+    expect(browser.tabs.update).toHaveBeenCalledWith(100, { active: true });
+    expect(env.registry.assignWorkspaceEagerly.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(browser.tabs.update).mock.invocationCallOrder[0]!,
+    );
     expect(browser.tabs.update).toHaveBeenCalledWith(101, { pinned: true });
+  });
+
+  it('opens the first entry once more, selected, when its tab was dragged away during the marker write', async () => {
+    const env = fakeBrowser();
+    const write = env.registry.assignWorkspaceEagerly.getMockImplementation()!;
+    env.registry.assignWorkspaceEagerly.mockImplementation(async (id, workspaceId) => {
+      if (id === 100) env.live.get(100)!.windowId = 2;
+      return write(id, workspaceId);
+    });
+
+    await restoreParkedEntries({
+      workspaceId: 'ws',
+      targetWindowId: 1,
+      parked: [entry('https://one/', 0, { pinned: true })],
+      tabs: env.registry,
+      stillCurrent: () => true,
+      findOwningWindow: () => 1,
+    });
+
+    // The dragged tab is never selected in window 2; the second one is, and takes the pin.
+    expect(env.tabsOf('ws', 1)).toEqual(['https://one/']);
+    expect(browser.tabs.update).not.toHaveBeenCalledWith(100, expect.anything());
+    expect(browser.tabs.update).toHaveBeenCalledWith(101, { active: true });
+    expect(browser.tabs.update).toHaveBeenCalledWith(101, { pinned: true });
+  });
+
+  it('does not count the entry restored when its retried tab was dragged away too', async () => {
+    const env = fakeBrowser();
+    const write = env.registry.assignWorkspaceEagerly.getMockImplementation()!;
+    env.registry.assignWorkspaceEagerly.mockImplementation(async (id, workspaceId) => {
+      env.live.get(id)!.windowId = 2;
+      return write(id, workspaceId);
+    });
+
+    const result = await restoreParkedEntries({
+      workspaceId: 'ws',
+      targetWindowId: 1,
+      parked: [entry('https://one/', 0, { pinned: true, customTitle: 'One' })],
+      tabs: env.registry,
+      stillCurrent: () => true,
+      findOwningWindow: () => 1,
+    });
+
+    // Neither dragged tab is the workspace's: the activation opens its tab the usual way.
+    expect(env.created).toEqual([100, 101]);
+    expect(result).toEqual({ restored: false, unrestored: [] });
+    expect(browser.tabs.update).not.toHaveBeenCalled();
+    expect(env.registry.rename).not.toHaveBeenCalled();
+  });
+
+  it('selects and opens nothing more when the window moved on during the first marker write', async () => {
+    const env = fakeBrowser();
+    let current = true;
+    const write = env.registry.assignWorkspaceEagerly.getMockImplementation()!;
+    env.registry.assignWorkspaceEagerly.mockImplementation(async (id, workspaceId) => {
+      current = false;
+      return write(id, workspaceId);
+    });
+
+    const result = await restoreParkedEntries({
+      workspaceId: 'ws',
+      targetWindowId: 1,
+      parked: [entry('https://one/', 0), entry('https://two/', 1)],
+      tabs: env.registry,
+      stillCurrent: () => current,
+      findOwningWindow: () => null,
+    });
+
+    expect(env.created).toEqual([100]);
+    expect(browser.tabs.update).not.toHaveBeenCalled();
+    expect(result.unrestored.map((rest) => rest.url)).toEqual(['https://two/']);
   });
 
   it('matches a live tab at the entry address instead of opening another', async () => {

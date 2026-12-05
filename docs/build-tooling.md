@@ -81,6 +81,19 @@ environment file needed only the `STRIP` line. That run used
 `.bento/firefox-160.env` in place of the 159 names, and the artifact was
 LLVM 22.1.8.
 
+Firefox 160.0.1 still needs it (2026-11-22, same names and artifact). That
+upgrade's first `pnpm run build` ran without `STRIP`; a later `pnpm run build`
+with `STRIP` exported did not reconfigure, so `autoconf.mk` kept the cached
+LLVM 21 tool and `package` failed the same way. Running `pnpm run mach configure` with the env file sourced, then
+`pnpm run build` and `pnpm run package`, fixed it. Source the env file before
+the first build of an upgrade to avoid the extra configure.
+
+Firefox 161.0 still needs it (2026-11-29): `browser/app/moz.build` still links
+with `-dyld_env`, and the `macosx64-aarch64-clang-22` alias is still 22.1.8. The
+160 toolchain and `.bento/firefox-160.env` were reused unchanged; sourcing the env
+file before the first 161 build left `STRIP` set in `autoconf.mk` without a
+separate configure.
+
 This recipe starts at the root of an already imported 159.0.1 worktree with
 Bento's normal native-build prerequisites installed. On this host it also requires
 Homebrew Python 3.14 at `/opt/homebrew/opt/python@3.14/libexec/bin/python3`
@@ -1179,6 +1192,15 @@ changes something other than `docs/` or Markdown.
 The CI `pnpm audit --audit-level high` step audits `pnpm-lock.yaml`, the same
 lock that release builds install. Fix vulnerable transitive packages with
 `pnpm.overrides` in `package.json`, then refresh the lock.
+
+Only when no patched release exists, list the advisory in
+`pnpm.auditConfig.ignoreGhsas` in `package.json` and record it here with the
+condition for removing it. Current exceptions:
+
+- `GHSA-fc5q-39xc-vjpf` (picomatch ReDoS, all versions through 4.0.7, no patched
+  release as of 2026-11-18). It reaches the lock only through dev tooling
+  (`typescript-eslint` and `@ladle/react`), not the shipped extensions. Remove the
+  entry and override picomatch once a fixed version is published.
 
 ## Pull request checks
 

@@ -1,4 +1,4 @@
-From 89ce03e653ae2d151ce1c0d2e055945604675c1f Mon Sep 17 00:00:00 2001
+From 5d385de0649034138dabf046dd8575da81d3a632 Mon Sep 17 00:00:00 2001
 From: Bento Patch Stack <patch-stack@bentobrowser.invalid>
 Date: Sat, 31 Oct 2026 23:38:29 +1100
 Subject: [PATCH] Preserve input for owned native theme capture transitions
@@ -14,7 +14,7 @@ Subject: [PATCH] Preserve input for owned native theme capture transitions
  create mode 100644 dom/view-transitions/test/browser/browser_bento_native_theme_input.js
 
 diff --git a/dom/view-transitions/ViewTransition.cpp b/dom/view-transitions/ViewTransition.cpp
-index 7f36816d01ae03e9522c2858feb9269020eea9af..98f19304d509bc35d8ea887ccd81c0da4f78a671 100644
+index ae78b070dcef20e5521399c0af14effa8413e697..3525d3e17447eb886f3edb05e70efb57743b93ba 100644
 --- a/dom/view-transitions/ViewTransition.cpp
 +++ b/dom/view-transitions/ViewTransition.cpp
 @@ -25,6 +25,7 @@
@@ -25,7 +25,7 @@ index 7f36816d01ae03e9522c2858feb9269020eea9af..98f19304d509bc35d8ea887ccd81c0da
  #include "nsCanvasFrame.h"
  #include "nsDisplayList.h"
  #include "nsFrameState.h"
-@@ -300,6 +301,7 @@ already_AddRefed<ViewTransition> ViewTransition::CreateCrossDocument(
+@@ -341,6 +342,7 @@ already_AddRefed<ViewTransition> ViewTransition::CreateCrossDocument(
    MOZ_ASSERT(aInboundParams);
    RefPtr<ViewTransition> vt =
        new ViewTransition(aDocument, nullptr, std::move(aResolvedRule));
@@ -33,7 +33,7 @@ index 7f36816d01ae03e9522c2858feb9269020eea9af..98f19304d509bc35d8ea887ccd81c0da
    vt->mNamedElements = std::move(aInboundParams->namedElements);
    vt->mNames = std::move(aInboundParams->names);
    vt->mInitialSnapshotContainingBlockSize =
-@@ -428,6 +430,13 @@ void ViewTransition::BeginDeferredOutboundCapture(
+@@ -469,6 +471,13 @@ void ViewTransition::BeginDeferredOutboundCapture(
    }
  }
  
@@ -47,7 +47,7 @@ index 7f36816d01ae03e9522c2858feb9269020eea9af..98f19304d509bc35d8ea887ccd81c0da
  Element* ViewTransition::GetViewTransitionTreeRoot() const {
    return mSnapshotContainingBlock
               ? mSnapshotContainingBlock->GetFirstElementChild()
-@@ -1238,6 +1247,7 @@ void ViewTransition::Activate() {
+@@ -1284,6 +1293,7 @@ void ViewTransition::Activate() {
      // If failure is returned, then skip the view transition for transition...
      return SkipTransition(*skipReason);
    }
@@ -55,7 +55,7 @@ index 7f36816d01ae03e9522c2858feb9269020eea9af..98f19304d509bc35d8ea887ccd81c0da
  
    // Step 6: Setup transition pseudo-elements for transition.
    SetupTransitionPseudoElements();
-@@ -1515,6 +1525,7 @@ static void ForEachFrameWithViewTransitionName(Document* aDoc,
+@@ -1561,6 +1571,7 @@ static void ForEachFrameWithViewTransitionName(Document* aDoc,
  // https://drafts.csswg.org/css-view-transitions/#capture-the-old-state
  Maybe<SkipTransitionReason> ViewTransition::CaptureOldState() {
    MOZ_ASSERT(mNamedElements.IsEmpty());
@@ -63,7 +63,7 @@ index 7f36816d01ae03e9522c2858feb9269020eea9af..98f19304d509bc35d8ea887ccd81c0da
  
    // Steps 1/2 are variable declarations.
    // Step 3: Let usedTransitionNames be a new set of strings.
-@@ -1613,6 +1624,23 @@ Maybe<SkipTransitionReason> ViewTransition::CaptureOldState() {
+@@ -1663,6 +1674,23 @@ Maybe<SkipTransitionReason> ViewTransition::CaptureOldState() {
    for (auto& [f, name] : captureElements) {
      SetCaptured(f, false, nullptr);
    }
@@ -87,7 +87,7 @@ index 7f36816d01ae03e9522c2858feb9269020eea9af..98f19304d509bc35d8ea887ccd81c0da
    return result;
  }
  
-@@ -1620,6 +1648,11 @@ Maybe<SkipTransitionReason> ViewTransition::CaptureOldState() {
+@@ -1670,6 +1698,11 @@ Maybe<SkipTransitionReason> ViewTransition::CaptureOldState() {
  Maybe<SkipTransitionReason> ViewTransition::CaptureNewState() {
    nsTHashSet<nsAtom*> usedTransitionNames;
    Maybe<SkipTransitionReason> result;
@@ -97,9 +97,9 @@ index 7f36816d01ae03e9522c2858feb9269020eea9af..98f19304d509bc35d8ea887ccd81c0da
 +          ? ps->FrameConstructor()->GetRootElementStyleFrame()
 +          : nullptr;
    ForEachFrameWithViewTransitionName(mDocument, [&](nsIFrame* aFrame) {
-     // As a fast path we check for v-t-n first.
-     RefPtr<nsAtom> name = DocumentScopedTransitionNameFor(aFrame);
-@@ -1643,6 +1676,10 @@ Maybe<SkipTransitionReason> ViewTransition::CaptureNewState() {
+     if (!nsLayoutUtils::IsFirstContinuationOrIBSplitSibling(aFrame)) {
+       // The element is handled with its first fragment.
+@@ -1697,6 +1730,10 @@ Maybe<SkipTransitionReason> ViewTransition::CaptureNewState() {
            SkipTransitionReason::DuplicateTransitionNameCapturingNewState);
        return false;
      }
@@ -110,7 +110,7 @@ index 7f36816d01ae03e9522c2858feb9269020eea9af..98f19304d509bc35d8ea887ccd81c0da
      bool wasPresent = true;
      auto& capturedElement = mNamedElements.LookupOrInsertWith(name, [&] {
        wasPresent = false;
-@@ -1671,6 +1708,10 @@ Maybe<SkipTransitionReason> ViewTransition::CaptureNewState() {
+@@ -1724,6 +1761,10 @@ Maybe<SkipTransitionReason> ViewTransition::CaptureNewState() {
      SetCaptured(aFrame, true, name);
      return true;
    });
@@ -121,7 +121,7 @@ index 7f36816d01ae03e9522c2858feb9269020eea9af..98f19304d509bc35d8ea887ccd81c0da
    return result;
  }
  
-@@ -1857,6 +1898,7 @@ bool ViewTransition::CheckForActiveAnimations() const {
+@@ -1910,6 +1951,7 @@ bool ViewTransition::CheckForActiveAnimations() const {
  }
  
  void ViewTransition::ClearNamedElements() {
@@ -129,7 +129,7 @@ index 7f36816d01ae03e9522c2858feb9269020eea9af..98f19304d509bc35d8ea887ccd81c0da
    for (auto& entry : mNamedElements) {
      if (auto* element = entry.GetData()->mNewElement.get()) {
        if (nsIFrame* f = element->GetPrimaryFrame()) {
-@@ -1939,6 +1981,7 @@ void ViewTransition::SkipTransition(
+@@ -1996,6 +2038,7 @@ void ViewTransition::SkipTransition(
    VT_LOG("ViewTransition::SkipTransition(%d, %d)\n", int(mPhase), int(aReason));
    AUTO_PROFILER_TERMINATING_FLOW_MARKER("ViewTransition::SkipTransition",
                                          LAYOUT, Flow::FromPointer(this));
@@ -137,7 +137,7 @@ index 7f36816d01ae03e9522c2858feb9269020eea9af..98f19304d509bc35d8ea887ccd81c0da
    if (mPhase == Phase::Done) {
      return;
    }
-@@ -1997,6 +2040,10 @@ void ViewTransition::SkipTransition(
+@@ -2054,6 +2097,10 @@ void ViewTransition::SkipTransition(
          readyPromise->MaybeRejectWithInvalidStateError(
              "Skipped view transition due to root element going away");
          break;
@@ -418,10 +418,10 @@ index 0000000000000000000000000000000000000000..78762e382d1ed217a6cfc1057c35c804
 +  }
 +});
 diff --git a/layout/base/PresShell.cpp b/layout/base/PresShell.cpp
-index f22d9718cbabe8dccffee7c6901a93826b55bf30..4a1db7f829ee66dfab128d0e30a79d6c1c0c2426 100644
+index 1e82a46f424ee6a67262c7abe0b8bda66f6a266f..97d50ab939da1514e2b0a1918af668cff4621854 100644
 --- a/layout/base/PresShell.cpp
 +++ b/layout/base/PresShell.cpp
-@@ -125,6 +125,7 @@
+@@ -126,6 +126,7 @@
  #include "mozilla/dom/Touch.h"
  #include "mozilla/dom/TouchEvent.h"
  #include "mozilla/dom/UserActivation.h"
@@ -429,7 +429,7 @@ index f22d9718cbabe8dccffee7c6901a93826b55bf30..4a1db7f829ee66dfab128d0e30a79d6c
  #include "mozilla/gfx/2D.h"
  #include "mozilla/gfx/Types.h"
  #include "mozilla/glean/GfxMetrics.h"
-@@ -8094,8 +8095,11 @@ nsIFrame* PresShell::EventHandler::GetFrameToHandleNonTouchEvent(
+@@ -8107,8 +8108,11 @@ nsIFrame* PresShell::EventHandler::GetFrameToHandleNonTouchEvent(
  
    Document* doc = GetDocument();
    if (MOZ_UNLIKELY(doc && doc->RenderingSuppressedForViewTransitions())) {

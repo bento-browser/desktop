@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "base": {
     "product": "firefox",
-    "version": "160.0",
-    "tree": "aa47e2cad509806d3667e2858efc5303f711ca89",
-    "contentTree": "9b011e7c86d1e72e0cab3e43956c4a8728e0892c62580f73ffb63149ee54a957"
+    "version": "161.0",
+    "tree": "c4868f264b4fc437fdc2c02f2b6ed328bf7f5290",
+    "contentTree": "ac48d6dd0c741652cc34f397db261d19debccc23f9546b21af4ee4ccee065569"
   },
   "series": [
     {

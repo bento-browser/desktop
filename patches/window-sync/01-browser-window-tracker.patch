@@ -1,4 +1,4 @@
-From fd266a1bfc4680238c8bc12701df2f9664569923 Mon Sep 17 00:00:00 2001
+From 9edf6e2f3290c5f10ba7214c414e258953bdef90 Mon Sep 17 00:00:00 2001
 From: Bento Patch Stack <patch-stack@bentobrowser.invalid>
 Date: Wed, 24 Jun 2026 19:23:43 +1000
 Subject: [PATCH] Track Bento browser windows

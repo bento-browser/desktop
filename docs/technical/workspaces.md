@@ -1568,9 +1568,10 @@ workspaces.
   `sidebarTabOrder()`, not `visualTabOrder`, which only has the active member's
   peek row). Take membership from the order, not from the `bento.workspaceId`
   session value: bento-tools backfills a tab found at boot without that value in
-  memory only (`setWorkspaceInMemory`), so the sidebar shows it while the session
-  value stays empty, and a session-value filter skipped it (the first tab of a
-  fresh profile, once pinned, lost Cmd/Ctrl+1). The order is ignored when its
+  memory only (`setWorkspaceInMemory`; only a never-stored profile's first launch
+  writes it, see the first-launch pitfall under Workspace pitfalls), so the sidebar shows
+  it while the session value stays empty, and a session-value filter skipped it (a
+  fresh profile's first tab, once pinned, lost Cmd/Ctrl+1). The order is ignored when its
   `workspaceId` is not the window's current workspace, and only matches this
   window's live tabs, so a late or stale order cannot select a tab in another
   workspace.
@@ -1945,9 +1946,10 @@ workspaces.
   delete, which delivers the pending events now and resolves when the activation
   listener's runs have finished (the listener returns them), before it removes
   anything. That does not prove the replacement has a tab: the activation's own
-  tab creation swallows its failure. `ensureReplacementTab` therefore checks for a
-  live tab in the window and opens one itself, with its error propagated. If that
-  fails too, the old tabs of the window are not removed; they leave the closing
+  tab creation swallows its failure. `ensureReplacementTab` therefore opens a tab
+  itself when the window has none of the replacement, with its error propagated,
+  and in either case requires a tab of the replacement to be selected in the
+  window (`replacementIsSelected`, below). If that fails too, the old tabs of the window are not removed; they leave the closing
   state and become normal tabs of the replacement (a panel of the deleted
   workspace loses its marker), so the window keeps working, and the failure is
   logged. The window stays marked in `WindowHandoffGuard` until the removals have
@@ -1966,6 +1968,114 @@ workspaces.
   workspace id: a window-specific activation of the same workspace is then dropped
   when the global one came first, and the tabs of the new owner are never brought
   to it.
+- A tab tools opens for a workspace the window is switching to must carry its
+  workspace marker before it is selected. Chrome decides at `TabSelect` whether a
+  selection is a workspace switch by reading that SessionStore value
+  (`shouldDeferReconcileForWorkspaceSwitch`); a "New workspace" tab created with
+  `active: true` was selected about 50 ms before `assignWorkspaceEagerly` wrote the
+  marker, so chrome drew it at once beside the old workspace's panels, and the fade
+  that started when the new `panels/sync` arrived ran over content already swapped
+  (New Tab page, blank, New Tab page). `openWorkspaceFirstTab`
+  (`workspaces/FirstTab.ts`) opens the tab unselected, awaits the marker write,
+  asks the activation's `isCurrent` again, then selects it. It serves the empty
+  workspace branch of `handleWorkspaceActivation`, `ensureReplacementTab` and the
+  first parked entry in `restoreParkedEntries`. Superseded after the create, the tab
+  is kept unselected as the workspace's tab (the next activation selects it); do not
+  close it, because the window's new workspace may have no tab yet and the removal
+  would read as it emptying (`afterTabRemoved`). After the write it also reads the
+  tab again (`stillInPlace`: window from `browser.tabs.get`, workspace and closing
+  state from the registry, a tab the registry does not hold yet counting as still
+  assigned) and selects it only while it is still in the window it opened in, still
+  in the workspace and not closing: a tab dragged to another window during the
+  await was otherwise selected in its destination window. It then asks `isCurrent`
+  once more, since the re-read is another await. A moved, reassigned or closing tab,
+  or one superseded during the re-read, is left unselected and no other tab is
+  opened by `openWorkspaceFirstTab` itself. A failed marker write
+  still selects the tab (no fade); a failed selection opens a selected tab the old
+  way, so the window does not stay on the old workspace's tab. See the curtain note in
+  [chrome-panel-rendering.md](chrome-panel-rendering.md#chrome-rendering-pitfalls).
+- Returning the tab `openWorkspaceFirstTab` opened did not say whether it was
+  selected: one dragged to another window, closed or superseded during its marker
+  write came back like a selected one. `ensureReplacementTab` counted any returned
+  tab as success, so a workspace delete removed the window's old tabs with no
+  replacement tab selected in it (the window on a closing tab, empty, or showing
+  another workspace's tab), and an empty-workspace activation or parked restore left
+  the outgoing workspace's tab selected. It now returns a `FirstTabOutcome`, and only
+  `selected` means a tab of the workspace is selected in the window it opened in
+  (the fallback tab counts). The three callers go through
+  `openWorkspaceFirstTabOnce`, which opens one more tab, once, when the first was
+  `displaced` (moved, reassigned, closing or gone) and the window still shows the
+  workspace; superseded opens nothing more. A `selected` outcome, or a replacement
+  tab that already exists, still does not authorize the delete's removal: the tab
+  can move or close as its selection resolves, the window can switch workspaces, and
+  an existing tab may be one the activation could not select, so removing the old
+  tabs let Firefox select an adjacent tab of a third workspace while Bento showed
+  the replacement. `ensureReplacementTab` therefore ends with
+  `replacementIsSelected`, read after every other await: the window still shows the
+  replacement and its selected tab (`tabs.query({ active: true, windowId })`) is
+  live in that window, not closing, and the replacement's in the registry, which
+  must also still hold it in that window (a selected panel of it counts; a tab the
+  registry does not hold yet counts only when it is the one just opened). The query
+  result can predate an attach: the registry already records the tab in another
+  window while adoption has not changed its workspace yet, and the old check
+  accepted it. Anything else, including superseded at any point or a
+  non-`selected` outcome, takes the keep path above: the window's old tabs stay and
+  join the replacement, or the workspace the window shows now when a later delete
+  removed the replacement, re-read after each `unmarkClosing` and each assignment
+  (an assignment is repeated when a delete changed the destination during it). With
+  neither (that delete left the window without a workspace, before or during an
+  assignment) each is released with `TabRegistry.clearWorkspace`, for the window's
+  next workspace to adopt; they are never removed on this path. A tab left naming
+  the deleted destination was hidden in the sidebar and kept `adoptableTabs` from
+  adopting any tab of the window. The release flag is right here: it makes
+  `confirmUnassigned` skip the session read, and a value that read could find (a
+  failed removal) names a deleted workspace, which `#hydrateOne` would apply again.
+  `restoreParkedEntries` pins, renames and hands over the tab the retry ended with.
+  When that tab was `displaced` too, the entry is skipped (not pinned, renamed or
+  counted in `restored`), so with no other entry restored the activation's usual
+  empty-workspace path opens the workspace's tab (with its own single retry), and
+  the restore itself retries no further.
+- Only a never-stored profile's first launch persists the boot backfill. Chrome
+  arms the switch curtain only for a tab whose marker names another workspace, and
+  the backfill gives an unmarked tab the active workspace in memory only, so a
+  switch to such a tab drew it uncurtained beside the old side panel. On a later
+  launch that placement is a guess (SessionStore may still attach the tab's own
+  value, the backfill uses the global active workspace rather than the window's, and
+  a legacy tab would be moved for good into whichever workspace was active at
+  launch), so it must never be persisted. `load()` in `workspaces/Persistence.ts`
+  reports `neverStored` only when both `storage.local.get` reads resolved and
+  neither `bento.workspaces` nor `bento.workspaces.backup` exists. A read that
+  throws, a stored value that is corrupt or of an unknown version, and a stored
+  empty list all report false. Init then restores a valid backup, or recreates the
+  default workspace when neither recovery nor a session import provides workspaces;
+  either way it is a recovery and the backfill stays in memory. Only when `WorkspaceStore.init`
+  created the default with `neverStored` true and the session offered no workspaces
+  to import does it set `bootstrappedDefaultId`; that default is then the only
+  workspace and the tabs open then belong to it. `persistFirstLaunchWorkspace`
+  (`workspaces/FirstLaunchMarkers.ts`) writes their marker through
+  `assignWorkspaceEagerly` right after the backfill, all or nothing. It writes no
+  tab when a regular tab came back from the session with a marker
+  (`sessionHadMarkers`), when the store no longer holds just that default (an
+  imported set replaced it), when `confirmUnassigned` reading the candidates'
+  session values again just before the write finds a value on any of them or fails
+  for any of them, or when a regular tab is by then in another workspace. Private
+  and closing tabs are never written. `confirmUnassigned` hydrates a found value
+  without awaiting it, so the write must not trust the snapshot alone: a per-tab
+  filter wrote a tab whose sibling's restored marker arrived during the same batch.
+  An imported Zen set (`adoptImportedWorkspacesFromSession` at init), "Reset Bento
+  settings" (settings only) and an import's fallback workspace (created mid-session)
+  never take this path. Unmarked tabs of an existing profile keep the in-memory
+  backfill and still switch without the curtain. Manual check: fresh profile,
+  create a second workspace with a side panel, switch back to the first: its tab
+  appears only as the curtain fades in.
+- `handleWorkspaceActivation` emits the destination's panels only after its tab
+  selection has settled (`selectThenEmitPanels` in `workspaces/ActivationGuard.ts`,
+  also when the selection fails, not when the activation was superseded). The
+  curtain cuts with no fade-out, so a `panels/sync` that reaches chrome before the
+  destination's `TabSelect` is reconciled around the outgoing tab and lifts the
+  curtain, and the later selection is no longer deferred. The selection itself
+  (`selectTabIfCurrent`) asks the activation's `isCurrent` after reading the tab and
+  before selecting it.
 - A tab Bento moves between windows itself must go through `moveTabsToWindow`
   (or `moveWorkspaceTabsToWindow`, the pinned-first variant below).
   Only the move's own record distinguishes it from a drag when the window
@@ -2231,8 +2341,10 @@ workspaces.
 - Do not adopt or assign unassigned tabs while startup is unsettled. A restored
   tab looks unassigned until `hydrateWorkspaceIds` has read its session value, and
   a persistent write before that replaces the real workspace. The boot backfill is
-  in-memory only for the same reason; adoption additionally requires a window
-  created after the settle, a fresh session read, and no stored value on any tab
+  in-memory only for the same reason (the one exception is a never-stored
+  profile's first launch with no restored values: `persistFirstLaunchWorkspace`);
+  adoption additionally requires a window created after the settle, a fresh
+  session read, and no stored value on any tab
   of the window (`tabsToAdopt`).
 - Do not start the workspace fade's `bento-workspace-stabilizing` timer from an
   uncancelled frame. `performWorkspaceSwitchFade` removes the curtain class in a

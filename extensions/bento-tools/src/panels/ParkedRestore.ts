@@ -1,5 +1,6 @@
 import { moveWorkspaceTabsToWindow } from '../tabs/AdoptedTab';
 import type { TabRegistry } from '../tabs/TabRegistry';
+import { openWorkspaceFirstTabOnce } from '../workspaces/FirstTab';
 import { planParkedRestore, type ParkedWorkspaceTab } from './ParkedWorkspace';
 
 export interface ParkedRestoreDeps {
@@ -8,7 +9,7 @@ export interface ParkedRestoreDeps {
   targetWindowId: number | null;
   /** The workspace's parked entries in index order, already taken from the parked list. */
   parked: readonly ParkedWorkspaceTab[];
-  tabs: Pick<TabRegistry, 'snapshot' | 'rename' | 'assignWorkspaceEagerly'>;
+  tabs: Pick<TabRegistry, 'snapshot' | 'rename' | 'assignWorkspaceEagerly' | 'isClosing'>;
   /** False once a later activation owns the window this restore was started for. */
   stillCurrent: () => boolean;
   /** The window that shows the workspace now, or null when none does. */
@@ -104,13 +105,31 @@ export async function restoreParkedEntries(deps: ParkedRestoreDeps): Promise<Par
     }
 
     try {
-      const created = await browser.tabs.create({
-        url: entry.url,
-        active,
-        ...(targetWindowId !== null ? { windowId: targetWindowId } : {}),
-      });
+      let created: browser.tabs.Tab;
+      if (active) {
+        // The workspace's first tab is selected only once its marker is written (FirstTab.ts),
+        // and opened once more if it was dragged away or closed while the window still shows the
+        // workspace. The tab it ends with is the one pinned, renamed and handed over. One that
+        // was displaced too is no tab of the workspace: it is not counted as restored, so the
+        // activation opens the workspace's tab the usual way.
+        const outcome = await openWorkspaceFirstTabOnce({
+          workspaceId,
+          windowId: targetWindowId,
+          url: entry.url,
+          tabs,
+          stillCurrent,
+        });
+        if (outcome.status === 'displaced') continue;
+        created = outcome.tab;
+      } else {
+        created = await browser.tabs.create({
+          url: entry.url,
+          active: false,
+          ...(targetWindowId !== null ? { windowId: targetWindowId } : {}),
+        });
+      }
       if (typeof created.id !== 'number') continue;
-      tabs.assignWorkspaceEagerly(created.id, workspaceId);
+      if (!active) tabs.assignWorkspaceEagerly(created.id, workspaceId);
       if (entry.pinned) {
         void browser.tabs.update(created.id, { pinned: true }).catch((err) => {
           console.warn('[bento-tools] parked tab pin restore failed:', created.id, err);

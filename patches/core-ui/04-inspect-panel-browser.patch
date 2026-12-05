@@ -1,4 +1,4 @@
-From 526397f32dff1937d89a3a5bb8a60fda8df312e2 Mon Sep 17 00:00:00 2001
+From 398a288dd57485982a7c9b9011a47bdf6c21925f Mon Sep 17 00:00:00 2001
 From: Bento Patch Stack <patch-stack@bentobrowser.invalid>
 Date: Wed, 24 Jun 2026 19:23:32 +1000
 Subject: [PATCH] Support inspecting panel browsers
@@ -8,10 +8,10 @@ Subject: [PATCH] Support inspecting panel browsers
  1 file changed, 9 insertions(+), 2 deletions(-)
 
 diff --git a/browser/base/content/nsContextMenu.sys.mjs b/browser/base/content/nsContextMenu.sys.mjs
-index e7485dde03ae44ce8e36dac9e28ad95acb9d3fbc..945bb4038cbd4a63e7fc8acdf9315a79792ea9ed 100644
+index 243667f0e18883689c005d7f1e31d5dc357d809d..3f642270a23ac035b0ed39636a095b875d2e00e5 100644
 --- a/browser/base/content/nsContextMenu.sys.mjs
 +++ b/browser/base/content/nsContextMenu.sys.mjs
-@@ -1468,15 +1468,22 @@ export class nsContextMenu {
+@@ -1482,15 +1482,22 @@ export class nsContextMenu {
    }
  
    inspectNode() {

@@ -1,4 +1,4 @@
-From c9f909500f177ec591c91f3e0995b7e22271f707 Mon Sep 17 00:00:00 2001
+From 210be2f1ee996927028f264470d1c988e1ebe7e5 Mon Sep 17 00:00:00 2001
 From: Bento Patch Stack <patch-stack@bentobrowser.invalid>
 Date: Wed, 24 Jun 2026 19:23:25 +1000
 Subject: [PATCH] Add Bento shell mount to browser chrome
@@ -66,10 +66,10 @@ index 29a9fb72447a3459d546093af1d8d72f089d9055..bcbae8ad5a71266b9081b7feb8961ada
      <html:sidebar-main flex="1">
        <box id="vertical-tabs" slot="tabstrip" customizable="true" contextmenu="toolbar-context-menu"></box>
 diff --git a/browser/base/jar.mn b/browser/base/jar.mn
-index b2b5db6040bfa4b0a6923b49669238191fcee1c4..2f03049d3ec452545083bd5bc95a16a87335dbf2 100644
+index 1583e5190769f91624aa42f86d460cb7eb7ddf25..2a688dab09630436a9d8a59afc8e7b46a083d006 100644
 --- a/browser/base/jar.mn
 +++ b/browser/base/jar.mn
-@@ -47,6 +47,16 @@ browser.jar:
+@@ -48,6 +48,16 @@ browser.jar:
          content/browser/browser-fullScreenAndPointerLock.js (content/browser-fullScreenAndPointerLock.js)
          content/browser/browser-gestureSupport.js           (content/browser-gestureSupport.js)
          content/browser/browser-init.js                     (content/browser-init.js)
