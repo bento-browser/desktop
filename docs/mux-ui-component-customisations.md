@@ -22,7 +22,7 @@ icon/layout adaptation.
 
 ## Consumer migration status
 
-Bento consumes the exact published `@muxui/react@0.1.0-rc.6` npm release in
+Bento consumes the exact published `@muxui/react@0.1.0-rc.7` npm release in
 the single frozen dependency graph. All React documents, the Settings palette included,
 use public Mux controls, the shared stylesheet boundary, and Bento layout/icon
 primitives. Native chrome and the remaining Firefox pages consume the generated
@@ -312,7 +312,7 @@ no fill (focused, hovered, pressed and selected rows are transparent under
 `.bento-row-highlight`) and one slab, the list's `::before`, moves to the focused row. Its
 box is written into `--bento-row-highlight-*` properties by the hook; it transitions
 `transform`, block and inline size at half the Mux `state` duration with the same spring
-easing (125 ms in rc.6). Colour and opacity retain the full state pair (250 ms in rc.6),
+easing (125 ms in rc.7). Colour and opacity retain the full state pair (250 ms in rc.7),
 including during coordinated mode fades. First placement and a stage change are instant,
 and reduced motion disables the transition. Its colour is
 `--bento-palette-highlight-bg` in `bento-tokens.css`: Mux's palette focus fill
@@ -1201,7 +1201,7 @@ Rules:
    the time from the element's computed style after the styles that start the motion
    are applied.
 
-Roles (values are the installed Mux rc.6 defaults; they change with Mux, not in Bento):
+Roles (values are the installed Mux rc.7 defaults; they change with Mux, not in Bento):
 
 | Role             | Use in Bento                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Default                                                          |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |

@@ -225,10 +225,10 @@ closes the menu, the query stays, the input has the focus and the row is focused
 The command palette, address bar and Settings palette share one highlight
 (`components/primitives/useRowHighlight.ts`, `RowHighlight.css`): rows paint no fill of their
 own, and the list carries a single slab, a pseudo-element of the scrolling list, that slides
-(transform and block/inline size at half the Mux `state` duration, 125 ms in rc.6, with the
+(transform and block/inline size at half the Mux `state` duration, 125 ms in rc.7, with the
 same spring easing) to the row holding the virtual focus. Its radius is Mux's `--muxui-semantic-control-radius`, the palette row's own,
 so the slab is the row's shape. Colour and opacity keep the full
-state pair (250 ms in rc.6), including coordinated mode fades. First placement and stage
+state pair (250 ms in rc.7), including coordinated mode fades. First placement and stage
 changes are instant; reduced motion disables the transition.
 The hook only measures: a `MutationObserver` on `data-muxui-state-focused` (or the
 attributes the caller's selector names) writes the row's box into `--bento-row-highlight-*`

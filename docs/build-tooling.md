@@ -875,7 +875,7 @@ Pitfalls:
 ## Reproducible release dependencies
 
 `pnpm-lock.yaml` is the only lockfile, for developer, CI, and release installs.
-It consumes the exact published npm package `@muxui/react@0.1.0-rc.6` and records
+It consumes the exact published npm package `@muxui/react@0.1.0-rc.7` and records
 its registry integrity. The package exposes public `./themes`, `./themes.css` and
 `./themes-apca.css` entries alongside the root React renderer; consumers use those exports rather
 than generated-file paths. Bento has no committed Mux tarball or local

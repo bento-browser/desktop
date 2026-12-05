@@ -10,8 +10,8 @@
  * public/themes/ that src/theme/themeSheets.ts loads on demand. Do not edit
  * by hand.
  *
- * @muxui/react/styles.css sha256:dae58962f39efb99f2a383486e3967462633ed1a9e0d837c5a09381bc31f35ca
- * @muxui/react/themes-apca.css sha256:f224e9b2c2f10c525eb7481d25331e7308c490e2ba255848d13003f0e47fc644
+ * @muxui/react/styles.css sha256:956a46fde102027b7d027ee3b3d7d8295db763ee48833be9cbc5d277bc2c9739
+ * @muxui/react/themes-apca.css sha256:1458b260f85f26c3e000de18cbed4dfbf271488cbfabdf55e533347cf2faf925
  */
 
 /* ─── Bento theme: default ───────────────────────────── */
@@ -3507,9 +3507,7 @@
     var(--muxui-semantic-action-selection-background) 8%,
     #00000000
   );
-  --muxui-component-selectnative-disabled-invalid-label: var(
-    --muxui-semantic-color-neutral-default-40
-  );
+  --muxui-component-selectnative-disabled-invalid-label: var(--muxui-semantic-feedback-invalid);
   --muxui-component-selectnative-disabled-label: var(--muxui-semantic-color-neutral-default-40);
   --muxui-component-switch-label: var(--muxui-semantic-color-neutral-80);
   --muxui-component-switch-selected-thumb: var(--muxui-semantic-action-selection-foreground);
@@ -3520,7 +3518,7 @@
   --muxui-component-tabs-panel-foreground: var(--muxui-semantic-color-neutral-default-30);
   --muxui-component-tabs-selected-background: var(--muxui-semantic-color-neutral-100);
   --muxui-component-tabs-selected-foreground: var(--muxui-semantic-color-neutral-100-fg);
-  --muxui-component-tabs-tab-foreground: var(--muxui-semantic-color-neutral-default-40);
+  --muxui-component-tabs-tab-foreground: var(--muxui-semantic-content-muted);
   --muxui-component-tabs-vertical-list-border: var(--muxui-semantic-color-neutral-default-92);
   --muxui-component-taggroup-amber-dot: var(--muxui-reference-color-amber-40);
   --muxui-component-taggroup-amber-foreground: var(--muxui-reference-color-amber-20);
@@ -3954,10 +3952,18 @@
   --muxui-semantic-content-default: var(--muxui-semantic-color-neutral-90);
   --muxui-semantic-content-faint: var(--muxui-semantic-color-neutral-60);
   --muxui-semantic-content-inverse: var(--muxui-semantic-color-neutral-100);
-  --muxui-semantic-content-link: var(--muxui-semantic-color-color-70);
+  --muxui-semantic-content-link: color-mix(
+    in srgb,
+    var(--muxui-semantic-color-color-70) 50%,
+    var(--muxui-semantic-color-color-80)
+  );
   --muxui-semantic-content-link-hover: var(--muxui-semantic-color-color-100);
   --muxui-semantic-content-link-pressed: var(--muxui-semantic-color-color-90);
-  --muxui-semantic-content-muted: var(--muxui-semantic-color-neutral-70);
+  --muxui-semantic-content-muted: color-mix(
+    in srgb,
+    var(--muxui-semantic-color-neutral-70) 50%,
+    var(--muxui-semantic-color-neutral-80)
+  );
   --muxui-semantic-content-on-solid: var(--muxui-semantic-color-neutral-5);
   --muxui-semantic-content-on-strong: var(--muxui-reference-color-neutral-70);
   --muxui-semantic-content-secondary: var(--muxui-semantic-color-neutral-60);
@@ -3972,7 +3978,11 @@
   --muxui-semantic-field-border: var(--muxui-semantic-color-neutral-26);
   --muxui-semantic-field-content: var(--muxui-semantic-color-neutral-90);
   --muxui-semantic-field-description: var(--muxui-semantic-content-muted);
-  --muxui-semantic-field-label: var(--muxui-semantic-color-neutral-70);
+  --muxui-semantic-field-label: color-mix(
+    in srgb,
+    var(--muxui-semantic-color-neutral-70) 50%,
+    var(--muxui-semantic-color-neutral-80)
+  );
   --muxui-semantic-field-placeholder: var(--muxui-semantic-color-neutral-50);
   --muxui-semantic-focus-inner: var(--muxui-semantic-color-neutral-100);
   --muxui-semantic-focus-neutral-glow: var(--muxui-semantic-color-neutral-60);
