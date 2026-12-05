@@ -34,8 +34,8 @@ function TrailerFrame({
         width,
         height,
         background: 'var(--bento-brand-bg)',
-        borderRadius: 'var(--radius-m)',
-        border: '1px dashed var(--bento-border-color-subtle, var(--neutral-30))',
+        borderRadius: 'var(--muxui-reference-dimension-radius-m)',
+        border: '1px dashed var(--bento-border-color-subtle, var(--muxui-semantic-color-neutral-30))',
       }}
     >
       {children}

@@ -6,10 +6,10 @@
  * Canonical standard and monochrome metadata comes from @muxui/react/themes.
  * Repo-local CSS files in extensions/bento-shell/src/theme/presets remain
  * supported for Bento-specific and custom themes. The generated CSS rewrites
- * collection-specific selectors to Bento's data-bento-theme attribute,
- * projects the public Mux base stylesheet for default/custom compatibility,
- * and emits the legacy token bridge consumed by existing Bento CSS. Do not
- * import Mux's private token compiler or schema here.
+ * collection-specific selectors to Bento's data-bento-theme attribute and
+ * projects the public Mux base stylesheet for default/custom compatibility.
+ * Bento CSS reads the public Mux tokens directly. Do not import Mux's private
+ * token compiler or schema here.
  *
  * Bento's Default theme is Mux's Harbour preset under Bento's id: default.css may declare
  * only Harbour's brand and neutral ladders (scripts/default-theme.mjs), and Default's text
@@ -18,8 +18,7 @@
  * Bento ships.
  *
  * Output is split so a document loads only the theme it shows:
- *   - presets/index.css: the Default theme and the shared token bridge, imported
- *     by every entry.
+ *   - presets/index.css: the Default theme, imported by every entry.
  *   - public/themes/<id>.css: one sheet per other theme, loaded on demand by
  *     src/theme/themeSheets.ts. Canonical sheets carry that theme's rules from
  *     the public preset stylesheet MUX_THEMES_CSS names (scripts/mux-css.mjs)
@@ -39,7 +38,6 @@ import {
   loadMuxPublicCss,
   loadMuxThemePresets,
   MUX_THEMES_CSS,
-  parseDeclarations,
   readReferenceShades,
   splitCanonicalThemeRules,
   themeSchemeDeclarations,
@@ -167,133 +165,6 @@ function formatForegroundOverrides(overrides) {
   return [...overrides.entries()].map(([token, value]) => `  ${token}: ${value};`).join('\n');
 }
 
-function legacyAliasForMuxToken(token) {
-  let match = token.match(/^--muxui-reference-color-(.+)-(\d+)$/);
-  if (match) {
-    const [, family, shade] = match;
-    // `neutral-*` is the public raw neutral ramp, while Bento's
-    // `--neutral-*` names are semantic aliases. Keep the raw families that
-    // Bento CSS may still reference and let the semantic mapping below own
-    // the unqualified neutral ramp.
-    if (family === 'neutral') return null;
-    return { name: `--${family}-${shade}`, scoped: false };
-  }
-
-  match = token.match(
-    /^--muxui-reference-dimension-(space|section-space|text|radius|font-size)-(.+)$/,
-  );
-  if (match) {
-    return { name: `--${match[1]}-${match[2]}`, scoped: true };
-  }
-
-  match = token.match(/^--muxui-reference-dimension-(scale)$/);
-  if (match) return { name: `--${match[1]}`, scoped: true };
-
-  match = token.match(/^--muxui-reference-effect-shadow-(.+)$/);
-  if (match) return { name: `--shadow-${match[1]}`, scoped: true };
-
-  match = token.match(/^--muxui-reference-typography-(body|display|expressive|mono)-font$/);
-  if (match) return { name: `--${match[1]}-font`, scoped: true };
-
-  match = token.match(/^--muxui-semantic-color-(color|neutral|neutral-default)-(\d+)(-fg)?$/);
-  if (match) {
-    return {
-      name: `--${match[1]}-${match[2]}${match[3] ?? ''}`,
-      scoped: true,
-    };
-  }
-  match = token.match(/^--muxui-semantic-color-(neutral-default)(-fg)?$/);
-  if (match) return { name: `--${match[1]}${match[2] ?? ''}`, scoped: true };
-
-  match = token.match(/^--muxui-semantic-(elevation|effect|focus|action)-(.+)$/);
-  if (match) {
-    const prefix = match[1] === 'action' ? '' : `${match[1]}-`;
-    const name = match[2];
-    if (match[1] === 'effect' && name === 'scrim') return { name: '--scrim', scoped: true };
-    if (match[1] === 'action' && name === 'background') return { name: '--primary', scoped: true };
-    return { name: `--${prefix}${name}`, scoped: true };
-  }
-
-  match = token.match(/^--muxui-semantic-typography-(.+)$/);
-  if (match) {
-    const name = match[1];
-    return { name: `--${name}`, scoped: true };
-  }
-
-  match = token.match(
-    /^--muxui-(field|popup|item|group-label|modal|progress|control|focus-ring)-(.+)$/,
-  );
-  if (match) return { name: `--${match[1]}-${match[2]}`, scoped: true };
-
-  return null;
-}
-
-function addLegacyBridgeDeclaration(target, name, value) {
-  if (!target.has(name)) target.set(name, value);
-}
-
-function buildLegacyAliasBridges(rootBody, closureBody) {
-  const rootDeclarations = parseDeclarations(rootBody);
-  const closureDeclarations = parseDeclarations(closureBody);
-  const root = new Map();
-  const scoped = new Map();
-
-  for (const [token] of [...rootDeclarations, ...closureDeclarations]) {
-    const alias = legacyAliasForMuxToken(token);
-    if (!alias) continue;
-    const declaration = `var(${token})`;
-    addLegacyBridgeDeclaration(alias.scoped ? scoped : root, alias.name, declaration);
-    // Raw Mux ramps also need a local scope for canonical themes. Local
-    // Default/custom projections follow this bridge and reassert their raw
-    // ladders afterward, which keeps their compatibility values acyclic.
-    if (!alias.scoped) addLegacyBridgeDeclaration(scoped, alias.name, declaration);
-  }
-
-  // The old chrome layer exposes these short names in addition to the
-  // category-token families. Keep the aliases derived from public Mux roles,
-  // with no private catalog/schema dependency.
-  const addRootAndScoped = (name, value) => {
-    addLegacyBridgeDeclaration(root, name, value);
-    addLegacyBridgeDeclaration(scoped, name, value);
-  };
-  addRootAndScoped('--font-size-root', '16px');
-  addRootAndScoped('--font-size-small', 'var(--text-xs)');
-  addRootAndScoped('--font-s', 'var(--text-s)');
-  addRootAndScoped('--primary-hover', 'var(--color-50)');
-  addRootAndScoped('--primary-active', 'var(--color-40)');
-  addRootAndScoped('--primary-fg', 'var(--color-60-fg)');
-  addRootAndScoped(
-    '--scrim-subtle',
-    'color-mix(in srgb, var(--neutral-default-100) 24%, transparent)',
-  );
-  addRootAndScoped(
-    '--scrim-strong',
-    'color-mix(in srgb, var(--neutral-default-100) 72%, transparent)',
-  );
-  addRootAndScoped('--space-large', 'var(--space-2xs)');
-  addRootAndScoped('--space-medium', 'var(--space-2xs)');
-  addRootAndScoped('--space-small', 'var(--space-3xs)');
-  addRootAndScoped('--space-xsmall', 'var(--space-4xs)');
-  addRootAndScoped('--space-xxsmall', 'var(--space-4xs)');
-
-  return {
-    root: [...root].map(([name, value]) => `  ${name}: ${value};`).join('\n'),
-    scoped: [...scoped].map(([name, value]) => `  ${name}: ${value};`).join('\n'),
-  };
-}
-
-function formatLegacyBridgeCss(rootBody, closureBody) {
-  const bridges = buildLegacyAliasBridges(rootBody, closureBody);
-  return `/* Bento-owned legacy token bridge derived from public @muxui/react/styles.css. */
-:root {
-${bridges.root}
-}
-
-:is([data-muxui-theme], [data-muxui-color-scheme], [data-muxui-contrast], [data-muxui-motion], [data-muxui-density], [data-muxui-direction]) {
-${bridges.scoped}
-}`;
-}
-
 function buildReferenceOverrides(shades) {
   const { brand: brandShades, neutral: neutralShades } = shades;
   return [
@@ -324,7 +195,8 @@ function buildRawLadderOverrides({ id, css, brandShades, neutralShades, defaultB
     ...neutralShades.map(
       (shade) =>
         `  --neutral-default-${shade}: ${
-          extractToken(css, `--neutral-default-${shade}`) ?? `var(--neutral-cool-${shade})`
+          extractToken(css, `--neutral-default-${shade}`) ??
+          `var(--muxui-reference-color-neutral-cool-${shade})`
         };`,
     ),
   ].join('\n');
@@ -526,7 +398,6 @@ const muxCompatibilityBlocks = buildMuxCompatibilityCss(
 // fallback for unknown ids. Every other theme is its own sheet.
 const defaultTheme = localThemes.find((theme) => theme.id === DEFAULT_THEME_ID);
 const sheetLocalThemes = localThemes.filter((theme) => theme.id !== DEFAULT_THEME_ID);
-const legacyAliasCss = formatLegacyBridgeCss(muxPublicBlocks.root, muxPublicBlocks.closure);
 
 const indexCssSource = `/*
  * AUTO-GENERATED by scripts/sync-theme-presets.mjs.
@@ -546,9 +417,6 @@ const indexCssSource = `/*
 
 /* ─── Bento theme: ${defaultTheme.id} ───────────────────────────── */
 ${defaultTheme.css}
-
-/* ─── Bento legacy token bridge from public Mux aliases ────────────── */
-${legacyAliasCss}
 
 /* ─── Mux public base projection for the Default theme ─────────────── */
 ${muxCompatibilityBlocks.get(DEFAULT_THEME_ID)}

@@ -6,18 +6,18 @@
     display: grid;
     grid-template-columns: var(--bento-favicon-size) minmax(0, 1fr) auto;
     align-items: center;
-    gap: var(--space-xs);
+    gap: var(--muxui-reference-dimension-space-xs);
     box-sizing: border-box;
     width: 100%;
     min-width: 0;
     max-width: 100%;
     height: 100%;
     min-height: 0;
-    padding-inline: var(--space-2xs);
-    border-radius: var(--radius-s);
+    padding-inline: var(--muxui-reference-dimension-space-2xs);
+    border-radius: var(--muxui-reference-dimension-radius-s);
     /* Inset so the outline takes no layout space; the drop-target state replaces it. */
     box-shadow: inset 0 0 0 var(--bento-border-hairline) var(--muxui-semantic-color-neutral-30);
-    color: var(--neutral-90);
+    color: var(--muxui-semantic-color-neutral-90);
     cursor: pointer;
     user-select: none;
     overflow: hidden;
@@ -60,7 +60,7 @@
     justify-content: center;
     width: var(--bento-favicon-size);
     height: var(--bento-favicon-size);
-    color: var(--color-60);
+    color: var(--muxui-semantic-color-color-60);
   }
 
   .bento-folder-row__icon .bento-icon {
@@ -84,25 +84,25 @@
   .bento-folder-row__count {
     justify-self: end;
     margin: 0;
-    color: var(--neutral-50);
+    color: var(--muxui-semantic-color-neutral-50);
     line-height: 1;
   }
 
   .bento-folder-row__rename-input {
     min-width: 0;
     width: 100%;
-    height: calc(var(--bento-tab-row-height) - var(--space-3xs));
+    height: calc(var(--bento-tab-row-height) - var(--muxui-reference-dimension-space-3xs));
     /* Mux's md-control minimum (2.25rem) would outgrow the 2rem row. */
     min-block-size: 0;
-    padding: 0 var(--space-3xs);
-    background-color: var(--neutral-5);
-    border: var(--bento-border-hairline) solid var(--color-60);
-    border-radius: var(--radius-s);
-    color: var(--neutral-90);
-    font-family: var(--text-font-family);
+    padding: 0 var(--muxui-reference-dimension-space-3xs);
+    background-color: var(--muxui-semantic-color-neutral-5);
+    border: var(--bento-border-hairline) solid var(--muxui-semantic-color-color-60);
+    border-radius: var(--muxui-reference-dimension-radius-s);
+    color: var(--muxui-semantic-color-neutral-90);
+    font-family: var(--muxui-semantic-typography-text-font-family);
     font-size: var(--bento-tab-row-font-size);
-    font-weight: var(--text-font-weight);
-    letter-spacing: var(--text-letter-spacing);
+    font-weight: var(--muxui-semantic-typography-text-font-weight);
+    letter-spacing: var(--muxui-semantic-typography-text-letter-spacing);
     line-height: 1;
     outline: none;
     box-sizing: border-box;
@@ -131,5 +131,5 @@
  * unlayered, so this must be unlayered too or the rename input can keep
  * browser/input typography instead of matching the sidebar row label. */
 .bento-folder-row__rename-input {
-  font: var(--text-font-weight) var(--bento-tab-row-font-size) / 1 var(--text-font-family) !important;
+  font: var(--muxui-semantic-typography-text-font-weight) var(--bento-tab-row-font-size) / 1 var(--muxui-semantic-typography-text-font-family) !important;
 }

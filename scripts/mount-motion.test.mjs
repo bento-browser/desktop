@@ -803,7 +803,7 @@ test('a gradient stop over a custom property is a registered <color> or a known 
     '--bento-tab-row-actions-fade',
     '--bento-toolbar-divider-x',
     '--bento-splitter-indicator-radius',
-    '--space-xs',
+    '--muxui-reference-dimension-space-xs',
   ]);
   const files = [];
   const walk = (dir, filter) => {
@@ -835,7 +835,7 @@ test('a gradient stop over a custom property is a registered <color> or a known 
   }
   assert.deepEqual([...new Set(offenders)], []);
   // The stops added with the fade read their carriers, not the custom property they copy.
-  assert.match(readRepo('extensions/bento-shell/src/components/TabList/TabList.css'), /var\(--bento-search-result-actions-bg\) var\(--space-xs\)/);
+  assert.match(readRepo('extensions/bento-shell/src/components/TabList/TabList.css'), /var\(--bento-search-result-actions-bg\) var\(--muxui-reference-dimension-space-xs\)/);
   assert.match(readRepo('extensions/bento-shell/src/components/SettingsPalette/SettingsPalette.css'), /linear-gradient\(var\(--bento-switch-hover-tint\), var\(--bento-switch-hover-tint\)\)/);
   for (const row of ['TabRow', 'FolderRow']) {
     assert.match(readRepo(`extensions/bento-shell/src/components/${row}/${row}.css`), /linear-gradient\(var\(--bento-row-hover-fill\), var\(--bento-row-hover-fill\)\)/);

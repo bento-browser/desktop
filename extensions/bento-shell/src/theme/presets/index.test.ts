@@ -78,7 +78,6 @@ describe('workspace theme presets', () => {
       "[data-muxui-theme='default'][data-muxui-contrast='standard'] {",
     );
     expect(generatedThemeCss).toContain('--muxui-reference-effect-shadow-s:');
-    expect(generatedThemeCss).toContain('color-mix(in srgb');
     expect(generatedThemeCss).toContain('--muxui-reference-color-brand-60: var(--brand-60);');
     expect(generatedThemeCss).toContain(
       '--muxui-reference-color-neutral-20: var(--neutral-default-20);',

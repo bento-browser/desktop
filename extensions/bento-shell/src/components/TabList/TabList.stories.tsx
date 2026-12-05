@@ -345,7 +345,7 @@ export const DragReorder = () => {
       <SidebarFrame>
         <TabList {...defaultTabListProps} onReorder={onReorder} />
       </SidebarFrame>
-      <div style={{ fontFamily: 'monospace', fontSize: 12, color: 'var(--neutral-70)' }}>
+      <div style={{ fontFamily: 'monospace', fontSize: 12, color: 'var(--muxui-semantic-color-neutral-70)' }}>
         <div style={{ marginBottom: 8 }}>
           Drag rows to reorder, pin at the top, or drop onto Research. Recent dispatches:
         </div>

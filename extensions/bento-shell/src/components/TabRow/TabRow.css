@@ -39,17 +39,17 @@
     grid-template-columns: 0.625rem minmax(0, 1fr);
     position: relative;
     align-items: center;
-    gap: var(--space-xs);
+    gap: var(--muxui-reference-dimension-space-xs);
     box-sizing: border-box;
     width: 100%;
     min-width: 0;
     max-width: 100%;
     height: 100%;
     min-height: 0;
-    padding-inline: var(--space-2xs) 0;
-    border-radius: var(--radius-s);
+    padding-inline: var(--muxui-reference-dimension-space-2xs) 0;
+    border-radius: var(--muxui-reference-dimension-radius-s);
     line-height: 1;
-    color: var(--neutral-100);
+    color: var(--muxui-semantic-color-neutral-100);
     cursor: pointer;
     user-select: none;
     overflow: hidden;
@@ -146,14 +146,14 @@
   .bento-tab-row--active {
     --bento-tab-row-action-count: 1;
     /* Also the fill of the highlight that retracts in a collapse (railTransition.css). */
-    --bento-tab-row-fill: var(--color-60);
+    --bento-tab-row-fill: var(--muxui-semantic-color-color-60);
 
     background-color: var(--bento-tab-row-fill);
-    color: var(--color-60-fg);
+    color: var(--muxui-semantic-color-color-60-fg);
   }
 
   .bento-tab-row--active:hover {
-    background-color: var(--color-60);
+    background-color: var(--muxui-semantic-color-color-60);
   }
 
   .bento-tab-row--selected {
@@ -164,26 +164,26 @@
   }
 
   .bento-tab-row--active.bento-tab-row--selected {
-    background-color: var(--color-60);
+    background-color: var(--muxui-semantic-color-color-60);
   }
 
   .bento-tab-row--selected .muxui-text {
-    color: var(--neutral-100);
+    color: var(--muxui-semantic-color-neutral-100);
   }
 
   .bento-tab-row--active .muxui-text {
-    color: var(--color-60-fg);
+    color: var(--muxui-semantic-color-color-60-fg);
   }
 
   .bento-tab-row__favicon {
     width: var(--bento-favicon-size);
     height: var(--bento-favicon-size);
-    border-radius: var(--radius-xs);
+    border-radius: var(--muxui-reference-dimension-radius-xs);
     display: block;
   }
 
   .bento-tab-row__favicon--placeholder {
-    background-color: var(--neutral-30);
+    background-color: var(--muxui-semantic-color-neutral-30);
   }
 
   /* Loading state replaces the favicon with the Mux UI progress circle. The slot
@@ -219,7 +219,7 @@
 
   .bento-tab-row--has-audio-control {
     grid-template-columns: 0.625rem minmax(0, 1fr);
-    padding-inline-start: calc(var(--space-s) + var(--bento-favicon-size));
+    padding-inline-start: calc(var(--muxui-reference-dimension-space-s) + var(--bento-favicon-size));
   }
 
   .bento-tab-row__audio-control {
@@ -230,16 +230,16 @@
     display: inline-flex;
     align-items: center;
     justify-content: flex-start;
-    width: calc(var(--space-s) + var(--bento-favicon-size));
+    width: calc(var(--muxui-reference-dimension-space-s) + var(--bento-favicon-size));
     height: var(--bento-tab-row-height);
   }
 
   .bento-tab-row--active .bento-tab-row__audio-control .muxui-icon-button {
-    color: var(--color-60-fg);
+    color: var(--muxui-semantic-color-color-60-fg);
   }
 
   .bento-tab-row > .muxui-text {
-    color: var(--neutral-100);
+    color: var(--muxui-semantic-color-neutral-100);
     user-select: none;
     -moz-user-select: none;
     overflow: hidden;
@@ -258,18 +258,18 @@
   .bento-tab-row__rename-input {
     min-width: 0;
     width: 100%;
-    height: calc(var(--bento-tab-row-height) - var(--space-3xs));
+    height: calc(var(--bento-tab-row-height) - var(--muxui-reference-dimension-space-3xs));
     /* Mux's md-control minimum (2.25rem) would outgrow the 2rem row. */
     min-block-size: 0;
-    padding: 0 var(--space-3xs);
-    background-color: var(--neutral-5);
-    border: var(--bento-border-hairline) solid var(--color-60);
-    border-radius: var(--radius-s);
-    color: var(--neutral-90);
-    font-family: var(--text-font-family);
+    padding: 0 var(--muxui-reference-dimension-space-3xs);
+    background-color: var(--muxui-semantic-color-neutral-5);
+    border: var(--bento-border-hairline) solid var(--muxui-semantic-color-color-60);
+    border-radius: var(--muxui-reference-dimension-radius-s);
+    color: var(--muxui-semantic-color-neutral-90);
+    font-family: var(--muxui-semantic-typography-text-font-family);
     font-size: var(--bento-tab-row-font-size);
-    font-weight: var(--text-font-weight);
-    letter-spacing: var(--text-letter-spacing);
+    font-weight: var(--muxui-semantic-typography-text-font-weight);
+    letter-spacing: var(--muxui-semantic-typography-text-letter-spacing);
     line-height: 1;
     outline: none;
     box-sizing: border-box;
@@ -332,8 +332,8 @@
     .muxui-icon-button[data-muxui-variant='ghost'][data-muxui-state-hovered]:not([data-muxui-state-disabled], [data-muxui-state-pending]),
   .bento-tab-row__actions
     .muxui-icon-button[data-muxui-variant='ghost'][data-muxui-state-pressed]:not([data-muxui-state-disabled], [data-muxui-state-pending]) {
-    background-color: color-mix(in srgb, var(--neutral-90) 10%, transparent);
-    color: var(--neutral-90);
+    background-color: color-mix(in srgb, var(--muxui-semantic-color-neutral-90) 10%, transparent);
+    color: var(--muxui-semantic-color-neutral-90);
   }
 
   .bento-tab-row--active
@@ -351,8 +351,8 @@
   .bento-tab-row--active
     .bento-tab-row__actions
     .muxui-icon-button[data-muxui-variant='ghost'][data-muxui-state-pressed]:not([data-muxui-state-disabled], [data-muxui-state-pending]) {
-    background-color: color-mix(in srgb, var(--color-60-fg) 16%, transparent);
-    color: var(--color-60-fg);
+    background-color: color-mix(in srgb, var(--muxui-semantic-color-color-60-fg) 16%, transparent);
+    color: var(--muxui-semantic-color-color-60-fg);
   }
 
   .bento-tab-row:hover .bento-tab-row__actions,
@@ -409,19 +409,19 @@
  * unlayered, so this must be unlayered too or the rename input can keep
  * browser/input typography instead of matching the sidebar row label. */
 .bento-tab-row__rename-input {
-  font: var(--text-font-weight) var(--bento-tab-row-font-size) / 1 var(--text-font-family) !important;
-  color: var(--neutral-90) !important;
-  caret-color: var(--neutral-90);
+  font: var(--muxui-semantic-typography-text-font-weight) var(--bento-tab-row-font-size) / 1 var(--muxui-semantic-typography-text-font-family) !important;
+  color: var(--muxui-semantic-color-neutral-90) !important;
+  caret-color: var(--muxui-semantic-color-neutral-90);
 }
 
 /* Unlayered by design: Mux UI text utilities are unlayered, so the sidebar
  * tab label foreground must be unlayered too. */
 .bento-tab-row > .muxui-text {
-  color: var(--neutral-100);
+  color: var(--muxui-semantic-color-neutral-100);
 }
 
 .bento-tab-row--selected > .muxui-text {
-  color: var(--neutral-100);
+  color: var(--muxui-semantic-color-neutral-100);
 }
 
 /* Sleeping label. Semantic neutral 60 is one step darker than the old 50%
@@ -433,7 +433,7 @@
 }
 
 .bento-tab-row--active > .muxui-text {
-  color: var(--color-60-fg);
+  color: var(--muxui-semantic-color-color-60-fg);
 }
 
 /* Unlayered by design: Mux UI text/button/icon utilities are unlayered, so
@@ -457,7 +457,7 @@
 .bento-tab-row--active
   .bento-tab-row__actions
   .muxui-icon-button[data-muxui-variant='ghost'][data-muxui-state-pressed]:not([data-muxui-state-disabled], [data-muxui-state-pending]) {
-  color: var(--color-60-fg);
+  color: var(--muxui-semantic-color-color-60-fg);
 }
 
 /* The Mux sm track is 2rem; this favicon slot remains 1rem. */

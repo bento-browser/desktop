@@ -517,10 +517,11 @@
   // @muxui/react's public styles and themes by
   // scripts/generate-chrome-tokens.mjs (runs as part of `pnpm run import`)
   // and registered in chrome via the jar.mn entry. Loading it as a <link>
-  // stylesheet exposes the generated Bento alias bridge on the chrome
-  // <window>'s :root, so chrome inline styles can use `var(--color-60)`,
-  // `var(--neutral-90)`, `var(--radius-m)`, etc. The existing data-bento-theme
-  // and data-color-mode attributes select the same values as the shell.
+  // stylesheet exposes the public Mux tokens on the chrome <window>'s :root,
+  // so chrome inline styles can use `var(--muxui-semantic-color-color-60)`,
+  // `var(--muxui-reference-dimension-radius-m)`, etc. The existing
+  // data-bento-theme and data-color-mode attributes select the same values as
+  // the shell.
   //
   // We keep `var()` references (no manual hex constants) so changes to the
   // public Mux primitives flow in on the next import without touching this
@@ -1039,10 +1040,10 @@
   function syncArrowPanelTheme(panel) {
     if (!panel || panel.localName !== 'panel' || panel.getAttribute('type') !== 'arrow') return;
 
-    const background = resolveChromeToken('--neutral-10');
-    const color = resolveChromeToken('--neutral-90');
-    const borderColor = resolveChromeToken('--neutral-20');
-    const radius = resolveChromeToken('--radius-l');
+    const background = resolveChromeToken('--muxui-semantic-color-neutral-10');
+    const color = resolveChromeToken('--muxui-semantic-color-neutral-90');
+    const borderColor = resolveChromeToken('--muxui-semantic-color-neutral-20');
+    const radius = resolveChromeToken('--muxui-reference-dimension-radius-l');
 
     if (background) panel.style.setProperty('--panel-background', background, 'important');
     if (color) panel.style.setProperty('--panel-color', color, 'important');
@@ -2004,7 +2005,7 @@
   }
 
   // Chrome's root font size in px. Chrome's rem is not the shell's (11px against 16px), so the
-  // gutter above the main panels (`--space-3xs`, bento-shell-mount.css) is a different length in
+  // gutter above the main panels (Mux space-3xs, bento-shell-mount.css) is a different length in
   // each. The sidebar of a private window reads this from its frame URL (#bentoChromeRem,
   // public/boot.js) and scales the same token, so its Private band starts level with the panels.
   function chromeRemPx() {
@@ -2362,14 +2363,14 @@
     scrim.setAttribute('popover', 'manual');
     // Override the UA popover layout (centered, fit-content) into a
     // top strip. Height is set on show from the live toolbar rect.
-    // background = --scrim (neutral-100 @ 48%), the SAME token Mux's
-    // Dialog.Backdrop uses (--modal-backdrop-bg: var(--scrim)), so the
-    // toolbar dim matches the content dim exactly. Painted once.
+    // background = --muxui-semantic-effect-scrim (neutral-100 @ 48%), the
+    // SAME token Mux's Dialog.Backdrop uses, so the toolbar dim matches the
+    // content dim exactly. Painted once.
     scrim.style.cssText =
       'position: fixed; top: 0; left: 0; right: 0; bottom: auto; width: auto;' +
       ' height: 0; max-width: none; max-height: none; margin: 0; padding: 0;' +
       ' border: 0; overflow: hidden; pointer-events: auto; opacity: 0;' +
-      ' background-color: var(--scrim, rgba(0, 0, 0, 0.48));' +
+      ' background-color: var(--muxui-semantic-effect-scrim, rgba(0, 0, 0, 0.48));' +
       ' transition: opacity var(--muxui-semantic-motion-modal-transition);';
     parent.appendChild(scrim);
   }
@@ -4371,7 +4372,7 @@
     const layer = document.createElement('div');
     layer.setAttribute('data-bento-toolbar-scrim-layer', 'true');
     layer.style.cssText =
-      'position: absolute; inset: 0; background-color: var(--scrim, rgba(0, 0, 0, 0.48));' +
+      'position: absolute; inset: 0; background-color: var(--muxui-semantic-effect-scrim, rgba(0, 0, 0, 0.48));' +
       ' opacity: 0; pointer-events: none;' +
       ' transition: opacity var(--muxui-semantic-motion-modal-transition);';
     return layer;
@@ -7179,7 +7180,7 @@
         targetLeft: targetRect.left,
         targetWidth: targetRect.width,
         groupWidth,
-        edgeInset: tokenPx('--space-2xs', 8),
+        edgeInset: tokenPx('--muxui-reference-dimension-space-2xs', 8),
       };
     };
     const computeAlignedSidebarMinWidth = (metrics) => {
@@ -11521,7 +11522,7 @@
     img.style.borderRadius = '2px';
     img.style.objectFit = 'cover';
     img.addEventListener('error', () => {
-      img.style.background = 'var(--neutral-30)';
+      img.style.background = 'var(--muxui-semantic-color-neutral-30)';
       img.removeAttribute('src');
     });
     return img;
@@ -11532,7 +11533,7 @@
     dot.style.width = faviconSize + 'px';
     dot.style.height = faviconSize + 'px';
     dot.style.borderRadius = '2px';
-    dot.style.background = 'var(--neutral-30)';
+    dot.style.background = 'var(--muxui-semantic-color-neutral-30)';
     dot.style.display = 'block';
     return dot;
   }
@@ -12317,10 +12318,10 @@
         indicator.style.bottom = Math.max(0, hostRect.height - (r.bottom - hostRect.top)) + 'px';
         indicator.style.left = Math.max(0, r.left - hostRect.left) + 'px';
         indicator.style.width = Math.max(0, r.width) + 'px';
-        indicator.style.border = '2px solid var(--color-60)';
-        indicator.style.borderRadius = 'var(--radius-s)';
+        indicator.style.border = '2px solid var(--muxui-semantic-color-color-60)';
+        indicator.style.borderRadius = 'var(--muxui-reference-dimension-radius-s)';
         indicator.style.boxSizing = 'border-box';
-        indicator.style.backgroundColor = 'color-mix(in srgb, var(--color-60) 12%, transparent)';
+        indicator.style.backgroundColor = 'color-mix(in srgb, var(--muxui-semantic-color-color-60) 12%, transparent)';
         return;
       }
       indicator.style.removeProperty('border');

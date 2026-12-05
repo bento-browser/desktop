@@ -53,87 +53,87 @@
     /* Toolbox is the area containing the titlebar + tabs strip + nav bar.
      * Bento hides #TabsToolbar (patches/core-ui/02-hide-native-tabs.patch)
      * so toolbox visually = titlebar drag area + chrome border. */
-    --toolbox-bgcolor: var(--neutral-5) !important;
-    --toolbox-textcolor: var(--neutral-90) !important;
-    --toolbox-bgcolor-inactive: var(--neutral-5) !important;
-    --toolbox-textcolor-inactive: var(--neutral-70) !important;
+    --toolbox-bgcolor: var(--muxui-semantic-color-neutral-5) !important;
+    --toolbox-textcolor: var(--muxui-semantic-color-neutral-90) !important;
+    --toolbox-bgcolor-inactive: var(--muxui-semantic-color-neutral-5) !important;
+    --toolbox-textcolor-inactive: var(--muxui-semantic-color-neutral-70) !important;
 
     /* Lightweight-theme accent vars (used when [lwtheme] is set on root).
      * Bento doesn't ship a lwt by default, but Firefox can be in lwtheme
      * state if the user installs one — keep these in sync so chrome
      * doesn't snap back to Firefox defaults. */
-    --lwt-accent-color: var(--neutral-5) !important;
-    --lwt-accent-color-inactive: var(--neutral-5) !important;
-    --lwt-text-color: var(--neutral-90) !important;
+    --lwt-accent-color: var(--muxui-semantic-color-neutral-5) !important;
+    --lwt-accent-color-inactive: var(--muxui-semantic-color-neutral-5) !important;
+    --lwt-text-color: var(--muxui-semantic-color-neutral-90) !important;
 
     /* ─── Main toolbar (#nav-bar) ──────────────────────────────────── */
-    --toolbar-bgcolor: var(--neutral-5) !important;
-    --toolbar-background-color: var(--neutral-5) !important;
-    --toolbar-color: var(--neutral-90) !important;
-    --toolbar-text-color: var(--neutral-90) !important;
+    --toolbar-bgcolor: var(--muxui-semantic-color-neutral-5) !important;
+    --toolbar-background-color: var(--muxui-semantic-color-neutral-5) !important;
+    --toolbar-color: var(--muxui-semantic-color-neutral-90) !important;
+    --toolbar-text-color: var(--muxui-semantic-color-neutral-90) !important;
     --toolbar-bgimage: none !important;
-    --toolbarseparator-color: var(--neutral-30) !important;
+    --toolbarseparator-color: var(--muxui-semantic-color-neutral-30) !important;
     --chrome-content-separator-color: transparent !important;
 
     /* ─── Toolbar buttons (back/forward/reload/extensions/etc.) ──── */
-    --toolbarbutton-icon-fill: var(--neutral-80) !important;
-    --toolbarbutton-icon-fill-attention: var(--color-60) !important;
-    --toolbarbutton-icon-fill-attention-text: var(--color-60-fg) !important;
-    --toolbarbutton-hover-background: color-mix(in srgb, var(--neutral-100) 10%, transparent) !important;
-    --toolbarbutton-active-background: color-mix(in srgb, var(--neutral-100) 5%, transparent) !important;
-    --toolbarbutton-background-color-hover: color-mix(in srgb, var(--neutral-100) 10%, transparent) !important;
-    --toolbarbutton-background-color-active: color-mix(in srgb, var(--neutral-100) 5%, transparent) !important;
-    --toolbarbutton-border-radius: var(--radius-s) !important;
-    --button-background-color: var(--neutral-14) !important;
-    --button-background-color-hover: var(--neutral-16) !important;
-    --button-background-color-active: var(--neutral-20) !important;
-    --button-text-color: var(--neutral-90) !important;
-    --button-background-color-primary: var(--color-60) !important;
-    --button-background-color-primary-hover: var(--color-50) !important;
-    --button-background-color-primary-active: var(--color-40) !important;
-    --button-text-color-primary: var(--color-60-fg) !important;
-    --button-text-color-primary-hover: var(--color-50-fg) !important;
-    --button-text-color-primary-active: var(--color-40-fg) !important;
+    --toolbarbutton-icon-fill: var(--muxui-semantic-color-neutral-80) !important;
+    --toolbarbutton-icon-fill-attention: var(--muxui-semantic-color-color-60) !important;
+    --toolbarbutton-icon-fill-attention-text: var(--muxui-semantic-color-color-60-fg) !important;
+    --toolbarbutton-hover-background: color-mix(in srgb, var(--muxui-semantic-color-neutral-100) 10%, transparent) !important;
+    --toolbarbutton-active-background: color-mix(in srgb, var(--muxui-semantic-color-neutral-100) 5%, transparent) !important;
+    --toolbarbutton-background-color-hover: color-mix(in srgb, var(--muxui-semantic-color-neutral-100) 10%, transparent) !important;
+    --toolbarbutton-background-color-active: color-mix(in srgb, var(--muxui-semantic-color-neutral-100) 5%, transparent) !important;
+    --toolbarbutton-border-radius: var(--muxui-reference-dimension-radius-s) !important;
+    --button-background-color: var(--muxui-semantic-color-neutral-14) !important;
+    --button-background-color-hover: var(--muxui-semantic-color-neutral-16) !important;
+    --button-background-color-active: var(--muxui-semantic-color-neutral-20) !important;
+    --button-text-color: var(--muxui-semantic-color-neutral-90) !important;
+    --button-background-color-primary: var(--muxui-semantic-color-color-60) !important;
+    --button-background-color-primary-hover: var(--muxui-semantic-color-color-50) !important;
+    --button-background-color-primary-active: var(--muxui-semantic-color-color-40) !important;
+    --button-text-color-primary: var(--muxui-semantic-color-color-60-fg) !important;
+    --button-text-color-primary-hover: var(--muxui-semantic-color-color-50-fg) !important;
+    --button-text-color-primary-active: var(--muxui-semantic-color-color-40-fg) !important;
     --button-background-color-ghost: transparent !important;
-    --button-background-color-ghost-hover: var(--neutral-16) !important;
-    --button-background-color-ghost-active: var(--neutral-22) !important;
+    --button-background-color-ghost-hover: var(--muxui-semantic-color-neutral-16) !important;
+    --button-background-color-ghost-active: var(--muxui-semantic-color-neutral-22) !important;
     --button-background-color-ghost-disabled: transparent !important;
-    --button-text-color-ghost: var(--neutral-90) !important;
-    --button-text-color-ghost-hover: var(--neutral-16-fg) !important;
-    --button-text-color-ghost-active: var(--neutral-22-fg) !important;
-    --button-text-color-ghost-disabled: var(--neutral-50) !important;
-    --color-accent-primary: var(--color-60) !important;
-    --color-accent-attention: var(--color-60) !important;
-    --text-color: var(--neutral-90) !important;
-    --text-color-deemphasized: var(--neutral-70) !important;
-    --text-color-disabled: var(--neutral-50) !important;
-    --background-color-box: var(--neutral-10) !important;
-    --border-color: var(--neutral-20) !important;
-    --border-color-deemphasized: var(--neutral-16) !important;
-    --border-radius-small: var(--radius-s) !important;
-    --border-radius-medium: var(--radius-m) !important;
-    --border-radius-large: var(--radius-l) !important;
-    --panel-background-color: var(--neutral-10) !important;
-    --panel-background-color-dimmed: var(--neutral-16) !important;
-    --panel-background-color-dimmed-further: var(--neutral-22) !important;
-    --panel-border-color: var(--neutral-20) !important;
-    --panel-border-radius: var(--radius-l) !important;
-    --panel-box-shadow: var(--shadow-l) !important;
-    --panel-text-color: var(--neutral-90) !important;
+    --button-text-color-ghost: var(--muxui-semantic-color-neutral-90) !important;
+    --button-text-color-ghost-hover: var(--muxui-semantic-color-neutral-16-fg) !important;
+    --button-text-color-ghost-active: var(--muxui-semantic-color-neutral-22-fg) !important;
+    --button-text-color-ghost-disabled: var(--muxui-semantic-color-neutral-50) !important;
+    --color-accent-primary: var(--muxui-semantic-color-color-60) !important;
+    --color-accent-attention: var(--muxui-semantic-color-color-60) !important;
+    --text-color: var(--muxui-semantic-color-neutral-90) !important;
+    --text-color-deemphasized: var(--muxui-semantic-color-neutral-70) !important;
+    --text-color-disabled: var(--muxui-semantic-color-neutral-50) !important;
+    --background-color-box: var(--muxui-semantic-color-neutral-10) !important;
+    --border-color: var(--muxui-semantic-color-neutral-20) !important;
+    --border-color-deemphasized: var(--muxui-semantic-color-neutral-16) !important;
+    --border-radius-small: var(--muxui-reference-dimension-radius-s) !important;
+    --border-radius-medium: var(--muxui-reference-dimension-radius-m) !important;
+    --border-radius-large: var(--muxui-reference-dimension-radius-l) !important;
+    --panel-background-color: var(--muxui-semantic-color-neutral-10) !important;
+    --panel-background-color-dimmed: var(--muxui-semantic-color-neutral-16) !important;
+    --panel-background-color-dimmed-further: var(--muxui-semantic-color-neutral-22) !important;
+    --panel-border-color: var(--muxui-semantic-color-neutral-20) !important;
+    --panel-border-radius: var(--muxui-reference-dimension-radius-l) !important;
+    --panel-box-shadow: var(--muxui-reference-effect-shadow-l) !important;
+    --panel-text-color: var(--muxui-semantic-color-neutral-90) !important;
 
     /* ─── URL bar field (#urlbar) ──────────────────────────────────── */
-    --toolbar-field-background-color: var(--neutral-5) !important;
-    --toolbar-field-background-color-focus: var(--neutral-12) !important;
-    --toolbar-field-bgcolor: var(--neutral-5) !important;
-    --toolbar-field-color: var(--neutral-90) !important;
-    --toolbar-field-text-color: var(--neutral-90) !important;
+    --toolbar-field-background-color: var(--muxui-semantic-color-neutral-5) !important;
+    --toolbar-field-background-color-focus: var(--muxui-semantic-color-neutral-12) !important;
+    --toolbar-field-bgcolor: var(--muxui-semantic-color-neutral-5) !important;
+    --toolbar-field-color: var(--muxui-semantic-color-neutral-90) !important;
+    --toolbar-field-text-color: var(--muxui-semantic-color-neutral-90) !important;
     --toolbar-field-border-color: transparent !important;
-    --toolbar-field-border-color-focus: var(--color-60) !important;
-    --toolbar-field-focus-background-color: var(--neutral-12) !important;
-    --toolbar-field-focus-bgcolor: var(--neutral-12) !important;
-    --toolbar-field-focus-color: var(--neutral-90) !important;
-    --toolbar-field-text-color-focus: var(--neutral-90) !important;
-    --toolbar-field-focus-border-color: var(--color-60) !important;
+    --toolbar-field-border-color-focus: var(--muxui-semantic-color-color-60) !important;
+    --toolbar-field-focus-background-color: var(--muxui-semantic-color-neutral-12) !important;
+    --toolbar-field-focus-bgcolor: var(--muxui-semantic-color-neutral-12) !important;
+    --toolbar-field-focus-color: var(--muxui-semantic-color-neutral-90) !important;
+    --toolbar-field-text-color-focus: var(--muxui-semantic-color-neutral-90) !important;
+    --toolbar-field-focus-border-color: var(--muxui-semantic-color-color-60) !important;
 
     /* URL bar inset boxes — the small affordances inside the URL bar
      * (security indicator, identity icon, search-mode switcher, page
@@ -141,16 +141,16 @@
      * slightly more contrast. Firefox 150 uses the longer
      * --urlbar-box-background-color names; keep the shorter aliases for
      * compatibility with older chrome CSS. */
-    --urlbar-box-background-color: var(--neutral-16) !important;
-    --urlbar-box-background-color-focus: var(--neutral-18) !important;
-    --urlbar-box-background-color-hover: var(--neutral-18) !important;
-    --urlbar-box-background-color-active: var(--neutral-20) !important;
-    --urlbar-box-bgcolor: var(--neutral-16) !important;
-    --urlbar-box-focus-bgcolor: var(--neutral-18) !important;
-    --urlbar-box-hover-bgcolor: var(--neutral-18) !important;
-    --urlbar-box-active-bgcolor: var(--neutral-20) !important;
-    --urlbar-box-text-color: var(--neutral-90) !important;
-    --urlbar-box-hover-text-color: var(--neutral-90) !important;
+    --urlbar-box-background-color: var(--muxui-semantic-color-neutral-16) !important;
+    --urlbar-box-background-color-focus: var(--muxui-semantic-color-neutral-18) !important;
+    --urlbar-box-background-color-hover: var(--muxui-semantic-color-neutral-18) !important;
+    --urlbar-box-background-color-active: var(--muxui-semantic-color-neutral-20) !important;
+    --urlbar-box-bgcolor: var(--muxui-semantic-color-neutral-16) !important;
+    --urlbar-box-focus-bgcolor: var(--muxui-semantic-color-neutral-18) !important;
+    --urlbar-box-hover-bgcolor: var(--muxui-semantic-color-neutral-18) !important;
+    --urlbar-box-active-bgcolor: var(--muxui-semantic-color-neutral-20) !important;
+    --urlbar-box-text-color: var(--muxui-semantic-color-neutral-90) !important;
+    --urlbar-box-hover-text-color: var(--muxui-semantic-color-neutral-90) !important;
     --urlbar-icon-fill-opacity: 1 !important;
 
     /* Tabs separator (between titlebar drag area and nav bar). With
@@ -159,41 +159,41 @@
 
     /* Sidebar (Firefox's native sidebar — Bento uses its own). Themed
      * for completeness in case any code path reveals it. */
-    --sidebar-background-color: var(--neutral-10) !important;
-    --sidebar-text-color: var(--neutral-90) !important;
+    --sidebar-background-color: var(--muxui-semantic-color-neutral-10) !important;
+    --sidebar-text-color: var(--muxui-semantic-color-neutral-90) !important;
     --sidebar-border-color: var(--bento-sidebar-divider-color) !important;
 
     /* ─── Popup panels (app menu, downloads, extensions, account) ─ */
-    --arrowpanel-background: var(--neutral-10) !important;
-    --arrowpanel-color: var(--neutral-90) !important;
-    --arrowpanel-border-color: var(--neutral-20) !important;
-    --arrowpanel-border-radius: var(--radius-l) !important;
-    --arrowpanel-dimmed: var(--neutral-16) !important;
-    --arrowpanel-dimmed-further: var(--neutral-22) !important;
-    --panel-shadow: var(--shadow-l) !important;
-    --panel-separator-color: var(--neutral-16) !important;
+    --arrowpanel-background: var(--muxui-semantic-color-neutral-10) !important;
+    --arrowpanel-color: var(--muxui-semantic-color-neutral-90) !important;
+    --arrowpanel-border-color: var(--muxui-semantic-color-neutral-20) !important;
+    --arrowpanel-border-radius: var(--muxui-reference-dimension-radius-l) !important;
+    --arrowpanel-dimmed: var(--muxui-semantic-color-neutral-16) !important;
+    --arrowpanel-dimmed-further: var(--muxui-semantic-color-neutral-22) !important;
+    --panel-shadow: var(--muxui-reference-effect-shadow-l) !important;
+    --panel-separator-color: var(--muxui-semantic-color-neutral-16) !important;
 
     /* ─── Panel menu items ─────────────────────────────────────────── */
-    --arrowpanel-menuitem-border-radius: var(--radius-s) !important;
-    --menuitem-icon-fill: var(--neutral-80) !important;
-    --panel-banner-item-color: var(--neutral-90) !important;
-    --panel-banner-item-background-color: var(--neutral-12) !important;
-    --panel-banner-item-hover-bgcolor: var(--neutral-16) !important;
-    --panel-banner-item-active-bgcolor: var(--neutral-20) !important;
+    --arrowpanel-menuitem-border-radius: var(--muxui-reference-dimension-radius-s) !important;
+    --menuitem-icon-fill: var(--muxui-semantic-color-neutral-80) !important;
+    --panel-banner-item-color: var(--muxui-semantic-color-neutral-90) !important;
+    --panel-banner-item-background-color: var(--muxui-semantic-color-neutral-12) !important;
+    --panel-banner-item-hover-bgcolor: var(--muxui-semantic-color-neutral-16) !important;
+    --panel-banner-item-active-bgcolor: var(--muxui-semantic-color-neutral-20) !important;
 
     /* ─── Notification bars (popup blocked, captive portal, etc.) ─── */
     --info-bar-accent-background: none !important;
-    --info-bar-background-color-configurable: var(--neutral-90) !important;
-    --info-bar-background-color: var(--neutral-90) !important;
-    --info-bar-text-color: var(--neutral-5) !important;
-    --message-bar-background-color: var(--neutral-90) !important;
-    --message-bar-border-color: var(--neutral-80) !important;
-    --message-bar-border-radius: var(--radius-s) !important;
-    --message-bar-icon-color: var(--neutral-5) !important;
-    --message-bar-text-color: var(--neutral-5) !important;
+    --info-bar-background-color-configurable: var(--muxui-semantic-color-neutral-90) !important;
+    --info-bar-background-color: var(--muxui-semantic-color-neutral-90) !important;
+    --info-bar-text-color: var(--muxui-semantic-color-neutral-5) !important;
+    --message-bar-background-color: var(--muxui-semantic-color-neutral-90) !important;
+    --message-bar-border-color: var(--muxui-semantic-color-neutral-80) !important;
+    --message-bar-border-radius: var(--muxui-reference-dimension-radius-s) !important;
+    --message-bar-icon-color: var(--muxui-semantic-color-neutral-5) !important;
+    --message-bar-text-color: var(--muxui-semantic-color-neutral-5) !important;
 
     /* Focus ring color used by toolbar buttons + URL bar focus. */
-    --focus-outline-color: var(--color-60) !important;
+    --focus-outline-color: var(--muxui-semantic-color-color-60) !important;
   }
 
   /* Native toolbar controls, including extension actions, consume the
@@ -212,7 +212,7 @@
    * neutral-5 brand surface. Overlay hosts (palette, confirm, etc.) stay
    * transparent — they're modal scrims, not chrome surfaces. */
   #bento-shell-host {
-    background-color: var(--neutral-5) !important;
+    background-color: var(--muxui-semantic-color-neutral-5) !important;
   }
   #bento-side-panel-host,
   #bento-palette-host,
@@ -225,39 +225,39 @@
 
   #navigator-toolbox,
   #TabsToolbar {
-    background-color: var(--neutral-5) !important;
+    background-color: var(--muxui-semantic-color-neutral-5) !important;
     background-image: none !important;
-    color: var(--neutral-90) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
   }
   #nav-bar {
-    background-color: var(--neutral-5) !important;
+    background-color: var(--muxui-semantic-color-neutral-5) !important;
     background-image: none !important;
-    color: var(--neutral-90) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
   }
   .titlebar-buttonbox-container:-moz-window-inactive,
   .titlebar-buttonbox:-moz-window-inactive,
   .titlebar-button:-moz-window-inactive,
   .titlebar-button:-moz-window-inactive > .toolbarbutton-icon,
   .titlebar-button:-moz-window-inactive::before {
-    color: var(--neutral-30) !important;
-    fill: var(--neutral-30) !important;
-    stroke: var(--neutral-30) !important;
+    color: var(--muxui-semantic-color-neutral-30) !important;
+    fill: var(--muxui-semantic-color-neutral-30) !important;
+    stroke: var(--muxui-semantic-color-neutral-30) !important;
   }
   #PersonalToolbar {
-    background-color: var(--neutral-18) !important;
+    background-color: var(--muxui-semantic-color-neutral-18) !important;
     background-image: none !important;
-    color: var(--neutral-90) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
   }
   :root[bento-bookmarks-toolbar] #PersonalToolbar {
     background-color: var(--bento-bookmarks-toolbar-fill) !important;
   }
   body {
-    background-color: var(--neutral-5) !important;
+    background-color: var(--muxui-semantic-color-neutral-5) !important;
   }
   #browser,
   #tabbrowser-tabbox,
   #tabbrowser-tabpanels {
-    background-color: var(--neutral-5) !important;
+    background-color: var(--muxui-semantic-color-neutral-5) !important;
   }
   #searchbar {
     background-color: var(--toolbar-field-background-color) !important;
@@ -317,62 +317,62 @@
 
   notification-message {
     --info-bar-accent-background: none !important;
-    --info-bar-background-color-configurable: var(--neutral-90) !important;
-    --info-bar-background-color: var(--neutral-90) !important;
-    --info-bar-text-color: var(--neutral-5) !important;
-    --message-bar-background-color: var(--neutral-90) !important;
-    --message-bar-border-color: var(--neutral-80) !important;
-    --message-bar-border-radius: var(--radius-s) !important;
-    --message-bar-icon-color: var(--neutral-5) !important;
-    --message-bar-text-color: var(--neutral-5) !important;
-    --button-background-color: var(--neutral-5) !important;
-    --button-background-color-hover: var(--neutral-10) !important;
-    --button-background-color-active: var(--neutral-16) !important;
+    --info-bar-background-color-configurable: var(--muxui-semantic-color-neutral-90) !important;
+    --info-bar-background-color: var(--muxui-semantic-color-neutral-90) !important;
+    --info-bar-text-color: var(--muxui-semantic-color-neutral-5) !important;
+    --message-bar-background-color: var(--muxui-semantic-color-neutral-90) !important;
+    --message-bar-border-color: var(--muxui-semantic-color-neutral-80) !important;
+    --message-bar-border-radius: var(--muxui-reference-dimension-radius-s) !important;
+    --message-bar-icon-color: var(--muxui-semantic-color-neutral-5) !important;
+    --message-bar-text-color: var(--muxui-semantic-color-neutral-5) !important;
+    --button-background-color: var(--muxui-semantic-color-neutral-5) !important;
+    --button-background-color-hover: var(--muxui-semantic-color-neutral-10) !important;
+    --button-background-color-active: var(--muxui-semantic-color-neutral-16) !important;
     --button-background-color-ghost: transparent !important;
-    --button-background-color-ghost-hover: var(--neutral-80) !important;
-    --button-background-color-ghost-active: var(--neutral-70) !important;
+    --button-background-color-ghost-hover: var(--muxui-semantic-color-neutral-80) !important;
+    --button-background-color-ghost-active: var(--muxui-semantic-color-neutral-70) !important;
     --button-border-color: transparent !important;
     --button-border-color-hover: transparent !important;
     --button-border-color-active: transparent !important;
     --button-border-color-ghost: transparent !important;
     --button-border-color-ghost-hover: transparent !important;
     --button-border-color-ghost-active: transparent !important;
-    --button-text-color: var(--neutral-90) !important;
-    --button-text-color-hover: var(--neutral-90) !important;
-    --button-text-color-active: var(--neutral-90) !important;
-    --button-text-color-ghost: var(--neutral-5) !important;
-    --button-text-color-ghost-hover: var(--neutral-5) !important;
-    --button-text-color-ghost-active: var(--neutral-5) !important;
-    color: var(--neutral-5) !important;
+    --button-text-color: var(--muxui-semantic-color-neutral-90) !important;
+    --button-text-color-hover: var(--muxui-semantic-color-neutral-90) !important;
+    --button-text-color-active: var(--muxui-semantic-color-neutral-90) !important;
+    --button-text-color-ghost: var(--muxui-semantic-color-neutral-5) !important;
+    --button-text-color-ghost-hover: var(--muxui-semantic-color-neutral-5) !important;
+    --button-text-color-ghost-active: var(--muxui-semantic-color-neutral-5) !important;
+    color: var(--muxui-semantic-color-neutral-5) !important;
     border-inline-start: none !important;
-    box-shadow: var(--shadow-s) !important;
+    box-shadow: var(--muxui-reference-effect-shadow-s) !important;
   }
 
   notification-message button.notification-button {
-    color: var(--neutral-90) !important;
-    background-color: var(--neutral-5) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
+    background-color: var(--muxui-semantic-color-neutral-5) !important;
     border-color: transparent !important;
   }
 
   notification-message button.notification-button:not([disabled]):hover {
-    color: var(--neutral-90) !important;
-    background-color: var(--neutral-10) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
+    background-color: var(--muxui-semantic-color-neutral-10) !important;
     border-color: transparent !important;
   }
 
   notification-message button.notification-button:not([disabled]):hover:active,
   notification-message button.notification-button[open] {
-    color: var(--neutral-90) !important;
-    background-color: var(--neutral-16) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
+    background-color: var(--muxui-semantic-color-neutral-16) !important;
     border-color: transparent !important;
   }
 
   notification-message .notification-link {
-    color: var(--neutral-5) !important;
+    color: var(--muxui-semantic-color-neutral-5) !important;
   }
 
   notification-message .notification-link:hover {
-    color: var(--neutral-10) !important;
+    color: var(--muxui-semantic-color-neutral-10) !important;
   }
 
   /* ASRouter's app-menu default-browser nudge renders inside a shadow DOM
@@ -380,26 +380,26 @@
    * the upstream component can keep its structure while Bento supplies Mux UI
    * token colours. */
   #appMenu-menu-message > menu-message {
-    --background-color-information: var(--neutral-12) !important;
-    --text-color: var(--neutral-90) !important;
-    --button-background-color-primary: var(--color-60) !important;
-    --button-background-color-primary-hover: var(--color-50) !important;
-    --button-background-color-primary-active: var(--color-40) !important;
+    --background-color-information: var(--muxui-semantic-color-neutral-12) !important;
+    --text-color: var(--muxui-semantic-color-neutral-90) !important;
+    --button-background-color-primary: var(--muxui-semantic-color-color-60) !important;
+    --button-background-color-primary-hover: var(--muxui-semantic-color-color-50) !important;
+    --button-background-color-primary-active: var(--muxui-semantic-color-color-40) !important;
     --button-border-color-primary: transparent !important;
     --button-border-color-primary-hover: transparent !important;
     --button-border-color-primary-active: transparent !important;
-    --button-text-color-primary: var(--color-60-fg) !important;
-    --button-text-color-primary-hover: var(--color-50-fg) !important;
-    --button-text-color-primary-active: var(--color-40-fg) !important;
+    --button-text-color-primary: var(--muxui-semantic-color-color-60-fg) !important;
+    --button-text-color-primary-hover: var(--muxui-semantic-color-color-50-fg) !important;
+    --button-text-color-primary-active: var(--muxui-semantic-color-color-40-fg) !important;
     --button-background-color-ghost: transparent !important;
-    --button-background-color-ghost-hover: var(--neutral-16) !important;
-    --button-background-color-ghost-active: var(--neutral-20) !important;
+    --button-background-color-ghost-hover: var(--muxui-semantic-color-neutral-16) !important;
+    --button-background-color-ghost-active: var(--muxui-semantic-color-neutral-20) !important;
     --button-border-color-ghost: transparent !important;
     --button-border-color-ghost-hover: transparent !important;
     --button-border-color-ghost-active: transparent !important;
-    --button-text-color-ghost: var(--neutral-70) !important;
-    --button-text-color-ghost-hover: var(--neutral-90) !important;
-    --button-text-color-ghost-active: var(--neutral-90) !important;
+    --button-text-color-ghost: var(--muxui-semantic-color-neutral-70) !important;
+    --button-text-color-ghost-hover: var(--muxui-semantic-color-neutral-90) !important;
+    --button-text-color-ghost-active: var(--muxui-semantic-color-neutral-90) !important;
   }
 
   /* ─── macOS arrow-panel background fix ─────────────────────────
@@ -423,12 +423,12 @@
     --button-background-color-ghost-active: var(--arrowpanel-dimmed-further) !important;
     --button-background-color-ghost-disabled: transparent !important;
     --button-text-color-ghost: var(--arrowpanel-color) !important;
-    --button-text-color-ghost-hover: var(--neutral-16-fg) !important;
-    --button-text-color-ghost-active: var(--neutral-22-fg) !important;
-    --button-text-color-ghost-disabled: var(--neutral-50) !important;
+    --button-text-color-ghost-hover: var(--muxui-semantic-color-neutral-16-fg) !important;
+    --button-text-color-ghost-active: var(--muxui-semantic-color-neutral-22-fg) !important;
+    --button-text-color-ghost-disabled: var(--muxui-semantic-color-neutral-50) !important;
     --text-color: var(--arrowpanel-color) !important;
-    --text-color-deemphasized: var(--neutral-70) !important;
-    --text-color-disabled: var(--neutral-50) !important;
+    --text-color-deemphasized: var(--muxui-semantic-color-neutral-70) !important;
+    --text-color-disabled: var(--muxui-semantic-color-neutral-50) !important;
   }
 
   /* Native bookmark surfaces use a mix of toolbar menupopups, app-menu
@@ -461,18 +461,18 @@
     --panel-list-border-color: var(--arrowpanel-border-color) !important;
     --panel-list-border-radius: var(--arrowpanel-border-radius) !important;
     --menuitem-border-radius: var(--arrowpanel-menuitem-border-radius) !important;
-    --menuitem-icon-fill: var(--neutral-80) !important;
+    --menuitem-icon-fill: var(--muxui-semantic-color-neutral-80) !important;
     --button-background-color-ghost: transparent !important;
     --button-background-color-ghost-hover: var(--arrowpanel-dimmed) !important;
     --button-background-color-ghost-active: var(--arrowpanel-dimmed-further) !important;
     --button-background-color-ghost-disabled: transparent !important;
     --button-text-color-ghost: var(--arrowpanel-color) !important;
-    --button-text-color-ghost-hover: var(--neutral-16-fg) !important;
-    --button-text-color-ghost-active: var(--neutral-22-fg) !important;
-    --button-text-color-ghost-disabled: var(--neutral-50) !important;
+    --button-text-color-ghost-hover: var(--muxui-semantic-color-neutral-16-fg) !important;
+    --button-text-color-ghost-active: var(--muxui-semantic-color-neutral-22-fg) !important;
+    --button-text-color-ghost-disabled: var(--muxui-semantic-color-neutral-50) !important;
     --text-color: var(--arrowpanel-color) !important;
-    --text-color-deemphasized: var(--neutral-70) !important;
-    --text-color-disabled: var(--neutral-50) !important;
+    --text-color-deemphasized: var(--muxui-semantic-color-neutral-70) !important;
+    --text-color-disabled: var(--muxui-semantic-color-neutral-50) !important;
   }
 
   :is(
@@ -483,10 +483,10 @@
     menupopup[placespopup='true']
   )::part(content) {
     background: var(--arrowpanel-background) !important;
-    color: var(--neutral-16-fg) !important;
+    color: var(--muxui-semantic-color-neutral-16-fg) !important;
     border-color: var(--arrowpanel-border-color) !important;
     border-radius: var(--arrowpanel-border-radius) !important;
-    box-shadow: var(--shadow-l) !important;
+    box-shadow: var(--muxui-reference-effect-shadow-l) !important;
   }
 
   :is(
@@ -497,7 +497,7 @@
       menupopup[placespopup='true']
     )
     :is(menu, menuitem):not([disabled]) {
-    color: var(--neutral-22-fg) !important;
+    color: var(--muxui-semantic-color-neutral-22-fg) !important;
   }
 
   :is(
@@ -532,7 +532,7 @@
       menupopup[placespopup='true']
     )
     :is(menu, menuitem)[disabled] {
-    color: var(--neutral-50) !important;
+    color: var(--muxui-semantic-color-neutral-50) !important;
   }
 
   :is(
@@ -543,7 +543,7 @@
       menupopup[placespopup='true']
     )
     .menu-accel {
-    color: var(--neutral-70) !important;
+    color: var(--muxui-semantic-color-neutral-70) !important;
   }
 
   :is(
@@ -566,18 +566,18 @@
     appearance: none !important;
     background-color: transparent !important;
     color: var(--arrowpanel-color) !important;
-    font-family: var(--label-font-family) !important;
-    font-size: var(--label-m-font-size) !important;
-    font-weight: var(--label-font-weight) !important;
+    font-family: var(--muxui-semantic-typography-label-font-family) !important;
+    font-size: var(--muxui-semantic-typography-label-m-font-size) !important;
+    font-weight: var(--muxui-semantic-typography-label-font-weight) !important;
     --panel-background: var(--arrowpanel-background) !important;
     --panel-background-color: var(--arrowpanel-background) !important;
     --panel-color: var(--arrowpanel-color) !important;
     --panel-text-color: var(--arrowpanel-color) !important;
     --panel-border-color: var(--arrowpanel-border-color) !important;
     --panel-border-radius: var(--arrowpanel-border-radius) !important;
-    --panel-shadow: var(--shadow-l) !important;
+    --panel-shadow: var(--muxui-reference-effect-shadow-l) !important;
     --menuitem-border-radius: var(--arrowpanel-menuitem-border-radius) !important;
-    --menuitem-icon-fill: var(--neutral-80) !important;
+    --menuitem-icon-fill: var(--muxui-semantic-color-neutral-80) !important;
   }
 
   #sidebarMenu-popup::part(content),
@@ -585,15 +585,15 @@
     background: var(--arrowpanel-background) !important;
     border-color: var(--arrowpanel-border-color) !important;
     border-radius: var(--arrowpanel-border-radius) !important;
-    box-shadow: var(--shadow-l) !important;
+    box-shadow: var(--muxui-reference-effect-shadow-l) !important;
     color: var(--arrowpanel-color) !important;
   }
 
   #sidebarMenu-popup :is(menu, menuitem):not([disabled]) {
     color: var(--arrowpanel-color) !important;
-    font-family: var(--label-font-family) !important;
-    font-size: var(--label-m-font-size) !important;
-    font-weight: var(--label-font-weight) !important;
+    font-family: var(--muxui-semantic-typography-label-font-family) !important;
+    font-size: var(--muxui-semantic-typography-label-m-font-size) !important;
+    font-weight: var(--muxui-semantic-typography-label-font-weight) !important;
   }
 
   #sidebarMenu-popup :is(menu, menuitem)[_moz-menuactive]:not([disabled]) {
@@ -604,18 +604,18 @@
   #sidebarMenu-popup :is(menu, menuitem)[_moz-menuactive]:not([disabled]):active,
   #sidebarMenu-popup :is(menu, menuitem)[checked='true']:not([disabled]),
   #sidebarMenu-popup :is(menu, menuitem)[selected='true']:not([disabled]) {
-    background-color: var(--color-60) !important;
-    color: var(--color-60-fg) !important;
+    background-color: var(--muxui-semantic-color-color-60) !important;
+    color: var(--muxui-semantic-color-color-60-fg) !important;
   }
 
   #sidebarMenu-popup :is(menu, menuitem)[disabled] {
-    color: var(--neutral-50) !important;
+    color: var(--muxui-semantic-color-neutral-50) !important;
   }
 
   #sidebarMenu-popup :is(.menu-accel, .menu-iconic-accel) {
-    color: var(--neutral-70) !important;
-    font-family: var(--label-font-family) !important;
-    font-size: var(--label-s-font-size) !important;
+    color: var(--muxui-semantic-color-neutral-70) !important;
+    font-family: var(--muxui-semantic-typography-label-font-family) !important;
+    font-size: var(--muxui-semantic-typography-label-s-font-size) !important;
   }
 
   #sidebarMenu-popup
@@ -625,16 +625,14 @@
   }
 
   :host {
-    --field-min-height: var(--bento-sidebar-address-row-height-px, 32px) !important;
-    --field-padding-block: 0 !important;
-    --field-padding-inline: var(--space-2xs) !important;
-    --field-border-color: var(--neutral-18) !important;
-    --field-radius: var(--bento-sidebar-address-field-radius, var(--radius-s)) !important;
-    --field-bg: var(--neutral-5) !important;
-    --field-color: var(--neutral-90) !important;
-    --field-focus-border: var(--color-60) !important;
-    --field-focus-glow: inset 0 0 0 1px var(--field-focus-border) !important;
-    --field-placeholder-color: var(--neutral-50) !important;
+    --bento-sidebar-field-min-height: var(--bento-sidebar-address-row-height-px, 32px) !important;
+    --bento-sidebar-field-border-color: var(--muxui-semantic-color-neutral-18) !important;
+    --bento-sidebar-field-radius: var(--bento-sidebar-address-field-radius, var(--muxui-reference-dimension-radius-s)) !important;
+    --bento-sidebar-field-bg: var(--muxui-semantic-color-neutral-5) !important;
+    --bento-sidebar-field-color: var(--muxui-semantic-color-neutral-90) !important;
+    --bento-sidebar-field-focus-border: var(--muxui-semantic-color-color-60) !important;
+    --bento-sidebar-field-focus-glow: inset 0 0 0 1px var(--bento-sidebar-field-focus-border) !important;
+    --bento-sidebar-field-placeholder-color: var(--muxui-semantic-color-neutral-50) !important;
   }
 
   :is(
@@ -647,52 +645,42 @@
     sidebar-panel-header
   ) {
     color: var(--text-color) !important;
-    --field-min-height: var(--bento-sidebar-address-row-height-px, 32px) !important;
-    --field-padding-block: 0 !important;
-    --field-padding-inline: var(--space-2xs) !important;
-    --field-border-color: var(--neutral-18) !important;
-    --field-radius: var(--bento-sidebar-address-field-radius, var(--radius-s)) !important;
-    --field-bg: var(--neutral-5) !important;
-    --field-color: var(--neutral-90) !important;
-    --field-font-family: var(
-      --text-font-family,
-      -apple-system,
-      BlinkMacSystemFont,
-      'Segoe UI',
-      sans-serif
-    ) !important;
-    --field-font-size: var(--bento-tab-row-font-size, var(--text-xs-font-size)) !important;
-    --field-focus-border: var(--color-60) !important;
-    --field-focus-glow: inset 0 0 0 1px var(--field-focus-border) !important;
-    --field-placeholder-color: var(--neutral-50) !important;
-    --sidebar-background-color: var(--neutral-5) !important;
+    --bento-sidebar-field-min-height: var(--bento-sidebar-address-row-height-px, 32px) !important;
+    --bento-sidebar-field-border-color: var(--muxui-semantic-color-neutral-18) !important;
+    --bento-sidebar-field-radius: var(--bento-sidebar-address-field-radius, var(--muxui-reference-dimension-radius-s)) !important;
+    --bento-sidebar-field-bg: var(--muxui-semantic-color-neutral-5) !important;
+    --bento-sidebar-field-color: var(--muxui-semantic-color-neutral-90) !important;
+    --bento-sidebar-field-focus-border: var(--muxui-semantic-color-color-60) !important;
+    --bento-sidebar-field-focus-glow: inset 0 0 0 1px var(--bento-sidebar-field-focus-border) !important;
+    --bento-sidebar-field-placeholder-color: var(--muxui-semantic-color-neutral-50) !important;
+    --sidebar-background-color: var(--muxui-semantic-color-neutral-5) !important;
     --sidebar-text-color: var(--text-color) !important;
     --sidebar-box-color: var(--text-color) !important;
-    --sidebar-box-background: var(--neutral-10) !important;
-    --sidebar-box-border-color: var(--neutral-16) !important;
-    --button-background-color-primary: var(--color-60) !important;
-    --button-background-color-primary-hover: var(--color-50) !important;
-    --button-background-color-primary-active: var(--color-40) !important;
-    --button-text-color-primary: var(--color-60-fg) !important;
-    --button-text-color-primary-hover: var(--color-50-fg) !important;
-    --button-text-color-primary-active: var(--color-40-fg) !important;
+    --sidebar-box-background: var(--muxui-semantic-color-neutral-10) !important;
+    --sidebar-box-border-color: var(--muxui-semantic-color-neutral-16) !important;
+    --button-background-color-primary: var(--muxui-semantic-color-color-60) !important;
+    --button-background-color-primary-hover: var(--muxui-semantic-color-color-50) !important;
+    --button-background-color-primary-active: var(--muxui-semantic-color-color-40) !important;
+    --button-text-color-primary: var(--muxui-semantic-color-color-60-fg) !important;
+    --button-text-color-primary-hover: var(--muxui-semantic-color-color-50-fg) !important;
+    --button-text-color-primary-active: var(--muxui-semantic-color-color-40-fg) !important;
     --button-background-color-ghost: transparent !important;
-    --button-background-color-ghost-hover: var(--neutral-16) !important;
-    --button-background-color-ghost-active: var(--neutral-22) !important;
+    --button-background-color-ghost-hover: var(--muxui-semantic-color-neutral-16) !important;
+    --button-background-color-ghost-active: var(--muxui-semantic-color-neutral-22) !important;
     --button-background-color-ghost-disabled: transparent !important;
     --button-text-color-ghost: var(--text-color) !important;
-    --button-text-color-ghost-hover: var(--neutral-16-fg) !important;
-    --button-text-color-ghost-active: var(--neutral-22-fg) !important;
-    --button-text-color-ghost-disabled: var(--neutral-50) !important;
-    --input-bgcolor: var(--field-bg) !important;
-    --input-color: var(--field-color) !important;
-    --input-border-color: var(--field-border-color) !important;
-    --input-min-height: var(--field-min-height) !important;
-    --input-background-color: var(--field-bg) !important;
-    --input-text-color: var(--field-color) !important;
+    --button-text-color-ghost-hover: var(--muxui-semantic-color-neutral-16-fg) !important;
+    --button-text-color-ghost-active: var(--muxui-semantic-color-neutral-22-fg) !important;
+    --button-text-color-ghost-disabled: var(--muxui-semantic-color-neutral-50) !important;
+    --input-bgcolor: var(--bento-sidebar-field-bg) !important;
+    --input-color: var(--bento-sidebar-field-color) !important;
+    --input-border-color: var(--bento-sidebar-field-border-color) !important;
+    --input-min-height: var(--bento-sidebar-field-min-height) !important;
+    --input-background-color: var(--bento-sidebar-field-bg) !important;
+    --input-text-color: var(--bento-sidebar-field-color) !important;
     --input-border: 1px solid var(--input-border-color) !important;
-    --input-border-radius: var(--field-radius) !important;
-    --icon-color: var(--neutral-70) !important;
+    --input-border-radius: var(--bento-sidebar-field-radius) !important;
+    --icon-color: var(--muxui-semantic-color-neutral-70) !important;
   }
 
   /* The legacy History sidebar keeps Firefox's moz-input-search, whose shadow
@@ -705,52 +693,52 @@
     moz-input-search {
     box-sizing: border-box !important;
     width: 100% !important;
-    min-height: var(--field-min-height) !important;
-    color: var(--field-color) !important;
-    font: var(--text-font-weight) var(--text-l-font-size) / 1 var(--text-font-family) !important;
-    letter-spacing: var(--text-letter-spacing) !important;
-    --input-min-height: var(--field-min-height) !important;
-    --input-background-color: var(--field-bg) !important;
-    --input-text-color: var(--field-color) !important;
-    --input-border: 1px solid var(--field-border-color) !important;
-    --input-border-radius: var(--field-radius) !important;
-    --input-search-border-radius: var(--field-radius) !important;
+    min-height: var(--bento-sidebar-field-min-height) !important;
+    color: var(--bento-sidebar-field-color) !important;
+    font: var(--muxui-semantic-typography-text-font-weight) var(--muxui-semantic-typography-text-l-font-size) / 1 var(--muxui-semantic-typography-text-font-family) !important;
+    letter-spacing: var(--muxui-semantic-typography-text-letter-spacing) !important;
+    --input-min-height: var(--bento-sidebar-field-min-height) !important;
+    --input-background-color: var(--bento-sidebar-field-bg) !important;
+    --input-text-color: var(--bento-sidebar-field-color) !important;
+    --input-border: 1px solid var(--bento-sidebar-field-border-color) !important;
+    --input-border-radius: var(--bento-sidebar-field-radius) !important;
+    --input-search-border-radius: var(--bento-sidebar-field-radius) !important;
     --input-icon-size: var(--bento-icon-size-sm, 1rem) !important;
     --input-search-icon-size: var(--bento-icon-size-sm, 1rem) !important;
-    --space-medium: var(--space-2xs) !important;
-    --space-xxsmall: var(--space-2xs) !important;
-    --icon-color: var(--neutral-70) !important;
+    --space-medium: var(--muxui-reference-dimension-space-2xs) !important;
+    --space-xxsmall: var(--muxui-reference-dimension-space-2xs) !important;
+    --icon-color: var(--muxui-semantic-color-neutral-70) !important;
   }
 
   :host #input:is([type='search']) {
-    min-height: var(--field-min-height, var(--bento-sidebar-address-row-height-px, 32px)) !important;
-    border: 1px solid var(--field-border-color, var(--neutral-18)) !important;
+    min-height: var(--bento-sidebar-field-min-height, var(--bento-sidebar-address-row-height-px, 32px)) !important;
+    border: 1px solid var(--bento-sidebar-field-border-color, var(--muxui-semantic-color-neutral-18)) !important;
     border-radius: var(
-      --field-radius,
-      var(--bento-sidebar-address-field-radius, var(--radius-s))
+      --bento-sidebar-field-radius,
+      var(--bento-sidebar-address-field-radius, var(--muxui-reference-dimension-radius-s))
     ) !important;
-    background-color: var(--field-bg, var(--neutral-5)) !important;
-    color: var(--field-color, var(--neutral-90)) !important;
-    font: var(--text-font-weight) var(--text-l-font-size) / 1 var(--text-font-family) !important;
-    letter-spacing: var(--text-letter-spacing) !important;
-    fill: var(--neutral-70) !important;
+    background-color: var(--bento-sidebar-field-bg, var(--muxui-semantic-color-neutral-5)) !important;
+    color: var(--bento-sidebar-field-color, var(--muxui-semantic-color-neutral-90)) !important;
+    font: var(--muxui-semantic-typography-text-font-weight) var(--muxui-semantic-typography-text-l-font-size) / 1 var(--muxui-semantic-typography-text-font-family) !important;
+    letter-spacing: var(--muxui-semantic-typography-text-letter-spacing) !important;
+    fill: var(--muxui-semantic-color-neutral-70) !important;
   }
 
   :host #input:is([type='search'])::placeholder {
-    color: var(--field-placeholder-color, var(--neutral-50)) !important;
+    color: var(--bento-sidebar-field-placeholder-color, var(--muxui-semantic-color-neutral-50)) !important;
     opacity: 1 !important;
   }
 
   .sidebar-panel-heading {
     color: var(--text-color) !important;
-    font: var(--label-font-weight) var(--label-l-font-size) / 1 var(--label-font-family) !important;
-    letter-spacing: var(--label-letter-spacing) !important;
+    font: var(--muxui-semantic-typography-label-font-weight) var(--muxui-semantic-typography-label-l-font-size) / 1 var(--muxui-semantic-typography-label-font-family) !important;
+    letter-spacing: var(--muxui-semantic-typography-label-letter-spacing) !important;
   }
 
   .sidebar-panel-heading > h4 {
     display: flex !important;
     align-items: center !important;
-    margin-block: var(--space-2xs) !important;
+    margin-block: var(--muxui-reference-dimension-space-2xs) !important;
     color: inherit !important;
     font: inherit !important;
     letter-spacing: inherit !important;
@@ -768,11 +756,11 @@
     display: flex !important;
     align-items: center !important;
     -moz-box-align: center !important;
-    color: var(--neutral-90) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
     fill: currentColor !important;
-    font-family: var(--label-font-family) !important;
-    font-size: var(--label-l-font-size) !important;
-    font-weight: var(--label-font-weight) !important;
+    font-family: var(--muxui-semantic-typography-label-font-family) !important;
+    font-size: var(--muxui-semantic-typography-label-l-font-size) !important;
+    font-weight: var(--muxui-semantic-typography-label-font-weight) !important;
     line-height: 1 !important;
   }
 
@@ -802,14 +790,14 @@
     display: flex !important;
     align-items: center !important;
     font-family: var(
-      --text-font-family,
+      --muxui-semantic-typography-text-font-family,
       -apple-system,
       BlinkMacSystemFont,
       'Segoe UI',
       sans-serif
     ) !important;
-    font-size: var(--label-l-font-size) !important;
-    font-weight: var(--label-font-weight) !important;
+    font-size: var(--muxui-semantic-typography-label-l-font-size) !important;
+    font-weight: var(--muxui-semantic-typography-label-font-weight) !important;
     line-height: var(--bento-icon-size-sm, 1rem) !important;
   }
 
@@ -837,7 +825,7 @@
   }
 
   #bookmarksPanel #sidebar-search-container {
-    padding: var(--space-3xs) var(--space-3xs) var(--space-2xs) !important;
+    padding: var(--muxui-reference-dimension-space-3xs) var(--muxui-reference-dimension-space-3xs) var(--muxui-reference-dimension-space-2xs) !important;
   }
 
   #bookmarksPanel #sidebar-search-container > .bento-bookmarks-search-input {
@@ -850,45 +838,45 @@
     min-height: var(--bento-sidebar-address-row-height-px, 32px) !important;
     margin: 0 !important;
     padding-block: 0 !important;
-    padding-inline: calc(var(--space-2xs) + var(--bento-icon-size-sm, 1rem) + var(--space-3xs))
-      var(--space-2xs) !important;
-    border: 1px solid var(--neutral-18) !important;
-    border-radius: var(--bento-sidebar-address-field-radius, var(--radius-s)) !important;
-    background-color: var(--neutral-5) !important;
+    padding-inline: calc(var(--muxui-reference-dimension-space-2xs) + var(--bento-icon-size-sm, 1rem) + var(--muxui-reference-dimension-space-3xs))
+      var(--muxui-reference-dimension-space-2xs) !important;
+    border: 1px solid var(--muxui-semantic-color-neutral-18) !important;
+    border-radius: var(--bento-sidebar-address-field-radius, var(--muxui-reference-dimension-radius-s)) !important;
+    background-color: var(--muxui-semantic-color-neutral-5) !important;
     background-image: url(chrome://global/skin/icons/search-textbox.svg) !important;
-    background-position: var(--space-2xs) center !important;
+    background-position: var(--muxui-reference-dimension-space-2xs) center !important;
     background-repeat: no-repeat !important;
     background-size: var(--bento-icon-size-sm, 1rem) !important;
-    color: var(--neutral-90) !important;
-    font: var(--text-font-weight) var(--text-l-font-size) / 1 var(--text-font-family) !important;
-    letter-spacing: var(--text-letter-spacing) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
+    font: var(--muxui-semantic-typography-text-font-weight) var(--muxui-semantic-typography-text-l-font-size) / 1 var(--muxui-semantic-typography-text-font-family) !important;
+    letter-spacing: var(--muxui-semantic-typography-text-letter-spacing) !important;
     line-height: 1 !important;
     outline: none !important;
     -moz-context-properties: fill !important;
-    fill: var(--neutral-70) !important;
+    fill: var(--muxui-semantic-color-neutral-70) !important;
   }
 
   #bookmarksPanel #sidebar-search-container > .bento-bookmarks-search-input:focus {
-    border-color: var(--field-focus-border) !important;
-    box-shadow: var(--field-focus-glow) !important;
+    border-color: var(--bento-sidebar-field-focus-border, var(--muxui-field-focus-border)) !important;
+    box-shadow: var(--bento-sidebar-field-focus-glow, var(--muxui-field-focus-glow)) !important;
   }
 
   #bookmarksPanel #sidebar-search-container > .bento-bookmarks-search-input::placeholder {
-    color: var(--neutral-50) !important;
+    color: var(--muxui-semantic-color-neutral-50) !important;
     opacity: 1 !important;
   }
 
   .sidebar-panel {
-    background-color: var(--neutral-5) !important;
+    background-color: var(--muxui-semantic-color-neutral-5) !important;
   }
 
   #bookmarksPanel {
-    --sidebar-background-color: var(--neutral-10) !important;
-    background-color: var(--neutral-10) !important;
+    --sidebar-background-color: var(--muxui-semantic-color-neutral-10) !important;
+    background-color: var(--muxui-semantic-color-neutral-10) !important;
   }
 
   .sidebar-placesTree {
-    color: var(--neutral-16-fg) !important;
+    color: var(--muxui-semantic-color-neutral-16-fg) !important;
   }
 
   .sidebar-placesTreechildren::-moz-tree-cell-text,
@@ -898,11 +886,11 @@
   }
 
   .sidebar-placesTreechildren::-moz-tree-row(hover) {
-    background-color: var(--neutral-12) !important;
+    background-color: var(--muxui-semantic-color-neutral-12) !important;
   }
 
   .sidebar-placesTreechildren::-moz-tree-row(selected) {
-    background-color: var(--neutral-16) !important;
+    background-color: var(--muxui-semantic-color-neutral-16) !important;
   }
 
   .sidebar-placesTreechildren::-moz-tree-cell-text(selected),
@@ -912,13 +900,13 @@
   }
 
   .sidebar-placesTreechildren::-moz-tree-row(selected, focus) {
-    background-color: var(--color-60) !important;
+    background-color: var(--muxui-semantic-color-color-60) !important;
   }
 
   .sidebar-placesTreechildren::-moz-tree-cell-text(selected, focus),
   .sidebar-placesTreechildren::-moz-tree-image(selected, focus),
   .sidebar-placesTreechildren::-moz-tree-twisty(selected, focus) {
-    color: var(--color-60-fg) !important;
+    color: var(--muxui-semantic-color-color-60-fg) !important;
   }
 
   /* The URL bar search-engine menu is a toolbar menupopup, not an arrow
@@ -934,7 +922,7 @@
     --panel-color: var(--arrowpanel-color) !important;
     --panel-border-color: var(--arrowpanel-border-color) !important;
     --panel-border-radius: var(--arrowpanel-border-radius) !important;
-    --panel-shadow: var(--shadow-l) !important;
+    --panel-shadow: var(--muxui-reference-effect-shadow-l) !important;
     --panel-list-background-color: var(--arrowpanel-background) !important;
     --panel-list-color: var(--arrowpanel-color) !important;
     --panel-list-border-color: var(--arrowpanel-border-color) !important;
@@ -943,10 +931,10 @@
     --menuitem-border-radius: var(--arrowpanel-menuitem-border-radius) !important;
     --button-background-color-hover: var(--arrowpanel-dimmed) !important;
     --button-background-color-active: var(--arrowpanel-dimmed-further) !important;
-    --button-text-color-hover: var(--neutral-90) !important;
-    --button-text-color-active: var(--neutral-90) !important;
-    --button-text-color-disabled: var(--neutral-50) !important;
-    --text-color-deemphasized: var(--neutral-70) !important;
+    --button-text-color-hover: var(--muxui-semantic-color-neutral-90) !important;
+    --button-text-color-active: var(--muxui-semantic-color-neutral-90) !important;
+    --button-text-color-disabled: var(--muxui-semantic-color-neutral-50) !important;
+    --text-color-deemphasized: var(--muxui-semantic-color-neutral-70) !important;
   }
 
   .searchmode-switcher-panel::part(content) {
@@ -954,7 +942,7 @@
     color: var(--arrowpanel-color) !important;
     border-color: var(--arrowpanel-border-color) !important;
     border-radius: var(--arrowpanel-border-radius) !important;
-    box-shadow: var(--shadow-l) !important;
+    box-shadow: var(--muxui-reference-effect-shadow-l) !important;
   }
 
   .searchmode-switcher-panel > .searchmode-switcher-panel-list {
@@ -970,69 +958,69 @@
    * scoped to [customizing] so ordinary chrome keeps its existing layout. */
   :root[customizing] {
     --drag-drop-transition-duration: var(--muxui-semantic-motion-reveal-transition-duration) !important;
-    --font-weight-heading: var(--heading-font-weight) !important;
-    --font-weight-semibold: var(--heading-font-weight) !important;
-    --link-color: var(--color-70) !important;
-    --link-color-hover: var(--color-80) !important;
-    --link-color-active: var(--color-90) !important;
-    --toolbar-background-color: var(--neutral-5) !important;
-    --toolbar-text-color: var(--neutral-90) !important;
-    --panel-background-color: var(--neutral-10) !important;
-    --panel-background-color-dimmed: var(--neutral-16) !important;
-    --panel-background-color-dimmed-further: var(--neutral-22) !important;
-    --panel-border-color: var(--neutral-20) !important;
-    --panel-border-radius: var(--radius-l) !important;
-    --panel-box-shadow: var(--shadow-l) !important;
-    --panel-separator-color: var(--neutral-20) !important;
-    --panel-text-color: var(--neutral-90) !important;
-    --button-background-color: var(--neutral-12) !important;
-    --button-background-color-hover: var(--neutral-16) !important;
-    --button-background-color-active: var(--neutral-20) !important;
-    --button-border-color: var(--neutral-20) !important;
-    --button-border-color-hover: var(--neutral-24) !important;
-    --button-border-color-active: var(--neutral-30) !important;
-    --button-border-radius: var(--radius-s) !important;
-    --button-text-color: var(--neutral-90) !important;
-    --button-text-color-hover: var(--neutral-90) !important;
-    --button-text-color-active: var(--neutral-90) !important;
-    --button-background-color-primary: var(--color-60) !important;
-    --button-background-color-primary-hover: var(--color-50) !important;
-    --button-background-color-primary-active: var(--color-40) !important;
+    --font-weight-heading: var(--muxui-semantic-typography-heading-font-weight) !important;
+    --font-weight-semibold: var(--muxui-semantic-typography-heading-font-weight) !important;
+    --link-color: var(--muxui-semantic-color-color-70) !important;
+    --link-color-hover: var(--muxui-semantic-color-color-80) !important;
+    --link-color-active: var(--muxui-semantic-color-color-90) !important;
+    --toolbar-background-color: var(--muxui-semantic-color-neutral-5) !important;
+    --toolbar-text-color: var(--muxui-semantic-color-neutral-90) !important;
+    --panel-background-color: var(--muxui-semantic-color-neutral-10) !important;
+    --panel-background-color-dimmed: var(--muxui-semantic-color-neutral-16) !important;
+    --panel-background-color-dimmed-further: var(--muxui-semantic-color-neutral-22) !important;
+    --panel-border-color: var(--muxui-semantic-color-neutral-20) !important;
+    --panel-border-radius: var(--muxui-reference-dimension-radius-l) !important;
+    --panel-box-shadow: var(--muxui-reference-effect-shadow-l) !important;
+    --panel-separator-color: var(--muxui-semantic-color-neutral-20) !important;
+    --panel-text-color: var(--muxui-semantic-color-neutral-90) !important;
+    --button-background-color: var(--muxui-semantic-color-neutral-12) !important;
+    --button-background-color-hover: var(--muxui-semantic-color-neutral-16) !important;
+    --button-background-color-active: var(--muxui-semantic-color-neutral-20) !important;
+    --button-border-color: var(--muxui-semantic-color-neutral-20) !important;
+    --button-border-color-hover: var(--muxui-semantic-color-neutral-24) !important;
+    --button-border-color-active: var(--muxui-semantic-color-neutral-30) !important;
+    --button-border-radius: var(--muxui-reference-dimension-radius-s) !important;
+    --button-text-color: var(--muxui-semantic-color-neutral-90) !important;
+    --button-text-color-hover: var(--muxui-semantic-color-neutral-90) !important;
+    --button-text-color-active: var(--muxui-semantic-color-neutral-90) !important;
+    --button-background-color-primary: var(--muxui-semantic-color-color-60) !important;
+    --button-background-color-primary-hover: var(--muxui-semantic-color-color-50) !important;
+    --button-background-color-primary-active: var(--muxui-semantic-color-color-40) !important;
     --button-border-color-primary: transparent !important;
     --button-border-color-primary-hover: transparent !important;
     --button-border-color-primary-active: transparent !important;
-    --button-text-color-primary: var(--color-60-fg) !important;
-    --button-text-color-primary-hover: var(--color-50-fg) !important;
-    --button-text-color-primary-active: var(--color-40-fg) !important;
+    --button-text-color-primary: var(--muxui-semantic-color-color-60-fg) !important;
+    --button-text-color-primary-hover: var(--muxui-semantic-color-color-50-fg) !important;
+    --button-text-color-primary-active: var(--muxui-semantic-color-color-40-fg) !important;
     --default-focusring: var(--default-focusring-width) solid var(--focus-outline-color) !important;
   }
 
   #customization-container {
-    background-color: var(--neutral-5) !important;
-    color: var(--neutral-90) !important;
+    background-color: var(--muxui-semantic-color-neutral-5) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
   }
 
   #customization-content-container,
   #customization-palette-container,
   #customization-palette {
-    background-color: var(--neutral-5) !important;
-    color: var(--neutral-90) !important;
+    background-color: var(--muxui-semantic-color-neutral-5) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
   }
 
   #customization-header,
   #customization-panelHeader {
-    color: var(--neutral-90) !important;
-    font-family: var(--label-font-family) !important;
-    font-weight: var(--heading-font-weight) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
+    font-family: var(--muxui-semantic-typography-label-font-family) !important;
+    font-weight: var(--muxui-semantic-typography-heading-font-weight) !important;
   }
 
   #customization-panelDescription {
-    color: var(--neutral-70) !important;
-    font-family: var(--text-font-family) !important;
+    color: var(--muxui-semantic-color-neutral-70) !important;
+    font-family: var(--muxui-semantic-typography-text-font-family) !important;
   }
 
   #customization-panel-container {
-    --bento-customization-panel-shadow-gutter: var(--space-2xl);
+    --bento-customization-panel-shadow-gutter: var(--muxui-reference-dimension-space-2xl);
 
     overflow: visible !important;
     padding-block: 0 var(--bento-customization-panel-shadow-gutter) !important;
@@ -1047,11 +1035,11 @@
   }
 
   #customization-footer {
-    background-color: var(--neutral-5) !important;
-    border-top: 1px solid var(--neutral-16) !important;
-    color: var(--neutral-90) !important;
-    column-gap: var(--space-xs) !important;
-    row-gap: var(--space-3xs) !important;
+    background-color: var(--muxui-semantic-color-neutral-5) !important;
+    border-top: 1px solid var(--muxui-semantic-color-neutral-16) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
+    column-gap: var(--muxui-reference-dimension-space-xs) !important;
+    row-gap: var(--muxui-reference-dimension-space-3xs) !important;
   }
 
   #customization-footer > :is(.footer-button, .customization-checkbox, .customization-link) {
@@ -1059,32 +1047,32 @@
   }
 
   #customization-footer > .customization-link {
-    color: var(--color-70) !important;
+    color: var(--muxui-semantic-color-color-70) !important;
   }
 
   #customization-footer > .customization-link:hover {
-    color: var(--color-80) !important;
+    color: var(--muxui-semantic-color-color-80) !important;
   }
 
   #customization-footer > .customization-link:active {
-    color: var(--color-90) !important;
+    color: var(--muxui-semantic-color-color-90) !important;
   }
 
   #customization-panelWrapper > .panel-arrowcontent {
-    background: var(--neutral-10) !important;
-    border: 1px solid var(--neutral-20) !important;
-    border-radius: var(--radius-l) !important;
-    box-shadow: var(--shadow-l) !important;
-    color: var(--neutral-90) !important;
+    background: var(--muxui-semantic-color-neutral-10) !important;
+    border: 1px solid var(--muxui-semantic-color-neutral-20) !important;
+    border-radius: var(--muxui-reference-dimension-radius-l) !important;
+    box-shadow: var(--muxui-reference-effect-shadow-l) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
   }
 
   #customization-panelWrapper > .panel-arrowbox > .panel-arrow[side='top'] {
-    fill: var(--neutral-10) !important;
-    stroke: var(--neutral-20) !important;
+    fill: var(--muxui-semantic-color-neutral-10) !important;
+    stroke: var(--muxui-semantic-color-neutral-20) !important;
   }
 
   #customization-panelHolder > #widget-overflow-fixed-list:not(:empty) {
-    border-top: 1px solid var(--neutral-20) !important;
+    border-top: 1px solid var(--muxui-semantic-color-neutral-20) !important;
   }
 
   #customization-panelHolder > #widget-overflow-fixed-list::before {
@@ -1092,22 +1080,22 @@
   }
 
   toolbarpaletteitem[place='palette'] {
-    color: var(--neutral-80) !important;
-    font: var(--text-font-weight) var(--text-l-font-size) / var(--text-line-height)
-      var(--text-font-family) !important;
+    color: var(--muxui-semantic-color-neutral-80) !important;
+    font: var(--muxui-semantic-typography-text-font-weight) var(--muxui-semantic-typography-text-l-font-size) / var(--muxui-semantic-typography-text-line-height)
+      var(--muxui-semantic-typography-text-font-family) !important;
   }
 
   toolbarpaletteitem[place='palette']::after {
-    color: var(--neutral-80) !important;
+    color: var(--muxui-semantic-color-neutral-80) !important;
   }
 
   toolbarpaletteitem[place='palette']:hover,
   toolbarpaletteitem[place='palette']:focus-visible {
-    color: var(--neutral-90) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
   }
 
   toolbarpaletteitem[place='palette'] > toolbarspring {
-    outline-color: var(--neutral-50) !important;
+    outline-color: var(--muxui-semantic-color-neutral-50) !important;
   }
 
   toolbarpaletteitem[place='palette'] > :is(toolbarbutton, toolbaritem),
@@ -1120,8 +1108,8 @@
   toolbarpaletteitem[mousedown] > #search-container > #searchbar,
   toolbarpaletteitem[mousedown] .urlbar-background {
     box-shadow:
-      inset 0 0 0 1px var(--color-60),
-      var(--shadow-s) !important;
+      inset 0 0 0 1px var(--muxui-semantic-color-color-60),
+      var(--muxui-reference-effect-shadow-s) !important;
     outline: none !important;
   }
 
@@ -1151,18 +1139,18 @@
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    gap: var(--space-3xs) !important;
+    gap: var(--muxui-reference-dimension-space-3xs) !important;
     width: fit-content !important;
     min-width: 0 !important;
     min-height: 2rem !important;
-    padding: var(--space-3xs) var(--space-2xs) !important;
+    padding: var(--muxui-reference-dimension-space-3xs) var(--muxui-reference-dimension-space-2xs) !important;
     appearance: none !important;
     -moz-appearance: none !important;
     border: 1px solid var(--button-border-color) !important;
-    border-radius: var(--radius-s) !important;
-    font-family: var(--label-font-family) !important;
-    font-size: var(--label-m-font-size) !important;
-    font-weight: var(--label-font-weight) !important;
+    border-radius: var(--muxui-reference-dimension-radius-s) !important;
+    font-family: var(--muxui-semantic-typography-label-font-family) !important;
+    font-size: var(--muxui-semantic-typography-label-m-font-size) !important;
+    font-weight: var(--muxui-semantic-typography-label-font-weight) !important;
     line-height: 1 !important;
     outline: none !important;
     text-decoration: none !important;
@@ -1178,8 +1166,8 @@
   #customization-reset-button:focus-visible,
   #customization-done-button:focus-visible {
     box-shadow:
-      0 0 0 0.125rem var(--neutral-100),
-      0 0 0 0.25rem var(--focus-ring-color) !important;
+      0 0 0 0.125rem var(--muxui-semantic-color-neutral-100),
+      0 0 0 0.25rem var(--muxui-focus-ring-color) !important;
   }
 
   #customization-reset-button[disabled],
@@ -1194,93 +1182,93 @@
   }
 
   #customization-reset-button {
-    color: var(--neutral-90) !important;
-    background-color: var(--neutral-14) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
+    background-color: var(--muxui-semantic-color-neutral-14) !important;
     border-color: transparent !important;
   }
 
   #customization-reset-button:not([disabled]):hover {
-    color: var(--neutral-90) !important;
-    background-color: var(--neutral-18) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
+    background-color: var(--muxui-semantic-color-neutral-18) !important;
     border-color: transparent !important;
   }
 
   #customization-reset-button:not([disabled]):hover:active,
   #customization-reset-button[open] {
-    color: var(--neutral-90) !important;
-    background-color: var(--neutral-22) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
+    background-color: var(--muxui-semantic-color-neutral-22) !important;
     border-color: transparent !important;
   }
 
   #customization-footer > .customization-checkbox {
-    color: var(--neutral-90) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
   }
 
   #customization-footer > .customization-checkbox[disabled] {
-    color: var(--neutral-50) !important;
+    color: var(--muxui-semantic-color-neutral-50) !important;
   }
 
   #customization-footer > .customization-checkbox .checkbox-check:not([native]) {
-    background-color: var(--neutral-12) !important;
-    border-color: var(--neutral-24) !important;
+    background-color: var(--muxui-semantic-color-neutral-12) !important;
+    border-color: var(--muxui-semantic-color-neutral-24) !important;
   }
 
   #customization-done-button {
     min-height: 2.25rem !important;
-    color: var(--color-60-fg) !important;
-    background-color: var(--color-60) !important;
+    color: var(--muxui-semantic-color-color-60-fg) !important;
+    background-color: var(--muxui-semantic-color-color-60) !important;
     border-color: transparent !important;
   }
 
   #customization-done-button:not([disabled]):hover {
-    color: var(--color-50-fg) !important;
-    background-color: var(--color-50) !important;
+    color: var(--muxui-semantic-color-color-50-fg) !important;
+    background-color: var(--muxui-semantic-color-color-50) !important;
     border-color: transparent !important;
   }
 
   #customization-done-button:not([disabled]):hover:active,
   #customization-done-button[open] {
-    color: var(--color-40-fg) !important;
-    background-color: var(--color-40) !important;
+    color: var(--muxui-semantic-color-color-40-fg) !important;
+    background-color: var(--muxui-semantic-color-color-40) !important;
     border-color: transparent !important;
   }
 
   :is(#customization-toolbar-menu, #customization-uidensity-menu) {
-    --panel-background: var(--neutral-10) !important;
-    --panel-background-color: var(--neutral-10) !important;
-    --panel-border-color: var(--neutral-20) !important;
-    --panel-border-radius: var(--radius-m) !important;
-    --panel-text-color: var(--neutral-90) !important;
-    --menuitem-border-radius: var(--radius-s) !important;
+    --panel-background: var(--muxui-semantic-color-neutral-10) !important;
+    --panel-background-color: var(--muxui-semantic-color-neutral-10) !important;
+    --panel-border-color: var(--muxui-semantic-color-neutral-20) !important;
+    --panel-border-radius: var(--muxui-reference-dimension-radius-m) !important;
+    --panel-text-color: var(--muxui-semantic-color-neutral-90) !important;
+    --menuitem-border-radius: var(--muxui-reference-dimension-radius-s) !important;
   }
 
   :is(#customization-toolbar-menu, #customization-uidensity-menu)::part(content) {
-    background: var(--neutral-10) !important;
-    border-color: var(--neutral-20) !important;
-    border-radius: var(--radius-m) !important;
-    box-shadow: var(--shadow-l) !important;
-    color: var(--neutral-90) !important;
+    background: var(--muxui-semantic-color-neutral-10) !important;
+    border-color: var(--muxui-semantic-color-neutral-20) !important;
+    border-radius: var(--muxui-reference-dimension-radius-m) !important;
+    box-shadow: var(--muxui-reference-effect-shadow-l) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
   }
 
   .customization-uidensity-menuitem {
-    color: var(--neutral-90) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
   }
 
   .customization-uidensity-menuitem:hover,
   .customization-uidensity-menuitem:focus-visible {
-    background-color: var(--neutral-16) !important;
-    color: var(--neutral-90) !important;
+    background-color: var(--muxui-semantic-color-neutral-16) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
   }
 
   .customization-uidensity-menuitem:hover:active,
   .customization-uidensity-menuitem[active='true'] {
-    background-color: var(--neutral-20) !important;
-    color: var(--neutral-90) !important;
+    background-color: var(--muxui-semantic-color-neutral-20) !important;
+    color: var(--muxui-semantic-color-neutral-90) !important;
   }
 
   ::selection {
-    background-color: var(--color-60) !important;
-    color: var(--color-60-fg) !important;
+    background-color: var(--muxui-semantic-color-color-60) !important;
+    color: var(--muxui-semantic-color-color-60-fg) !important;
   }
 }
 
@@ -1288,7 +1276,7 @@
   /* The native tab strip's overflow arrows follow the toolbar icon fill through a carrier the mode
    * flip fade can animate (see @property --bento-arrow-fill in bento-shell-mount.css). */
   #tabbrowser-arrowscrollbox {
-    --bento-arrow-fill: var(--neutral-80);
+    --bento-arrow-fill: var(--muxui-semantic-color-neutral-80);
     --toolbarbutton-icon-fill: var(--bento-arrow-fill);
   }
 }

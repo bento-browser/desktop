@@ -28,7 +28,7 @@ function SidebarFrame({
         width: collapsed ? COLLAPSED_SIDEBAR_WIDTH : 300,
         boxSizing: 'border-box',
         backgroundColor: 'var(--bento-brand-bg)',
-        padding: collapsed ? '0 var(--bento-sidebar-collapsed-inline-padding)' : 'var(--space-xs)',
+        padding: collapsed ? '0 var(--bento-sidebar-collapsed-inline-padding)' : 'var(--muxui-reference-dimension-space-xs)',
         display: collapsed ? 'flex' : undefined,
         justifyContent: collapsed ? 'center' : undefined,
       }}

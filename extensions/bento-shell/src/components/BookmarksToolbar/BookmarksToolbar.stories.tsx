@@ -36,7 +36,7 @@ function Row({ width, children }: { width: number; children: ReactNode }) {
         height: 30,
         display: 'flex',
         overflow: 'clip',
-        borderRadius: 'var(--radius-l)',
+        borderRadius: 'var(--muxui-reference-dimension-radius-l)',
         background: 'var(--bento-bookmarks-toolbar-fill)',
       }}
     >

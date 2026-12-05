@@ -16,9 +16,8 @@
  *
  * Default is Mux's Harbour preset under Bento's id. This file may declare only
  * Harbour's ladders, each with Harbour's value in @muxui/react/themes-apca.css
- * (scripts/default-theme.mjs; the sync fails otherwise). Text colours and the
- * --neutral-default and --*-color aliases come from the generated rules: the
- * sync copies Harbour's APCA text colours into them.
+ * (scripts/default-theme.mjs; the sync fails otherwise). Text colours come from
+ * the generated rules: the sync copies Harbour's APCA text colours into them.
  */
 
 :root {

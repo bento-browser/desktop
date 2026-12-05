@@ -57,13 +57,6 @@ test('rejects every bypass of the Harbour ladders and text colours', () => {
       `html[data-bento-theme='default']:not([data-color-mode='dark']) { --brand-60: #ff0000; }`,
       /html\[.*--brand-60 #ff0000/,
     ],
-    // Legacy text colour names the token bridge maps to the same roles.
-    [
-      `html[data-bento-theme='default'] { --color-50-fg: var(--color-5); }`,
-      /--color-50-fg sets a text colour/,
-    ],
-    [`:root { --neutral-60-fg: #000000; }`, /--neutral-60-fg sets a text colour/],
-    [`:root { --neutral-default-60-fg: #000000; }`, /--neutral-default-60-fg sets a text colour/],
     // Any other role, alias or property, which is not a ladder token.
     [
       `:root { --muxui-semantic-action-foreground: #000000; }`,

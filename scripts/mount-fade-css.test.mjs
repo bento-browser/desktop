@@ -275,7 +275,7 @@ test('the native tab strip arrows take their icon fill from the registered carri
     ({ selector }) => selector === '#tabbrowser-arrowscrollbox',
   );
   assert.ok(rule, 'the arrowscrollbox rule is missing');
-  assert.match(rule.body, /--bento-arrow-fill:\s*var\(--neutral-80\)\s*;/);
+  assert.match(rule.body, /--bento-arrow-fill:\s*var\(--muxui-semantic-color-neutral-80\)\s*;/);
   assert.match(rule.body, /--toolbarbutton-icon-fill:\s*var\(--bento-arrow-fill\)\s*;/);
 });
 

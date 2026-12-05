@@ -1,55 +1,16 @@
 /*
  * Bento token layer — extends the public Mux CSS custom properties with
- * Bento-specific ones. The short names below are the compatibility surface
- * used by existing Bento CSS while the generated preset index supplies their
- * public-Mux values.
- *
- * Mux reference ramps retain the 5/10/20/30/40/50/60/70/80/90/100 scale.
- * The bridge also preserves Bento's legacy aliases such as --neutral-N,
- * --color-N, --brand-N, and the component role names used by native chrome.
+ * Bento-specific ones (--bento-*). Bento CSS reads the public Mux tokens
+ * (--muxui-*) directly; there is no short-name alias layer.
  */
 @layer bento.tokens {
   :root {
-    /* The unscoped Bento shell uses the cool public Mux neutral family. A
-       scoped Default preset is intentionally unlayered and reasserts Bento's
-       measured warm ladder, so this fallback must not replace that source. */
-    --neutral-default-5: var(--neutral-cool-5);
-    --neutral-default-10: var(--neutral-cool-10);
-    --neutral-default-12: var(--neutral-cool-12);
-    --neutral-default-14: var(--neutral-cool-14);
-    --neutral-default-16: var(--neutral-cool-16);
-    --neutral-default-18: var(--neutral-cool-18);
-    --neutral-default-20: var(--neutral-cool-20);
-    --neutral-default-22: var(--neutral-cool-22);
-    --neutral-default-24: var(--neutral-cool-24);
-    --neutral-default-26: var(--neutral-cool-26);
-    --neutral-default-28: var(--neutral-cool-28);
-    --neutral-default-30: var(--neutral-cool-30);
-    --neutral-default-40: var(--neutral-cool-40);
-    --neutral-default-50: var(--neutral-cool-50);
-    --neutral-default-60: var(--neutral-cool-60);
-    --neutral-default-70: var(--neutral-cool-70);
-    --neutral-default-80: var(--neutral-cool-80);
-    --neutral-default-82: var(--neutral-cool-82);
-    --neutral-default-84: var(--neutral-cool-84);
-    --neutral-default-86: var(--neutral-cool-86);
-    --neutral-default-88: var(--neutral-cool-88);
-    --neutral-default-90: var(--neutral-cool-90);
-    --neutral-default-92: var(--neutral-cool-92);
-    --neutral-default-94: var(--neutral-cool-94);
-    --neutral-default-96: var(--neutral-cool-96);
-    --neutral-default-98: var(--neutral-cool-98);
-    --neutral-default-100: var(--neutral-cool-100);
-
-    /* Workspace accent — derived from the legacy aliases emitted by the
-       public Mux bridge. Workspace theme presets (see theme/presets/<id>.css)
-       redefine --brand-* under [data-bento-theme="<id>"] scopes, so
-       this token automatically retunes per active workspace via the
-       [data-bento-theme] re-link rule below.
-       Root declaration covers the no-theme case (e.g. Ladle previews
-       and the brief window before useWorkspaceTheme runs). */
-    --bento-workspace-accent: var(--color-60);
-    --bento-workspace-accent-fg: var(--color-60-fg);
+    /* Workspace accent: the theme's Mux color-60 step. It retunes per workspace through
+       the [data-bento-theme] re-link rule below. The root declaration covers the
+       no-theme case (e.g. Ladle previews and the brief window before
+       useWorkspaceTheme runs). */
+    --bento-workspace-accent: var(--muxui-semantic-color-color-60);
+    --bento-workspace-accent-fg: var(--muxui-semantic-color-color-60-fg);
 
     /* Vertical tab strip dimensions. -min/-max bound the user-resizable
        expanded sidebar; -collapsed is the fixed narrow-rail width when
@@ -61,13 +22,13 @@
     /* Sidebar list rows (tabs, folders, pinned) stack flush, with no gap: the pointer
        goes from one row's hover straight into the next. A row's slot is its height plus
        this padding above and below, and the row's box (its hover and active fill) fills
-       the slot. calc(var(--space-4xs) / 2) gives the former 0.325rem between-rows gap
+       the slot. calc(var(--muxui-reference-dimension-space-4xs) / 2) gives the former 0.325rem between-rows gap
        back as padding. Keep a unit on the zero: calc() rejects a bare 0 in a sum. */
     --bento-tab-row-padding-block: 0rem;
     --bento-tab-row-slot-height: calc(
       var(--bento-tab-row-height) + 2 * var(--bento-tab-row-padding-block)
     );
-    --bento-tab-row-font-size: var(--text-xs-font-size);
+    --bento-tab-row-font-size: var(--muxui-semantic-typography-text-xs-font-size);
     /* Descender room for single-line text that clips (overflow hidden for the ellipsis) at
        line-height 1: Inter's g, j, p, q and y reach below that line box. A clipping text box
        takes it as padding-block-end and gives it back as an equal negative margin-block-end,
@@ -95,7 +56,7 @@
     --bento-tab-list-search-result-height-with-domain: 2.75rem;
     --bento-tab-list-search-result-line-gap: 0.25rem;
     --bento-tab-list-search-domain-font-size: var(--muxui-semantic-typography-badge-size);
-    --bento-tab-folder-indent: var(--space-s);
+    --bento-tab-folder-indent: var(--muxui-reference-dimension-space-s);
     /* TabRow hover actions: an inset, then one Mux IconButton size="sm" per
        action (Convert to panel, Close; the active row hides Convert). TabRow
        masks the title by the same width and fade, so these must track the real
@@ -106,10 +67,10 @@
     --bento-tab-row-actions-fade: var(--muxui-semantic-layout-inset-medium);
     /* A sleeping (discarded) tab's favicon, also shown in grayscale. */
     --bento-tab-row-sleeping-favicon-opacity: 0.3;
-    --bento-sidebar-inline-padding: var(--space-3xs);
-    --bento-sidebar-collapsed-inline-padding: var(--space-2xs);
+    --bento-sidebar-inline-padding: var(--muxui-reference-dimension-space-3xs);
+    --bento-sidebar-collapsed-inline-padding: var(--muxui-reference-dimension-space-2xs);
     --bento-sidebar-collapsed-control-size: var(--bento-tab-row-height);
-    --bento-pinned-panels-button-size: var(--space-l);
+    --bento-pinned-panels-button-size: var(--muxui-reference-dimension-space-l);
     --bento-pinned-panels-favicon-size: var(--bento-control-size-sm);
     --bento-pinned-panels-rail-width: var(--bento-pinned-panels-button-size);
     --bento-tab-strip-width-min: 200px;
@@ -126,7 +87,7 @@
     /* Brand background. Matches the chrome's --toolbox-bgcolor, top
        toolbar, sidebar, and window background. Auto-flips with
        data-color-mode through the public Mux mode projection. */
-    --bento-brand-bg: var(--neutral-5);
+    --bento-brand-bg: var(--muxui-semantic-color-neutral-5);
 
     /* The toolbar's main surface: the top toolbar and the gap around the page. The
        collapsed rail takes it as well (the shell's rail look, chrome's rail-coloured
@@ -214,8 +175,8 @@
       (var(--bento-tab-strip-width-collapsed) - var(--bento-private-band-icon-size)) / 2
     );
     --bento-private-note-width: 14.5rem;
-    /* Where the main panels start below the toolbar: chrome's gutter token (--space-3xs, which is
-       the Mux space-3xs reference dimension; rounded like the no-panels frame margin) at
+    /* Where the main panels start below the toolbar: chrome's gutter token (the Mux space-3xs
+       reference dimension; rounded like the no-panels frame margin) at
        chrome's rem, not the shell's. Chrome stamps its root font size on a private window's
        sidebar frame (#bentoChromeRem) and boot.js turns it into this scale (chrome's rem over
        the shell's); 0 elsewhere, so the inset is 0. The Private band's slot pads by the inset. */
@@ -247,7 +208,7 @@
     --bento-workspace-icon-picker-clear-offset: -0.375rem;
     --bento-workspace-theme-picker-trigger-width: 10rem;
     --bento-workspace-theme-picker-popup-width: 17.5rem;
-    --bento-workspace-theme-picker-popup-max-inline: calc(100vw - var(--space-m));
+    --bento-workspace-theme-picker-popup-max-inline: calc(100vw - var(--muxui-reference-dimension-space-m));
     --bento-workspace-theme-picker-list-max-block: 15rem;
     --bento-workspace-theme-picker-option-block-size: 3rem;
     --bento-workspace-theme-picker-swatch-size: 1.125rem;
@@ -264,7 +225,7 @@
     --bento-sidebar-rail-fold: 0.75rem;
     --bento-sidebar-address-chevron-size: 0.75rem;
     --bento-sidebar-address-button-size: 1.5rem;
-    --bento-sidebar-address-field-radius: var(--radius-s);
+    --bento-sidebar-address-field-radius: var(--muxui-reference-dimension-radius-s);
 
     /* Welcome overlay (src/welcome). Dialog: the frame, then the gap kept to the
        viewport edge (-compact is the narrow-window gap). Inside: the text
@@ -332,7 +293,7 @@
     --bento-bookmark-popup-menu-max-width: 21.25rem;
     --bento-bookmarks-toolbar-button-max-width: 9.375rem;
     /* The Bento bookmarks toolbar strip: a translucent tint over whatever sits behind it (the brand
-       background), weighted to read like the --neutral-18 fill it replaced. */
+       background), weighted to read like the neutral-18 fill it replaced. */
     --bento-bookmarks-toolbar-fill: color-mix(in srgb, var(--muxui-semantic-color-neutral-90) 12%, transparent);
     /* The Bookmarks manager's other neutral fills that sit on a surface (the view, and the popup's
        form): translucent tints of the semantic neutral, like the strip above, each weighted to read
@@ -356,25 +317,25 @@
     --bento-font-system: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 
     /* Plain new-panel page (src/panel-newtab). It loads no Mux stylesheet and
-       resolves these roles through the generated preset bridge. */
+       resolves these roles through the generated Default theme's Mux tokens. */
     --bento-panel-newtab-padding: 1.25rem;
     --bento-panel-newtab-gap: 0.625rem;
-    --bento-panel-newtab-title-color: var(--neutral-90);
-    --bento-panel-newtab-surface-color: var(--neutral-80);
-    --bento-panel-newtab-line-height: var(--body-line-height);
+    --bento-panel-newtab-title-color: var(--muxui-semantic-color-neutral-90);
+    --bento-panel-newtab-surface-color: var(--muxui-semantic-color-neutral-80);
+    --bento-panel-newtab-line-height: var(--muxui-semantic-typography-body-line-height);
     --bento-panel-newtab-mark-size: 2.1875rem;
-    --bento-panel-newtab-mark-radius: var(--radius-m);
+    --bento-panel-newtab-mark-radius: var(--muxui-reference-dimension-radius-m);
     --bento-panel-newtab-mark-font-size: 1.09375rem;
-    --bento-panel-newtab-mark-font-weight: var(--heading-weight);
+    --bento-panel-newtab-mark-font-weight: var(--muxui-semantic-typography-heading-weight);
     --bento-panel-newtab-title-font-family: 'Inter', sans-serif;
     --bento-panel-newtab-title-font-size: 0.78125rem;
     --bento-panel-newtab-title-font-weight: 650;
 
     /* Surfaces — translucent overlays used for hover/active states on top
-       of the brand background. Tinting --neutral-90 keeps the overlay
+       of the brand background. Tinting the neutral-90 step keeps the overlay
        neutral-tone-aware when the public Mux palette flips. */
-    --bento-surface-hover: color-mix(in srgb, var(--neutral-90) 8%, transparent);
-    --bento-surface-active: color-mix(in srgb, var(--neutral-90) 16%, transparent);
+    --bento-surface-hover: color-mix(in srgb, var(--muxui-semantic-color-neutral-90) 8%, transparent);
+    --bento-surface-active: color-mix(in srgb, var(--muxui-semantic-color-neutral-90) 16%, transparent);
 
     /* Solid composite of the hover surface painted over --bento-brand-bg.
        Use it where you need an OPAQUE color that visually matches the
@@ -387,13 +348,13 @@
     --bento-surface-hover-solid: color-mix(
       in srgb,
       var(--bento-brand-bg) 92%,
-      var(--neutral-90) 8%
+      var(--muxui-semantic-color-neutral-90) 8%
     );
 
     /* Borders. Hairline width is a CSS convention; consumers write
        `1px solid var(--bento-border-color-subtle)`. */
     --bento-border-color-subtle: color-mix(in srgb, currentColor 10%, transparent);
-    --bento-sidebar-divider-color: var(--neutral-16);
+    --bento-sidebar-divider-color: var(--muxui-semantic-color-neutral-16);
 
     /* Motion: Bento defines no motion tokens. Transitions and animations read
        the Mux --muxui-semantic-motion-* tokens (role guide in
@@ -489,51 +450,14 @@
     --bento-selected-overlay-hover: color-mix(in srgb, var(--muxui-semantic-surface-strong) 20%, transparent);
   }
 
-  /* Per-element theme re-link. Critical for menu items that show
-     different workspaces' avatars side-by-side: each avatar carries
-     `data-bento-theme="<id>"`, the theme preset (theme/presets/<id>.css)
-     redeclares --brand-* on the avatar — but CSS custom properties are
-     inherited as RESOLVED values, so descendants of the document root
-     inherit --color-N and --bento-workspace-accent already resolved
-     against the document-root theme. The local --brand-* never reaches
-     them.
-     This rule re-runs the alias chain at every element that opts into
-     a theme via data-bento-theme. Substitution then happens at that
-     element, picking up its local --brand-* declaration.
-     Empirically verified — without this, every menu-item avatar shows
-     the active workspace's colour instead of its own. */
+  /* Per-element theme re-link. Custom properties inherit as resolved values, so a token
+     declared on :root keeps the document root's theme in every descendant. Each element
+     that opts into a theme (a workspace avatar with data-bento-theme and its Mux theme
+     scope) re-runs these here, so they resolve against its own theme. */
   [data-bento-theme] {
-    --color-5: var(--brand-5);
-    --color-20: var(--brand-20);
-    --color-30: var(--brand-30);
-    --color-40: var(--brand-40);
-    --color-50: var(--brand-50);
-    --color-60: var(--brand-60);
-    --color-70: var(--brand-70);
-    --color-80: var(--brand-80);
-    --color-90: var(--brand-90);
-    --color-100: var(--brand-100);
-    --neutral-5: var(--neutral-default-5);
-    --neutral-10: var(--neutral-default-10);
-    --neutral-12: var(--neutral-default-12);
-    --neutral-14: var(--neutral-default-14);
-    --neutral-16: var(--neutral-default-16);
-    --neutral-18: var(--neutral-default-18);
-    --neutral-20: var(--neutral-default-20);
-    --neutral-22: var(--neutral-default-22);
-    --neutral-24: var(--neutral-default-24);
-    --neutral-30: var(--neutral-default-30);
-    --neutral-40: var(--neutral-default-40);
-    --neutral-50: var(--neutral-default-50);
-    --neutral-60: var(--neutral-default-60);
-    --neutral-70: var(--neutral-default-70);
-    --neutral-80: var(--neutral-default-80);
-    --neutral-90: var(--neutral-default-90);
-    --neutral-100: var(--neutral-default-100);
-    --text-color: var(--neutral-default-90);
-    --bento-workspace-accent: var(--color-60);
-    --bento-workspace-accent-fg: var(--color-60-fg);
-    --bento-brand-bg: var(--neutral-5);
+    --bento-workspace-accent: var(--muxui-semantic-color-color-60);
+    --bento-workspace-accent-fg: var(--muxui-semantic-color-color-60-fg);
+    --bento-brand-bg: var(--muxui-semantic-color-neutral-5);
   }
 }
 
@@ -543,6 +467,6 @@
 input::selection,
 textarea::selection,
 [contenteditable='true']::selection {
-  background-color: var(--color-60);
-  color: var(--color-60-fg);
+  background-color: var(--muxui-semantic-color-color-60);
+  color: var(--muxui-semantic-color-color-60-fg);
 }

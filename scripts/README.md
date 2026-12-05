@@ -98,7 +98,6 @@ Build, packaging, and release helper scripts.
   `check-size-budgets.mjs` with `size-ratchet.mjs`,
   the competitor-reference boundary check, `check-firefox-compat.mjs` with
   `firefox-compat-registry.mjs`, `check-chrome-resize-guard.mjs`,
-  `check-legacy-aliases.mjs` with `legacy-aliases.mjs`,
   `check-product-identity.mjs`, `check-rust-toolchain.mjs`.
 - Release: `build-release.sh`, `generate-release-sbom.mjs`,
   `generate-release-metadata.mjs`, `macos-sign-release.mjs`,

@@ -41,16 +41,16 @@
   }
 
   .bento-shell-app {
-    --bento-pinned-panels-bg: var(--neutral-14);
-    --bento-pinned-panels-block-start: var(--space-3xs);
-    --bento-sidebar-corner-radius: var(--radius-l);
-    --bento-sidebar-section-gap: var(--space-4xs);
+    --bento-pinned-panels-bg: var(--muxui-semantic-color-neutral-14);
+    --bento-pinned-panels-block-start: var(--muxui-reference-dimension-space-3xs);
+    --bento-sidebar-corner-radius: var(--muxui-reference-dimension-radius-l);
+    --bento-sidebar-section-gap: var(--muxui-reference-dimension-space-4xs);
     display: flex;
     flex-direction: row;
     box-sizing: border-box;
     border-inline-end: 1px solid var(--bento-sidebar-divider-color);
-    background-color: var(--bento-brand-bg, var(--neutral-5));
-    color: var(--neutral-90);
+    background-color: var(--bento-brand-bg, var(--muxui-semantic-color-neutral-5));
+    color: var(--muxui-semantic-color-neutral-90);
     overflow: hidden;
   }
 
@@ -154,7 +154,7 @@
   }
 
   .bento-shell-app__header {
-    padding-block-start: var(--space-3xs);
+    padding-block-start: var(--muxui-reference-dimension-space-3xs);
     padding-block-end: var(--bento-sidebar-section-gap);
     padding-inline: var(--bento-sidebar-inline-padding);
     background-color: var(--bento-brand-bg);
@@ -164,15 +164,15 @@
 
   .bento-shell-app__footer {
     position: relative;
-    padding-block: var(--space-2xs);
-    padding-inline: var(--space-2xs);
+    padding-block: var(--muxui-reference-dimension-space-2xs);
+    padding-inline: var(--muxui-reference-dimension-space-2xs);
     border-top: 1px solid transparent;
     /* The fill is a registered property (below) so the collapse choreography's backdrop
        (railTransition.css) can take the colour this element fades through. */
     --bento-footer-fill: var(--bento-brand-bg);
     background-color: var(--bento-footer-fill);
     justify-content: flex-end;
-    gap: var(--space-4xs) !important;
+    gap: var(--muxui-reference-dimension-space-4xs) !important;
   }
 
   /* Keep the border's layout space, but paint the separator as a background: the native
@@ -272,5 +272,5 @@ html[data-bento-collapsed='true'] .bento-row.bento-shell-app__footer {
      to justify-content and flex-direction below. */
   align-items: center !important;
   justify-content: flex-start !important;
-  gap: var(--space-4xs) !important;
+  gap: var(--muxui-reference-dimension-space-4xs) !important;
 }

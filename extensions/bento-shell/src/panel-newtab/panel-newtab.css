@@ -1,8 +1,9 @@
 /*
  * Standalone styles for the plain new-panel page (public/panel-newtab.html).
  * The page loads no Mux stylesheet, so it takes the token layer, the generated
- * preset bridge, and the shared document defaults directly, and restates the
- * Mux foundation defaults (body line height, heading color) it relied on.
+ * Default theme (which carries the Mux tokens), and the shared document defaults
+ * directly, and restates the Mux foundation defaults (body line height, heading
+ * color) it relied on.
  */
 @import '../theme/bento-tokens.css';
 @import '../theme/presets/index.css';

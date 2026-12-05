@@ -264,7 +264,7 @@ export interface BentoSettings {
    * users who prefer flatter panels or want less visual separation. */
   panelShadowsEnabled: boolean;
   /** Rounded corner radius, in CSS pixels, for Bento split-view panel
-   * frames. The default matches the current Mux `--radius-m` panel
+   * frames. The default matches the current Mux radius-m panel
    * corner value. */
   panelCornerRadiusPx: number;
   /** Splitter hit target size, in CSS pixels, for Bento split-view

@@ -29,7 +29,7 @@ function HeaderFrame({
         width,
         boxSizing: 'border-box',
         backgroundColor: 'var(--bento-brand-bg)',
-        padding: collapsed ? 0 : 'var(--space-xs)',
+        padding: collapsed ? 0 : 'var(--muxui-reference-dimension-space-xs)',
       }}
     >
       {children}

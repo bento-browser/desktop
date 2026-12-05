@@ -6,7 +6,7 @@
   height: min(var(--bento-workspace-palette-height), var(--bento-workspace-palette-max-block));
   max-height: min(var(--bento-workspace-palette-height), var(--bento-workspace-palette-max-block));
   overflow: hidden;
-  padding: var(--space-s);
+  padding: var(--muxui-reference-dimension-space-s);
 }
 
 .muxui-dialog__content.bento-workspace-palette__dialog-content {
@@ -30,7 +30,7 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: var(--space-xs);
+  padding: var(--muxui-reference-dimension-space-xs);
 }
 
 .bento-row.bento-workspace-palette__row,
@@ -100,10 +100,10 @@
 .muxui-dialog__actions.bento-workspace-palette__footer {
   display: flex;
   align-items: center;
-  gap: var(--space-xs);
+  gap: var(--muxui-reference-dimension-space-xs);
   margin-top: 0;
-  padding-top: var(--space-xs);
-  border-top: 1px solid var(--neutral-20);
+  padding-top: var(--muxui-reference-dimension-space-xs);
+  border-top: 1px solid var(--muxui-semantic-color-neutral-20);
 }
 
 .bento-workspace-palette__footer-text {

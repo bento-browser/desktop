@@ -62,7 +62,7 @@ const frameStyle = (width: number | string): CSSProperties => ({
   display: 'flex',
   flexDirection: 'column',
   backgroundColor: 'var(--bento-brand-bg)',
-  color: 'var(--neutral-90)',
+  color: 'var(--muxui-semantic-color-neutral-90)',
 });
 
 /** The shell's list region with the card laid over its end, as App.tsx builds it. */

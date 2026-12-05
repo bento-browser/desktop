@@ -32,7 +32,6 @@
     "firefox:compat:test": "node --test scripts/check-firefox-compat.test.mjs",
     "chrome:resize-check": "node scripts/check-chrome-resize-guard.mjs",
     "lint:repo": "eslint scripts src/browser .agents update-service",
-    "lint:aliases": "node scripts/check-legacy-aliases.mjs",
     "lint:tokens": "node scripts/check-undefined-tokens.mjs",
     "lint:motion": "node scripts/check-motion-values.mjs",
     "check:zen-boundary": "node scripts/check-zen-boundary.mjs",

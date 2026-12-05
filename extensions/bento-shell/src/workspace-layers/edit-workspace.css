@@ -2,7 +2,7 @@
  * own padding; this just spaces the form sections. */
 @layer bento.components {
   .bento-edit-workspace__form {
-    padding-block: var(--space-xs);
+    padding-block: var(--muxui-reference-dimension-space-xs);
   }
 
   .bento-row.bento-edit-workspace__name-row {
