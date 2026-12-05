@@ -48,7 +48,10 @@ Shell theme flow:
   declares, copied verbatim into the theme's light, dark or base projection rule
   by the selector they sit under (`extractForegroundOverrides` in
   `scripts/theme-colour-names.mjs`; a value ends at `;` or at the end of its
-  block). The sync rejects a custom file that declares or reads a short colour
+  block). The base rule is `:root` or a plain `[data-bento-theme="<id>"]`, the
+  form the importer rewrites `:root` to. Mux's light and dark projection rules
+  redeclare every color and neutral `-fg`, so a base override shows only where
+  neither scheme rule applies; put mode overrides in the mode rules. The sync rejects a custom file that declares or reads a short colour
   name (`--color-N`, `--neutral-N`, `--color-N-fg` and the like) or
   `--muxui-semantic-color-neutral-default-N-fg`, listing each hit with its line
   and Mux name: nothing declares those, and it no longer translates them. The

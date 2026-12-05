@@ -291,8 +291,11 @@ html[data-bento-theme='<id>'][data-color-mode='dark'] {
 ```
 
 The sync copies each override into the theme's generated light, dark or base Mux
-rule (by the selector it sits under; an override in a `:root` rule goes into the
-base rule), after the base value it replaces. A value ends at `;` or at the end
+rule (by the selector it sits under; an override in a `:root` rule, which the
+importer writes as `[data-bento-theme="<id>"]`, goes into the base rule), after the
+base value it replaces. The light and dark rules redeclare every color and neutral
+`-fg`, so a base override shows only where neither applies: put an override meant
+for a mode in that mode's rule. A value ends at `;` or at the end
 of its rule. The sync fails on a file that declares or reads a short colour name
 (`--color-N`, `--neutral-N`, or a `-fg` form such as `--color-N-fg` or
 `--neutral-default-N-fg`) or `--muxui-semantic-color-neutral-default-N-fg`, and

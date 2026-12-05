@@ -125,6 +125,30 @@ html[data-color-mode="dark"] .root {
   assert.throws(() => extractForegroundOverrides(':root { --x: 1;'), /unterminated block/);
 });
 
+test('extractForegroundOverrides reads the importer-scoped base rule as the base', () => {
+  const css = `[data-bento-theme="sunset"] {
+  --muxui-semantic-color-color-50-fg: var(--muxui-semantic-color-color-100)
+}
+html[data-bento-theme="sunset"]:not([data-color-mode="dark"]) {
+  --muxui-semantic-color-color-60-fg: var(--muxui-semantic-color-color-5);
+}
+html[data-bento-theme="sunset"][data-color-mode="dark"] {
+  --muxui-semantic-color-color-30-fg: var(--muxui-semantic-color-color-5);
+}`;
+  const { root, light, dark } = extractForegroundOverrides(css);
+  assert.deepEqual(
+    [...root],
+    [['--muxui-semantic-color-color-50-fg', 'var(--muxui-semantic-color-color-100)']],
+  );
+  assert.deepEqual([...light.keys()], ['--muxui-semantic-color-color-60-fg']);
+  assert.deepEqual([...dark.keys()], ['--muxui-semantic-color-color-30-fg']);
+  // A rule merely scoped under the theme is not its base rule.
+  const nested = extractForegroundOverrides(
+    `[data-bento-theme='sunset'] .x { --muxui-semantic-color-color-50-fg: red; }`,
+  );
+  assert.equal(nested.root.size, 0);
+});
+
 test('shortColourNames lists every hit with its Mux name and skips comments and ladders', () => {
   const css = `/* --color-60 in a comment */
 [data-bento-theme='sunset'] {
@@ -193,6 +217,7 @@ function importerCheckout() {
 const SCALE_EXPORT = `:root {
   --brand-60: #d0d0d0;
   --brand-100: #b0b0b0;
+  --color-50-fg: var(--brand-100)
 }
 
 :where(html:not([data-color-mode="dark"])) .legacy-theme-root,
@@ -232,6 +257,18 @@ test('the importer writes a preset the sync accepts, and writes nothing for a re
     ]) {
       assert.ok(sheet.includes(declaration), declaration);
     }
+
+    // The :root override lands in the theme's base Mux rule (beside the preset's own rule),
+    // not in a light or dark one.
+    const rules = [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({
+      selector: selector.replace(/\/\*[\s\S]*?\*\//g, '').trim(),
+      body,
+    }));
+    const base = '--muxui-semantic-color-color-50-fg: var(--brand-100);';
+    assert.deepEqual(
+      rules.filter(({ body }) => body.includes(base)).map(({ selector }) => selector),
+      ["[data-bento-theme='sunset']", "[data-muxui-theme='sunset']"],
+    );
 
     const before = readdirSync(presets).sort();
     const rejected = join(directory, 'dusk.css');

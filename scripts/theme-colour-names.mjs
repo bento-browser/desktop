@@ -95,9 +95,13 @@ function scanCssRules(css, atRules = [], rules = []) {
 const FOREGROUND_OVERRIDE =
   /(?<![\w-])(--muxui-semantic-color-(?:color|neutral)-\d+-fg)\s*:\s*([^;{}]+)/g;
 
+// The theme's base rule as the importer writes it: Scale's :root rewritten to the theme's scope.
+const BASE_THEME_SELECTOR = /^\[data-bento-theme\s*=\s*(['"])[a-z][a-z0-9-]*\1\]$/;
+
 /**
  * A custom theme's text colour overrides by mode: 'light' and 'dark' from the mode selectors and
- * media queries, 'root' from a :root rule (the theme's base rule). Later declarations win.
+ * media queries, 'root' from a :root or plain [data-bento-theme="<id>"] rule (the theme's base
+ * rule). Later declarations win.
  * Throws on an unterminated block.
  */
 export function extractForegroundOverrides(css) {
@@ -122,7 +126,7 @@ export function extractForegroundOverrides(css) {
         : /data-color-mode\s*=\s*['"]light['"]|\.light(?:\s|\.|#|$)/.test(explicitContext) ||
             notDark
           ? 'light'
-          : selector.includes(':root')
+          : selector.includes(':root') || BASE_THEME_SELECTOR.test(selector)
             ? 'root'
             : null;
     if (!mode) continue;
