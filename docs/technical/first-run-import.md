@@ -290,28 +290,32 @@ Welcome toggle group pitfalls (`welcome.css`; options and theme swatches are Mux
   `--bento-hover-overlay` (Mux's 8% mix), which fades on the button's `interaction`
   transition. Hiding the layer without that rule leaves options with no hover fill.
   Swatches need no fill: their hover is an outline ring.
-- Mux shows a hovered selected button by changing
-  `--muxui-toggle-button-group-motion-fill` on the group (`:has()` a hovered selected
-  button). Bento's own fill on `.bento-welcome__options` sits in a later layer and
-  masks that, so a hovered selected option showed no change. The options group sets
-  its own selected-hover fill (`--bento-selected-overlay-hover`, one step past the
-  at-rest `--bento-selected-overlay`) in a `:has()` rule after the fill, and the
-  indicator transitions `background-color` on the `state` pair so the change fades
-  both ways. Do not use `surface-pressed`: in dark it resolves to a light reference
+- Mux paints the selected fill with a second sliding layer,
+  `.muxui-toggle-button-group__motion-indicator`, also with no public prop to turn it
+  off. Welcome hides it in both groups, so the selected state is painted on the button.
+  While that layer is on (`data-muxui-toggle-motion-ready` on the group) Mux makes the
+  selected button's fill and outline transparent and its text `neutral-70`; without
+  the ready attribute (the selected button is disabled or cannot be measured) Mux's
+  base selected rule gives an opaque `neutral-80` fill with `neutral-80-fg` text. So the selected
+  `.bento-welcome__option` sets all three itself, `--bento-selected-overlay`, a
+  transparent outline and `neutral-70`, and `--bento-selected-overlay-hover` on hover,
+  in `@media (forced-colors: none)` so forced colours keep Mux's `Highlight`. Swatches
+  need none of this: their own rules already clear the fill and set the ring. Do not
+  use `surface-pressed` for the selected fill: in dark it resolves to a light reference
   neutral and the option description falls to about 3.5:1. Do not raise the light
   overlays past 14%: the muted description is at 4.5:1 there.
-- The selected fill is translucent, so the selected button's own text, which an opaque
-  fill covered, shows under it. Mux's label copies (`__motion-foreground`) are hidden in
-  these groups or the text paints twice. Bento's emphasis outline on the selected option
-  was removed with the opaque fill: it had never shown, and visible it would jump to a
-  clicked option while the fill still slides.
-- On a click the hovered option becomes selected before the fill slides to it, so the
-  option's own hover rule (unselected only) stops matching at once. While the fill
-  travels, Mux's `[data-muxui-toggle-motion-trailing]` rule sets a hovered button's
-  `transition: none` and transparent fill, so the clicked option drops to the bare
-  surface until the fill arrives. Inferred from Mux's CSS, not measured. With the
-  earlier sliding layer, which faded out instead, the far edge dipped for about 6
-  frames in Chromium.
+- Mux's label copies (`__motion-foreground`) stay hidden in the options group: they
+  exist to recolour the label under Mux's opaque fill, and over the button's own fill
+  they would paint the text twice.
+- Mux still runs its slide script with the layer hidden, so on a click the group
+  carries `[data-muxui-toggle-motion-trailing]` for the length of the slide, and Mux's
+  rule for it sets a hovered button's fill transparent and its `transition: none`.
+  Bento's layer wins the fill, but without its own `transition` the clicked option's
+  fill would snap to the selected-hover step instead of fading. `.bento-welcome__option`
+  restates Mux's toggle button transition (`background-color`, `outline-color`,
+  `color`, `box-shadow` on the `interaction` pair) so every fill fades in place; Mux's
+  `prefers-reduced-motion` rule (`transition-duration: 0s !important`) still wins over
+  it. Inferred from Mux's CSS and script, not measured.
 
 ## Import handoff
 
@@ -804,7 +808,7 @@ Pitfalls:
   full; adding a row, a taller name line or a larger swatch makes it scroll.
 - The swatch row must switch off the Mux group's border, clipping, fill and hover
   background (the layer order lets the Bento layer win) or each swatch shows a filled
-  tile; the selected state is an outline, so the group's sliding fill stays transparent.
+  tile; the selected state is an outline, and the group's sliding selected fill is hidden.
 - Find a hovered swatch by `data-theme-swatch`, never by `data-theme`: the theme scope
   also sets `data-theme` on `<html>`, so `closest('[data-theme]')` from the whitespace
   between swatches climbed to it and previewed Default.

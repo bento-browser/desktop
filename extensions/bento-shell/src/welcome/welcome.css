@@ -88,13 +88,8 @@
     background-color: var(--muxui-semantic-content-default);
   }
 
-  /* Selectable options: a Mux single-select ToggleButtonGroup laid out as a grid.
-   * Its motion layer paints the selected fill; the fill is a translucent neutral overlay
-   * (bento-tokens.css) a step past the hover fill, so each option's own Text colours
-   * stay readable over it. */
+  /* Selectable options: a Mux single-select ToggleButtonGroup laid out as a grid. */
   .bento-welcome__options {
-    --muxui-toggle-button-group-motion-fill: var(--bento-selected-overlay);
-
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     grid-auto-rows: max-content;
@@ -117,49 +112,41 @@
     overflow-y: auto;
   }
 
-  /* Mux gives the selected fill no radius of its own, so it takes the options' corners. */
-  .bento-welcome__options > .muxui-toggle-button-group__motion-indicator {
-    border-radius: var(--muxui-semantic-control-radius);
-  }
-
-  /* No sliding hover: Mux's hover layer is hidden in every Welcome group (here and the swatch
-   * rows), and an unselected option paints its own hover fill in place, which Mux turns
-   * transparent while the layer is on. It fades on Mux's interaction pair; the outline and text
-   * keep Mux's hover colours. */
+  /* Nothing slides in a Welcome group (here and the swatch rows): Mux's hover layer and its
+   * selected fill are hidden, and each option paints its own hover and selected fills in place,
+   * which fade instead of moving. Mux turns a button's own hover fill transparent while its hover
+   * layer is on, and its selected fill, outline and text too while its selected fill is on. */
   .bento-welcome__options > .muxui-toggle-button-group__hover,
-  .bento-welcome__swatch-row > .muxui-toggle-button-group__hover {
+  .bento-welcome__options > .muxui-toggle-button-group__motion-indicator,
+  .bento-welcome__swatch-row > .muxui-toggle-button-group__hover,
+  .bento-welcome__swatch-row > .muxui-toggle-button-group__motion-indicator {
     display: none;
   }
 
-  .bento-welcome__option:hover:not([data-muxui-state-disabled], [data-muxui-state-selected]) {
-    background-color: var(--bento-hover-overlay);
-  }
-
-  /* Hovering the selected option steps its overlay up once more. Mux's own selected-hover fill
-   * (neutral-90, meant for its dark fill) is masked by the fill override above, so this sets
-   * it again. The fill fades between the two on the state pair; only the colour transitions,
-   * so the slide (script-driven geometry) is untouched. */
-  .bento-welcome__options:has(
-      > .bento-welcome__option[data-muxui-state-selected]:hover:not([data-muxui-state-disabled])
-    ) {
-    --muxui-toggle-button-group-motion-fill: var(--bento-selected-overlay-hover);
-  }
-
-  .bento-welcome__options > .muxui-toggle-button-group__motion-indicator {
-    transition: background-color var(--muxui-semantic-motion-state-transition-duration)
-      var(--muxui-semantic-motion-state-transition-easing);
-  }
-
   /* Mux copies the selected label above its fill so the label can change colour under a dark
-   * fill. This fill is translucent and the colours match, so the real label already shows and
-   * the copy would paint the text twice. */
+   * fill. That fill is hidden and the label keeps its colour, so the copy would paint the text
+   * twice. */
   .bento-welcome__options > .muxui-toggle-button-group__motion-foreground {
     display: none;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .bento-welcome__options > .muxui-toggle-button-group__motion-indicator {
-      transition: none;
+  /* Translucent neutral overlays (bento-tokens.css): hover, then selected a step past it, then
+   * selected and hovered one more, so each option's own Text colours stay readable. The outline
+   * and text keep Mux's hover colours; the selected option has no outline and keeps the text
+   * colour Mux gives it under its sliding fill. Forced colours keep Mux's Highlight. */
+  .bento-welcome__option:hover:not([data-muxui-state-disabled], [data-muxui-state-selected]) {
+    background-color: var(--bento-hover-overlay);
+  }
+
+  @media (forced-colors: none) {
+    .bento-welcome__option[data-muxui-state-selected] {
+      background-color: var(--bento-selected-overlay);
+      outline-color: transparent;
+      color: var(--muxui-semantic-color-neutral-70);
+    }
+
+    .bento-welcome__option[data-muxui-state-selected]:hover:not([data-muxui-state-disabled]) {
+      background-color: var(--bento-selected-overlay-hover);
     }
   }
 
@@ -175,6 +162,11 @@
     border: 0;
     border-radius: var(--muxui-semantic-control-radius);
     text-align: start;
+    /* Mux's own toggle button transition, restated: while its fill slides (hidden here) Mux sets
+     * a hovered button's transition to none, which would snap the clicked option's fill. */
+    transition-property: background-color, outline-color, color, box-shadow;
+    transition-duration: var(--muxui-semantic-motion-interaction-transition-duration);
+    transition-timing-function: var(--muxui-semantic-motion-interaction-transition-easing);
   }
 
   .bento-welcome__option-description {
@@ -452,8 +444,8 @@
   }
 
   /* Two rows of swatches (Colourful, then Monochrome). Each row is a single-select Mux group that
-   * wraps when compact; the group's own border, fill, clipping and sliding hover are off, and
-   * the selected swatch gets a ring (its outline), so the sliding fill stays transparent. */
+   * wraps when compact; the group's own border, fill, clipping, sliding hover and sliding
+   * selected fill are off, and the selected swatch gets a ring (its outline). */
   .bento-welcome__theme-swatches {
     display: flex;
     flex-direction: column;
@@ -463,8 +455,6 @@
   }
 
   .bento-welcome__swatch-row {
-    --muxui-toggle-button-group-motion-fill: transparent;
-
     flex-wrap: wrap;
     justify-content: center;
     gap: var(--muxui-semantic-layout-utility-inset);
