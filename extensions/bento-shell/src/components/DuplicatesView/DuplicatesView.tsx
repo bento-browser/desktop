@@ -28,7 +28,7 @@ import {
   buildReviewGroups,
   chooseCopy,
   closeButtonLabel,
-  closeIds,
+  closeGroups,
   keepIdsFor,
   type ReviewGroup,
   type ReviewRow,
@@ -157,11 +157,13 @@ function ReviewGroupView({
   group: ReviewGroup;
   groupRef: (element: HTMLElement | null) => void;
   onChoose: (group: ReviewGroup, tab: TabSnapshot) => void;
-  onGo: (tabId: number) => void;
+  /** Goes from this space's copy `sourceId` to the copy `copyId` in another space. */
+  onGo: (sourceId: number, copyId: number) => void;
 }) {
   const titleId = useId();
   const title = tabTitle(group.lead);
   const choose = (tab: TabSnapshot) => onChoose(group, tab);
+  const go = (copyId: number) => onGo(group.lead.id, copyId);
   return (
     <section ref={groupRef} className="bento-duplicates__group" aria-labelledby={titleId}>
       <div className="bento-duplicates__row bento-duplicates__line">
@@ -197,7 +199,7 @@ function ReviewGroupView({
             group={group}
             row={row}
             onChoose={choose}
-            onGo={onGo}
+            onGo={go}
           />
         ))}
       </div>
@@ -247,16 +249,17 @@ export function DuplicatesView({ workspaceId, windowId }: DuplicatesViewProps) {
     const { choices: current, setChoices } = useDuplicatesViewStore.getState();
     setChoices(chooseCopy(current, group.source, tab));
   };
-  const go = (tabId: number) => {
-    dispatch({ type: 'tab/activate', id: tabId });
+  // Tools checks again that the copy still has the address before going there.
+  const go = (sourceId: number, copyId: number) => {
+    dispatch({ type: 'tab/goToCopy', sourceId, copyId });
     close();
   };
   const closeDuplicates = () => {
-    const ids = closeIds(groups);
-    if (ids.length === 0) return;
+    const reviewed = closeGroups(groups);
+    if (!workspaceId || reviewed.length === 0) return;
     const operationId = crypto.randomUUID();
-    dispatch({ type: 'tabs/closeDuplicates', operationId, ids });
-    useDuplicatesViewStore.getState().closed({ operationId, count: ids.length });
+    dispatch({ type: 'tabs/closeDuplicates', operationId, workspaceId, groups: reviewed });
+    useDuplicatesViewStore.getState().closed(operationId);
   };
 
   // Opened at an address: that group at the top, its kept copy focused. Otherwise the back

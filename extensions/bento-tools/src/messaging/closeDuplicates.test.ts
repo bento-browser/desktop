@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TabSnapshot } from '@shared/protocol';
-import { handle, type HandlerContext } from './protocol-handler';
+import type { DuplicateCloseGroup, Event, TabSnapshot } from '@shared/protocol';
+import { forgetDuplicateCloses, handle, type HandlerContext } from './protocol-handler';
 import { createWindowHandoffGuard } from '../workspaces/EmptiedWorkspace';
 
 const OP = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const OTHER_OP = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+const A = 'https://a.test/';
+const B = 'https://b.test/';
 
 const tab = (id: number, url: string, extra: Partial<TabSnapshot> = {}): TabSnapshot => ({
   id,
@@ -20,18 +22,168 @@ const tab = (id: number, url: string, extra: Partial<TabSnapshot> = {}): TabSnap
   ...extra,
 });
 
-function createContext(tabs: TabSnapshot[], panelIds: number[] = []): HandlerContext {
+interface FirefoxOptions {
+  /** Tabs with a beforeunload prompt: Firefox closes them after the others. */
+  prompted?: number[];
+  /** Prompted tabs the user keeps ("Stay on page"). */
+  stay?: number[];
+  /** Closed tabs Firefox keeps per window (browser.sessionstore.max_tabs_undo). */
+  maxClosed?: number;
+  /** Holds `tabs.remove` open until called: a prompt still waiting for an answer. */
+  holdRemove?: Promise<void>;
+  /** The registry learns of a selection only after `tabs.update` resolves. */
+  lateActivation?: boolean;
+}
+
+type ClosedEntry = {
+  sessionId: string;
+  url: string;
+  windowId: number;
+  values: Record<string, string>;
+};
+
+/**
+ * A small Firefox: the registry is `tabs`, kept in step as tabs close. `tabs.remove` closes the
+ * plain tabs first, then the prompted ones, then the selected one (Tabbrowser.removeTabs), and
+ * records a closed-tab entry carrying the tab's session values for each, keeping the newest
+ * `maxClosed` per window. Restoring an entry gives its values to a new tab.
+ */
+function createFirefox(tabs: TabSnapshot[], options: FirefoxOptions = {}) {
+  const prompted = new Set(options.prompted ?? []);
+  const stay = new Set(options.stay ?? []);
+  const maxClosed = options.maxClosed ?? 25;
+  const values = new Map<number, Record<string, string>>();
+  const closed: ClosedEntry[] = [];
+  const order: string[] = [];
+  const live = new Set(tabs.map(({ id }) => id));
+  let nextId = 1000;
+  let nextSession = 1;
+
+  const close = (id: number) => {
+    const at = tabs.findIndex((candidate) => candidate.id === id);
+    const gone = tabs[at];
+    if (!gone) return;
+    tabs.splice(at, 1);
+    live.delete(id);
+    order.push(`closed:${id}`);
+    closed.push({
+      sessionId: `s${nextSession++}`,
+      url: gone.url ?? '',
+      windowId: gone.windowId,
+      values: { ...values.get(id) },
+    });
+    const inWindow = closed.filter((entry) => entry.windowId === gone.windowId);
+    if (inWindow.length > maxClosed) closed.splice(closed.indexOf(inWindow[0]!), 1);
+  };
+  const valuesOf = (id: number) => {
+    if (!live.has(id)) throw new Error(`Invalid tab ID: ${id}`);
+    const entry = values.get(id) ?? {};
+    values.set(id, entry);
+    return entry;
+  };
+
+  vi.stubGlobal('browser', {
+    sessions: {
+      getTabValue: vi.fn(async (id: number, key: string) => valuesOf(id)[key]),
+      setTabValue: vi.fn(async (id: number, key: string, value: string) => {
+        valuesOf(id)[key] = value;
+      }),
+      removeTabValue: vi.fn(async (id: number, key: string) => {
+        delete valuesOf(id)[key];
+      }),
+      // Newest first, as Firefox lists them.
+      getRecentlyClosed: vi.fn(async () =>
+        [...closed].reverse().map(({ sessionId, url, windowId }) => ({
+          lastModified: 0,
+          tab: { sessionId, url, windowId },
+        })),
+      ),
+      restore: vi.fn(async (sessionId: string) => {
+        const at = closed.findIndex((entry) => entry.sessionId === sessionId);
+        if (at < 0) throw new Error(`Could not restore ${sessionId}`);
+        const [entry] = closed.splice(at, 1);
+        const id = nextId++;
+        live.add(id);
+        values.set(id, { ...entry!.values });
+        order.push(`restore:${sessionId}->${id}`);
+        return { lastModified: 0, tab: { id, windowId: entry!.windowId } };
+      }),
+    },
+    tabs: {
+      get: vi.fn(async (id: number) => {
+        if (!live.has(id)) throw new Error(`Invalid tab ID: ${id}`);
+        return { id, windowId: tabs.find((candidate) => candidate.id === id)?.windowId ?? 1 };
+      }),
+      update: vi.fn(async (id: number) => {
+        order.push(`activate:${id}`);
+        if (!options.lateActivation) {
+          for (const candidate of tabs) candidate.active = candidate.id === id;
+        }
+        return { id };
+      }),
+      create: vi.fn(async (props: { url: string; index: number; discarded?: boolean }) => {
+        const id = nextId++;
+        live.add(id);
+        order.push(`create:${props.url}@${props.index}${props.discarded ? ':unloaded' : ''}`);
+        return { id };
+      }),
+      remove: vi.fn(async (ids: number | number[]) => {
+        const list = Array.isArray(ids) ? ids : [ids];
+        order.push(`remove:${list.join(',')}`);
+        if (list.some((id) => !live.has(id))) throw new Error('Invalid tab ID');
+        const selected = list.find((id) => tabs.find((candidate) => candidate.id === id)?.active);
+        const plain = list.filter((id) => id !== selected && !prompted.has(id));
+        const deferred = list.filter((id) => id !== selected && prompted.has(id));
+        for (const id of plain) close(id);
+        await options.holdRemove;
+        for (const id of deferred) if (!stay.has(id)) close(id);
+        if (selected !== undefined && !stay.has(selected)) close(selected);
+      }),
+    },
+    windows: {
+      update: vi.fn(async (id: number) => {
+        order.push(`focus:${id}`);
+        return { id };
+      }),
+    },
+  });
+  return { order, closed, values };
+}
+
+function createContext(
+  tabs: TabSnapshot[],
+  {
+    panelIds = [],
+    privateIds = [],
+    sourceWindowId = 1,
+  }: { panelIds?: number[]; privateIds?: number[]; sourceWindowId?: number } = {},
+) {
+  const closing = new Set<number>();
   return {
     tabs: {
-      snapshot: vi.fn(() => tabs),
-      isPrivate: vi.fn(() => false),
-      isClosing: vi.fn(() => false),
-      markClosing: vi.fn().mockResolvedValue(undefined),
+      snapshot: vi.fn(() => tabs.map((entry) => ({ ...entry }))),
+      isPrivate: vi.fn((id: number) => privateIds.includes(id)),
+      privateWindowOfTab: vi.fn(() => undefined),
+      isClosing: vi.fn((id: number) => closing.has(id)),
+      markClosing: vi.fn(async (id: number) => {
+        closing.add(id);
+      }),
+      unmarkClosing: vi.fn(async (id: number) => {
+        closing.delete(id);
+      }),
+      assignWorkspace: vi.fn().mockResolvedValue(undefined),
+      assignWorkspaceEagerly: vi.fn().mockResolvedValue(true),
+      assignFolderEagerly: vi.fn().mockResolvedValue(true),
       beginBatchRemoval: vi.fn(() => () => undefined),
     },
     workspaces: {
       getActiveId: vi.fn(() => 'ws-1'),
       hasForWindow: vi.fn(() => true),
+      activate: vi.fn(() => 'activated'),
+      findOwningWindow: vi.fn(() => null),
+    },
+    tabFolders: {
+      get: vi.fn((id: string) => ({ id, workspaceId: 'ws-1', name: id })),
     },
     panels: {
       findWorkspacesContainingTab: vi.fn((id: number) => (panelIds.includes(id) ? ['ws-1'] : [])),
@@ -44,117 +196,201 @@ function createContext(tabs: TabSnapshot[], panelIds: number[] = []): HandlerCon
       getHeaderHidden: vi.fn(() => false),
       getPanelRestoreLocation: vi.fn(),
     },
-    send: vi.fn(),
+    send: vi.fn<(event: Event) => void>(),
     emitPanelsSync: vi.fn(),
     syncPanelMarkers: vi.fn(),
     handoff: createWindowHandoffGuard(),
     preferWorkspaceActivationTab: vi.fn(),
-    sourceWindowId: 1,
-  } as unknown as HandlerContext;
+    sourceWindowId,
+  } satisfies Partial<Record<keyof HandlerContext, unknown>>;
 }
 
-type ClosedEntry = { sessionId: string; url: string; windowId: number };
+type TestContext = ReturnType<typeof createContext>;
+const asHandler = (ctx: TestContext) => ctx as unknown as HandlerContext;
 
-function stubBrowser(closedBefore: ClosedEntry[] = []) {
-  const closed: ClosedEntry[] = [...closedBefore];
-  const removed = new Set<number>();
-  const order: string[] = [];
-  let nextRestoredId = 100;
-  vi.stubGlobal('browser', {
-    sessions: {
-      getTabValue: vi.fn().mockResolvedValue(undefined),
-      removeTabValue: vi.fn().mockResolvedValue(undefined),
-      // Newest first, as Firefox lists them.
-      getRecentlyClosed: vi.fn(async () =>
-        [...closed].reverse().map((entry) => ({ lastModified: 0, tab: { ...entry } })),
-      ),
-      restore: vi.fn(async (sessionId: string) => {
-        order.push(`restore:${sessionId}`);
-        return { lastModified: 0, tab: { id: nextRestoredId++, windowId: 1 } };
-      }),
-    },
-    tabs: {
-      get: vi.fn(async (id: number) => {
-        if (removed.has(id)) throw new Error(`Invalid tab ID: ${id}`);
-        return { id, windowId: 1 };
-      }),
-      update: vi.fn(async (id: number) => {
-        order.push(`activate:${id}`);
-        return { id };
-      }),
-      remove: vi.fn(async (ids: number | number[]) => {
-        order.push(`remove:${String(ids)}`);
-        for (const id of Array.isArray(ids) ? ids : [ids]) removed.add(id);
-      }),
-    },
+const group = (url: string, close: number[], keep: number[]): DuplicateCloseGroup => ({
+  url,
+  close,
+  keep,
+});
+
+function closeDuplicates(ctx: TestContext, groups: DuplicateCloseGroup[], operationId = OP) {
+  handle(
+    { type: 'tabs/closeDuplicates', operationId, workspaceId: 'ws-1', groups },
+    asHandler(ctx),
+  );
+}
+
+/** The `tabs/duplicatesClosed` count the window got, once it arrives. */
+async function closedCount(ctx: TestContext, operationId = OP): Promise<number> {
+  let count: number | undefined;
+  await vi.waitFor(() => {
+    const event = ctx.send.mock.calls
+      .map(([sent]) => sent)
+      .find((sent) => sent.type === 'tabs/duplicatesClosed' && sent.operationId === operationId);
+    if (event?.type !== 'tabs/duplicatesClosed') throw new Error('no result yet');
+    count = event.count;
   });
-  /** What Firefox records when the close commits. */
-  const recordClose = (...entries: ClosedEntry[]) => closed.push(...entries);
-  return { order, recordClose };
+  return count!;
 }
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('tabs/closeDuplicates', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('closes only named tabs that leave a copy of their address open in their workspace and window', async () => {
-    const tabs = [
-      tab(1, 'https://a.test/'),
-      tab(2, 'https://a.test/'),
-      tab(3, 'https://lone.test/'),
-      tab(4, 'https://a.test/', { windowId: 2 }),
-      tab(5, 'https://a.test/'),
-      tab(6, 'https://b.test/', { workspaceId: 'ws-2' }),
-      tab(7, 'https://b.test/'),
-    ];
-    // 5 is a panel: not a sidebar row, so neither closed nor counted as a kept copy.
-    const ctx = createContext(tabs, [5]);
-    const { order } = stubBrowser();
+  it('closes the reviewed copies and reports how many closed', async () => {
+    const tabs = [tab(1, A), tab(2, A), tab(3, A), tab(4, B), tab(5, B)];
+    const ctx = createContext(tabs);
+    const { order } = createFirefox(tabs);
 
-    handle({ type: 'tabs/closeDuplicates', operationId: OP, ids: [2, 3, 4, 5, 7] }, ctx);
+    closeDuplicates(ctx, [group(A, [2, 3], [1]), group(B, [5], [4])]);
 
-    await vi.waitFor(() => expect(order).toContain('remove:2'));
-    expect(order.filter((step) => step.startsWith('remove'))).toEqual(['remove:2']);
+    expect(await closedCount(ctx)).toBe(3);
+    expect(order.filter((step) => step.startsWith('remove'))).toEqual(['remove:2,3,5']);
+    expect(ctx.send).toHaveBeenCalledWith({
+      type: 'tabs/duplicatesClosed',
+      operationId: OP,
+      windowId: 1,
+      count: 3,
+    });
   });
 
-  it('never closes every copy, even when all of them are named', async () => {
-    const ctx = createContext([tab(1, 'https://a.test/'), tab(2, 'https://a.test/')]);
-    const { order } = stubBrowser();
+  it('skips a reviewed copy that moved to another space, navigated or was pinned', async () => {
+    const tabs = [
+      tab(1, A),
+      tab(2, A, { workspaceId: 'ws-2' }),
+      tab(3, 'https://elsewhere.test/'),
+      tab(4, A, { pinned: true }),
+      tab(5, A),
+    ];
+    const ctx = createContext(tabs);
+    const { order } = createFirefox(tabs);
 
-    handle({ type: 'tabs/closeDuplicates', operationId: OP, ids: [1, 2] }, ctx);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    closeDuplicates(ctx, [group(A, [2, 3, 4, 5], [1])]);
 
+    expect(await closedCount(ctx)).toBe(1);
+    expect(order.filter((step) => step.startsWith('remove'))).toEqual(['remove:5']);
+  });
+
+  it('closes nothing when the kept copy is gone, so the address keeps a copy', async () => {
+    // 1 was kept by the review and has since closed; 2 and 3 are the last copies.
+    const tabs = [tab(2, A), tab(3, A)];
+    const ctx = createContext(tabs);
+    const { order } = createFirefox(tabs);
+
+    closeDuplicates(ctx, [group(A, [2, 3], [1])]);
+
+    expect(await closedCount(ctx)).toBe(0);
     expect(order).toEqual([]);
   });
 
-  it('never closes a pinned copy, and counts it as the copy that stays', async () => {
-    const ctx = createContext([
-      tab(1, 'https://a.test/', { pinned: true }),
-      tab(2, 'https://a.test/'),
-      tab(3, 'https://b.test/', { pinned: true }),
-      tab(4, 'https://b.test/', { pinned: true }),
-    ]);
-    const { order } = stubBrowser();
+  it('keeps the copies whose keeper closed while the close was marking them', async () => {
+    const tabs = [tab(1, A), tab(2, A), tab(3, B), tab(4, B)];
+    const ctx = createContext(tabs);
+    const { order } = createFirefox(tabs);
+    // The kept copy of A closes while the marks are written.
+    ctx.tabs.markClosing.mockImplementationOnce(async () => {
+      tabs.splice(
+        tabs.findIndex((candidate) => candidate.id === 1),
+        1,
+      );
+    });
 
-    handle({ type: 'tabs/closeDuplicates', operationId: OP, ids: [1, 2, 3] }, ctx);
+    closeDuplicates(ctx, [group(A, [2], [1]), group(B, [4], [3])]);
 
-    await vi.waitFor(() => expect(order).toContain('remove:2'));
-    expect(order.filter((step) => step.startsWith('remove'))).toEqual(['remove:2']);
+    expect(await closedCount(ctx)).toBe(1);
+    expect(order.filter((step) => step.startsWith('remove'))).toEqual(['remove:4']);
+    expect(ctx.tabs.unmarkClosing).toHaveBeenCalledWith(2);
   });
 
-  it('selects the pinned copy before closing the active one', async () => {
-    const ctx = createContext([
-      tab(1, 'https://a.test/'),
-      tab(2, 'https://a.test/', { pinned: true }),
-      tab(3, 'https://a.test/', { active: true }),
-    ]);
-    const { order } = stubBrowser();
+  it('never closes a copy the review also kept, nor every copy when all are named', async () => {
+    const tabs = [tab(1, A), tab(2, A)];
+    const ctx = createContext(tabs);
+    const { order } = createFirefox(tabs);
 
-    handle({ type: 'tabs/closeDuplicates', operationId: OP, ids: [1, 3] }, ctx);
+    closeDuplicates(ctx, [group(A, [1, 2], [1, 2])]);
 
-    await vi.waitFor(() => expect(order).toContain('remove:1,3'));
+    expect(await closedCount(ctx)).toBe(0);
+    expect(order).toEqual([]);
+  });
+
+  it('counts only the tabs that closed when a prompted tab stays', async () => {
+    const tabs = [tab(1, A), tab(2, A), tab(3, A)];
+    const ctx = createContext(tabs);
+    const { order, values } = createFirefox(tabs, { prompted: [2], stay: [2] });
+
+    closeDuplicates(ctx, [group(A, [2, 3], [1])]);
+
+    expect(await closedCount(ctx)).toBe(1);
+    expect(order).toContain('closed:3');
+    expect(order).not.toContain('closed:2');
+    // The kept tab is put back and loses its binding.
+    expect(ctx.tabs.unmarkClosing).toHaveBeenCalledWith(2);
+    await vi.waitFor(() => expect(values.get(2)?.['bento.duplicateClose']).toBeUndefined());
+  });
+
+  it('selects a kept copy, pinned first, before closing the selected one', async () => {
+    const tabs = [tab(1, A), tab(2, A, { pinned: true }), tab(3, A, { active: true })];
+    const ctx = createContext(tabs);
+    const { order } = createFirefox(tabs, { lateActivation: true });
+
+    closeDuplicates(ctx, [group(A, [1, 3], [2])]);
+
+    expect(await closedCount(ctx)).toBe(2);
     expect(order.indexOf('activate:2')).toBeLessThan(order.indexOf('remove:1,3'));
+  });
+
+  it('leaves the selected copy open when no kept copy could take the selection', async () => {
+    const tabs = [tab(1, A), tab(2, A, { active: true }), tab(3, A)];
+    const ctx = createContext(tabs);
+    const { order } = createFirefox(tabs);
+    // The kept copy is gone from Firefox, though the registry has not heard yet.
+    vi.mocked(browser.tabs.get).mockRejectedValueOnce(new Error('Invalid tab ID: 1'));
+
+    closeDuplicates(ctx, [group(A, [2, 3], [1])]);
+
+    expect(await closedCount(ctx)).toBe(1);
+    expect(order.filter((step) => step.startsWith('remove'))).toEqual(['remove:3']);
+  });
+
+  it('reads the registry a fixed number of times, however many copies close', async () => {
+    const tabs = Array.from({ length: 501 }, (_, index) => tab(index + 1, A));
+    const ctx = createContext(tabs);
+    createFirefox(tabs);
+
+    closeDuplicates(ctx, [
+      group(
+        A,
+        tabs.slice(1).map(({ id }) => id),
+        [1],
+      ),
+    ]);
+
+    expect(await closedCount(ctx)).toBe(500);
+    expect(ctx.tabs.snapshot.mock.calls.length).toBeLessThanOrEqual(4);
+  });
+
+  it('sends nothing for a close the window removal superseded', async () => {
+    let answer!: () => void;
+    const holdRemove = new Promise<void>((resolve) => (answer = resolve));
+    const tabs = [tab(1, A), tab(2, A), tab(3, A)];
+    const ctx = createContext(tabs);
+    const { order } = createFirefox(tabs, { prompted: [3], holdRemove });
+
+    closeDuplicates(ctx, [group(A, [2, 3], [1])]);
+    await vi.waitFor(() => expect(order).toContain('closed:2'));
+    forgetDuplicateCloses(1);
+    answer();
+    await vi.waitFor(() => expect(order).toContain('closed:3'));
+    await settle();
+
+    expect(ctx.send).not.toHaveBeenCalled();
+    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
+    await settle();
+    expect(order.filter((step) => step.startsWith('restore'))).toEqual([]);
   });
 });
 
@@ -163,138 +399,196 @@ describe('tabs/undoCloseDuplicates', () => {
     vi.restoreAllMocks();
   });
 
-  async function closeThree() {
-    const ctx = createContext([
-      tab(1, 'https://a.test/', { active: true }),
-      tab(2, 'https://a.test/'),
-      tab(3, 'https://a.test/'),
-      tab(4, 'https://b.test/', { pinned: true }),
-      tab(5, 'https://b.test/'),
-    ]);
-    const browserStub = stubBrowser([{ sessionId: 'old', url: 'https://a.test/', windowId: 1 }]);
-    handle({ type: 'tabs/closeDuplicates', operationId: OP, ids: [2, 3, 5] }, ctx);
-    await vi.waitFor(() => expect(browserStub.order).toContain('remove:2,3,5'));
-    browserStub.recordClose(
-      { sessionId: 's2', url: 'https://a.test/', windowId: 1 },
-      { sessionId: 's3', url: 'https://a.test/', windowId: 1 },
-      { sessionId: 's5', url: 'https://b.test/', windowId: 1 },
-      // Closed afterwards in another window.
-      { sessionId: 'w2', url: 'https://b.test/', windowId: 2 },
-    );
-    browserStub.order.length = 0;
-    return { ctx, ...browserStub };
-  }
-
-  it('restores the closed tabs newest first and selects the tab that was selected', async () => {
-    const { ctx, order } = await closeThree();
-
-    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, ctx);
-
-    await vi.waitFor(() => expect(order).toContain('activate:1'));
-    expect(order).toEqual(['restore:s5', 'restore:s3', 'restore:s2', 'activate:1']);
-  });
-
-  it('undoes once, and only the operation it names from the window that closed it', async () => {
-    const { ctx, order } = await closeThree();
-
-    handle({ type: 'tabs/undoCloseDuplicates', operationId: OTHER_OP }, ctx);
-    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, { ...ctx, sourceWindowId: 2 });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(order).toEqual([]);
-
-    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, ctx);
-    await vi.waitFor(() => expect(order).toContain('activate:1'));
-    order.length = 0;
-    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, ctx);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(order).toEqual([]);
-  });
-
-  it('selects the restored copy of the active tab the close took away', async () => {
-    const ctx = createContext([
-      tab(1, 'https://a.test/', { pinned: true }),
-      tab(2, 'https://a.test/', { active: true }),
-    ]);
-    const { order, recordClose } = stubBrowser();
-    handle({ type: 'tabs/closeDuplicates', operationId: OP, ids: [2] }, ctx);
-    await vi.waitFor(() => expect(order).toContain('remove:2'));
-    recordClose({ sessionId: 's2', url: 'https://a.test/', windowId: 1 });
-    order.length = 0;
-
-    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, ctx);
-
-    await vi.waitFor(() => expect(order).toContain('activate:100'));
-    expect(order).toEqual(['restore:s2', 'activate:100']);
-  });
-
-  it('selects the restored tab of the closed active tab, not another copy of its address', async () => {
-    const ctx = createContext([
-      tab(1, 'https://a.test/'),
-      tab(2, 'https://a.test/'),
-      tab(3, 'https://a.test/', { active: true }),
-    ]);
-    const { order, recordClose } = stubBrowser();
-    handle({ type: 'tabs/closeDuplicates', operationId: OP, ids: [2, 3] }, ctx);
-    await vi.waitFor(() => expect(order).toContain('remove:2,3'));
-    recordClose(
-      { sessionId: 's2', url: 'https://a.test/', windowId: 1 },
-      { sessionId: 's3', url: 'https://a.test/', windowId: 1 },
-    );
-    order.length = 0;
-
-    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, ctx);
-
-    // s3 (tab 3) is restored first, as 100.
-    await vi.waitFor(() => expect(order).toContain('activate:100'));
-    expect(order).toEqual(['restore:s3', 'restore:s2', 'activate:100']);
-  });
-
-  it('keeps each window its own undo', async () => {
-    const tabs = [
-      tab(1, 'https://a.test/'),
-      tab(2, 'https://a.test/'),
-      tab(3, 'https://a.test/', { windowId: 2 }),
-      tab(4, 'https://a.test/', { windowId: 2 }),
-    ];
+  it('restores every closed tab and selects the tab that was selected', async () => {
+    const tabs = [tab(1, A, { active: true }), tab(2, A), tab(3, A), tab(4, B), tab(5, B)];
     const ctx = createContext(tabs);
-    const { order, recordClose } = stubBrowser();
-    handle({ type: 'tabs/closeDuplicates', operationId: OP, ids: [2] }, ctx);
-    await vi.waitFor(() => expect(order).toContain('remove:2'));
-    recordClose({ sessionId: 's2', url: 'https://a.test/', windowId: 1 });
-    handle(
-      { type: 'tabs/closeDuplicates', operationId: OTHER_OP, ids: [4] },
-      { ...ctx, sourceWindowId: 2 },
-    );
-    await vi.waitFor(() => expect(order).toContain('remove:4'));
-    recordClose({ sessionId: 's4', url: 'https://a.test/', windowId: 2 });
-    order.length = 0;
+    const firefox = createFirefox(tabs);
+    closeDuplicates(ctx, [group(A, [2, 3], [1]), group(B, [5], [4])]);
+    expect(await closedCount(ctx)).toBe(3);
+    firefox.order.length = 0;
 
-    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, ctx);
+    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
 
-    await vi.waitFor(() => expect(order).toContain('restore:s2'));
-    expect(order).not.toContain('restore:s4');
+    await vi.waitFor(() => expect(firefox.order).toContain('activate:1'));
+    // Newest first: the reverse of the closes.
+    expect(firefox.order).toEqual([
+      'restore:s3->1000',
+      'restore:s2->1001',
+      'restore:s1->1002',
+      'activate:1',
+    ]);
+    expect(firefox.closed).toEqual([]);
   });
 
-  it('leaves the user on their tab when the window shows another space since the close', async () => {
+  it('brings back all 30 tabs of one close: restored while Firefox holds them, else recreated', async () => {
+    const tabs = [tab(1, A, { folderId: 'f-1' })];
+    for (let id = 2; id <= 31; id++) tabs.push(tab(id, A, { folderId: 'f-1' }));
+    const ctx = createContext(tabs);
+    const firefox = createFirefox(tabs);
+    closeDuplicates(ctx, [
+      group(
+        A,
+        tabs.slice(1).map(({ id }) => id),
+        [1],
+      ),
+    ]);
+    expect(await closedCount(ctx)).toBe(30);
+    expect(firefox.closed).toHaveLength(25);
+    firefox.order.length = 0;
+
+    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
+
+    await vi.waitFor(() =>
+      expect(firefox.order.filter((step) => step.startsWith('create'))).toHaveLength(5),
+    );
+    expect(firefox.order.filter((step) => step.startsWith('restore'))).toHaveLength(25);
+    // The five oldest closes (tabs 2 to 6) come back unloaded at their positions, in their
+    // workspace and folder.
+    expect(firefox.order.filter((step) => step.startsWith('create'))).toEqual(
+      [2, 3, 4, 5, 6].map((index) => `create:${A}@${index}:unloaded`),
+    );
+    expect(ctx.tabs.assignWorkspaceEagerly).toHaveBeenCalledTimes(5);
+    expect(ctx.tabs.assignFolderEagerly).toHaveBeenCalledTimes(5);
+    expect(ctx.tabs.assignFolderEagerly).toHaveBeenCalledWith(expect.any(Number), 'f-1');
+  });
+
+  it('selects the reopened copy of the tab the user was on, though Firefox closed it last', async () => {
+    // Tab 3 was selected and has a prompt, so Firefox closes 4 and 5 first and 3 once the
+    // prompt is answered. Every copy shares the address: only the binding says which is which.
+    const tabs = [tab(1, A, { pinned: true }), tab(3, A, { active: true }), tab(4, A), tab(5, A)];
+    const ctx = createContext(tabs);
+    const firefox = createFirefox(tabs, { prompted: [3] });
+    closeDuplicates(ctx, [group(A, [3, 4, 5], [1])]);
+    expect(await closedCount(ctx)).toBe(3);
+    expect(firefox.order.filter((step) => step.startsWith('closed'))).toEqual([
+      'closed:4',
+      'closed:5',
+      'closed:3',
+    ]);
+    firefox.order.length = 0;
+
+    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
+
+    // s3 (tab 3) is restored first, as 1000.
+    await vi.waitFor(() => expect(firefox.order.at(-1)).toBe('activate:1000'));
+    expect(firefox.order).toEqual([
+      'restore:s3->1000',
+      'restore:s2->1001',
+      'restore:s1->1002',
+      'activate:1000',
+    ]);
+  });
+
+  it('leaves the user on their tab when the window shows another space', async () => {
     const tabs = [
-      tab(1, 'https://a.test/', { pinned: true }),
-      tab(2, 'https://a.test/', { active: true }),
+      tab(1, A, { pinned: true }),
+      tab(2, A, { active: true }),
       tab(3, 'https://c.test/', { workspaceId: 'ws-2' }),
     ];
     const ctx = createContext(tabs);
-    const { order, recordClose } = stubBrowser();
-    handle({ type: 'tabs/closeDuplicates', operationId: OP, ids: [2] }, ctx);
-    await vi.waitFor(() => expect(order).toContain('remove:2'));
-    recordClose({ sessionId: 's2', url: 'https://a.test/', windowId: 1 });
-    order.length = 0;
+    const firefox = createFirefox(tabs);
+    closeDuplicates(ctx, [group(A, [2], [1])]);
+    expect(await closedCount(ctx)).toBe(1);
+    firefox.order.length = 0;
     // The user switched to ws-2, where tab 3 is selected.
-    tabs[1] = { ...tabs[1]!, active: false };
-    tabs[2] = { ...tabs[2]!, active: true };
-    vi.mocked(ctx.workspaces.getActiveId).mockReturnValue('ws-2');
+    for (const candidate of tabs) candidate.active = candidate.id === 3;
+    ctx.workspaces.getActiveId.mockReturnValue('ws-2');
 
-    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, ctx);
+    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
 
-    await vi.waitFor(() => expect(order).toContain('activate:3'));
-    expect(order).toEqual(['restore:s2', 'activate:3']);
+    await vi.waitFor(() => expect(firefox.order).toContain('activate:3'));
+    expect(firefox.order).toEqual(['restore:s1->1000', 'activate:3']);
+  });
+
+  it('undoes once, and only the operation it names from the window that closed it', async () => {
+    const tabs = [tab(1, A), tab(2, A)];
+    const ctx = createContext(tabs);
+    const firefox = createFirefox(tabs);
+    closeDuplicates(ctx, [group(A, [2], [1])]);
+    expect(await closedCount(ctx)).toBe(1);
+    firefox.order.length = 0;
+
+    handle({ type: 'tabs/undoCloseDuplicates', operationId: OTHER_OP }, asHandler(ctx));
+    handle(
+      { type: 'tabs/undoCloseDuplicates', operationId: OP },
+      asHandler({ ...ctx, sourceWindowId: 2 }),
+    );
+    await settle();
+    expect(firefox.order).toEqual([]);
+
+    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
+    await vi.waitFor(() => expect(firefox.order).toContain('restore:s1->1000'));
+    firefox.order.length = 0;
+    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
+    await settle();
+    expect(firefox.order).toEqual([]);
+  });
+
+  it('forgets the record when its window is removed', async () => {
+    const tabs = [tab(1, A), tab(2, A)];
+    const ctx = createContext(tabs);
+    const firefox = createFirefox(tabs);
+    closeDuplicates(ctx, [group(A, [2], [1])]);
+    expect(await closedCount(ctx)).toBe(1);
+    firefox.order.length = 0;
+
+    forgetDuplicateCloses(1);
+    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
+    await settle();
+
+    expect(firefox.order).toEqual([]);
+  });
+});
+
+describe('going to a copy in another space', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const spaces = () => [tab(1, A, { active: true }), tab(7, A, { workspaceId: 'ws-2', index: 7 })];
+
+  it('switches to the copy when it still has the address', async () => {
+    const tabs = spaces();
+    const ctx = createContext(tabs);
+    const { order } = createFirefox(tabs);
+
+    handle({ type: 'tab/goToCopy', sourceId: 1, copyId: 7 }, asHandler(ctx));
+
+    await vi.waitFor(() => expect(order).toContain('activate:7'));
+    expect(ctx.workspaces.activate).toHaveBeenCalledWith('ws-2', 1);
+  });
+
+  it('goes nowhere when the copy navigated, is private, or the request is private', async () => {
+    const navigated = [tab(1, A), tab(7, B, { workspaceId: 'ws-2' })];
+    const navigatedCtx = createContext(navigated);
+    const { order } = createFirefox(navigated);
+    handle({ type: 'tab/goToCopy', sourceId: 1, copyId: 7 }, asHandler(navigatedCtx));
+
+    const privateCtx = createContext(spaces(), { privateIds: [7] });
+    handle({ type: 'tab/goToCopy', sourceId: 1, copyId: 7 }, asHandler(privateCtx));
+
+    const fromPrivate = { ...createContext(spaces()), sourceWindowPrivate: true };
+    handle({ type: 'tab/goToCopy', sourceId: 1, copyId: 7 }, asHandler(fromPrivate));
+
+    const fromOtherWindow = createContext(spaces(), { sourceWindowId: 2 });
+    handle({ type: 'tab/goToCopy', sourceId: 1, copyId: 7 }, asHandler(fromOtherWindow));
+    await settle();
+
+    expect(order).toEqual([]);
+    for (const ctx of [navigatedCtx, privateCtx, fromPrivate, fromOtherWindow]) {
+      expect(ctx.workspaces.activate).not.toHaveBeenCalled();
+    }
+  });
+
+  it('raises the window that shows the copy and selects it there', async () => {
+    const tabs = [tab(1, A, { active: true }), tab(7, A, { workspaceId: 'ws-2', windowId: 2 })];
+    const ctx = createContext(tabs);
+    ctx.workspaces.activate.mockReturnValue('conflict');
+    ctx.workspaces.findOwningWindow.mockReturnValue(2 as never);
+    const { order } = createFirefox(tabs);
+
+    handle({ type: 'tab/goToCopy', sourceId: 1, copyId: 7 }, asHandler(ctx));
+
+    await vi.waitFor(() => expect(order).toEqual(['focus:2', 'activate:7']));
   });
 });

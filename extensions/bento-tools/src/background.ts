@@ -4,7 +4,7 @@
 // keyboard registry. Accepts long-lived ports from bento-shell, sends an
 // initial snapshot + tools/booted Event, then streams batched deltas.
 
-import { handle } from './messaging/protocol-handler';
+import { forgetDuplicateCloses, handle } from './messaging/protocol-handler';
 import { createShellActionIntake, createWindowRegistry } from './messaging/shell-action-intake';
 import { TabRegistry } from './tabs/TabRegistry';
 import type { WindowClosingTabSnapshot } from './tabs/TabRegistry';
@@ -1979,6 +1979,8 @@ browser.windows.onRemoved.addListener((windowId) => {
   discardPrivateWindow(windowId);
   activationGenerations.forget(windowId);
   prunePreferredActivationTabs((windowKey) => windowKey === String(windowId));
+  // A private window's closed addresses must not outlive it in an undo record.
+  forgetDuplicateCloses(windowId);
 });
 
 // A tab that leaves a window without closing (tear-out, drag to another window) never

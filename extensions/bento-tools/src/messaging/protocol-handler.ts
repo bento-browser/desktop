@@ -10,6 +10,7 @@ import type { AudienceEvent } from '@shared/audience-event';
 import type {
   Action,
   AddrbarRestoreOutcome,
+  DuplicateCloseGroup,
   Event,
   ExternalMergeErrorCode,
   ExternalMergeProgress,
@@ -457,8 +458,13 @@ interface CloseUndo {
   panels: Array<{ workspaceId: string; location: PanelRestoreLocation }>;
 }
 
-function captureCloseUndo(ctx: HandlerContext, tabId: number): CloseUndo {
-  const tab = ctx.tabs.snapshot().find((candidate) => candidate.id === tabId);
+/** `tab` is the tab's registry entry when the caller already holds it (a batch avoids a registry
+ * read per tab). */
+function captureCloseUndo(
+  ctx: HandlerContext,
+  tabId: number,
+  tab = ctx.tabs.snapshot().find((candidate) => candidate.id === tabId),
+): CloseUndo {
   return {
     workspaceId: tab?.workspaceId,
     folderId: tab?.folderId,
@@ -648,9 +654,14 @@ interface SidebarClose {
  * synchronously, and the shell's row delta is queued before the first await, so a batch can
  * start many of these in one pass and have all their rows leave in one frame.
  */
-function beginSidebarClose(ctx: HandlerContext, tabId: number, isDevtools: boolean): SidebarClose {
+function beginSidebarClose(
+  ctx: HandlerContext,
+  tabId: number,
+  isDevtools: boolean,
+  tab?: TabSnapshot,
+): SidebarClose {
   // Captured first: marking drops the bindings a kept tab must get back.
-  const undo = isDevtools ? undefined : captureCloseUndo(ctx, tabId);
+  const undo = isDevtools ? undefined : captureCloseUndo(ctx, tabId, tab);
   if (isDevtools) ctx.pinnedPanels.removeForTab(tabId);
   return {
     marked: ctx.tabs.markClosing(tabId, { preserveSessionMembership: !isDevtools }),
@@ -809,12 +820,20 @@ async function closeTabsFromSidebar(
 /**
  * Remove tabs already marked closing with one `tabs.remove`, then restore the ones Firefox kept.
  * `tabs.remove(ids)` checks every id before closing anything, so one tab that is already gone
- * rejects the whole call; each tab is then closed on its own, which tolerates that.
+ * rejects the whole call; each tab is then closed on its own, which tolerates that. Resolves with
+ * the ids that really closed.
  */
 async function removeMarkedTabs(
   ctx: HandlerContext,
   tabs: ReadonlyArray<{ id: number; undo: CloseUndo | undefined }>,
-): Promise<void> {
+): Promise<Set<number>> {
+  const removed = new Set<number>();
+  const putBack = (id: number, undo: CloseUndo | undefined) =>
+    undo
+      ? restoreKeptTab(ctx, id, undo).catch((err) =>
+          console.warn('[bento-tools] tabs/close: restoring a kept tab failed:', id, err),
+        )
+      : undefined;
   try {
     await browser.tabs.remove(tabs.map(({ id }) => id));
   } catch (err) {
@@ -822,43 +841,65 @@ async function removeMarkedTabs(
       console.warn('[bento-tools] tabs/close: tabs.remove failed, closing one by one:', err);
     }
     await Promise.all(
-      tabs.map(({ id, undo }) =>
-        removeMarkedTabAndRestoreIfKept(ctx, id, 'tabs/close', undo ?? null),
-      ),
+      tabs.map(async ({ id, undo }) => {
+        if ((await removeMarkedTab(id, 'tabs/close')) === 'removed') removed.add(id);
+        else await putBack(id, undo);
+      }),
     );
-    return;
+    return removed;
   }
   // The call returns after Firefox settled every beforeunload prompt: a tab still here was kept.
   await Promise.all(
     tabs.map(async ({ id, undo }) => {
-      if (!undo || !(await tabStillExists(id))) return;
-      await restoreKeptTab(ctx, id, undo).catch((err) =>
-        console.warn('[bento-tools] tabs/close: restoring a kept tab failed:', id, err),
-      );
+      if (await tabStillExists(id)) await putBack(id, undo);
+      else removed.add(id);
     }),
   );
+  return removed;
 }
 
 /**
- * The "close duplicates" that can still be undone, per window: a newer close in the same window
- * replaces it and its undo consumes it. Firefox gives a closed tab a session entry but keeps no
- * tab id in it, so the entries are found at undo time: those not in `before`, from the same
- * window, with the closed addresses.
+ * Session value that ties a closed duplicate to its close: `<operationId>:<tabId>`. Firefox keeps
+ * a tab's session values in its closed-tab entry and gives them back to the tab it restores, so a
+ * restored tab says which closed tab it was, whatever order Firefox closed and restores them in.
  */
-const duplicateCloseUndo = new Map<
-  number,
-  {
-    operationId: string;
-    /** Session ids of the closed entries that existed before this close. */
-    before: ReadonlySet<string>;
-    /** One address per closed tab, in close order. */
-    urls: string[];
-    /** The position in `urls` of the active tab the close took away, if it did. */
-    activeIndex?: number;
-    /** The space the window showed at the close. */
-    workspaceId: string | null;
-  }
->();
+const DUPLICATE_CLOSE_SESSION_KEY = 'bento.duplicateClose';
+
+/** A closed duplicate as it was when it closed: what undo needs to recreate it. */
+interface ClosedDuplicate {
+  tabId: number;
+  url: string;
+  title?: string;
+  index: number;
+  workspaceId: string;
+  folderId?: string;
+}
+
+/** A completed "close duplicates" that Undo can still reverse. */
+interface DuplicateCloseRecord {
+  operationId: string;
+  /** The space the window showed when the close started. */
+  workspaceId: string | null;
+  closed: ClosedDuplicate[];
+  /** The closed-tab entries that appeared in this window during the close with a closed address. */
+  sessionIds: ReadonlySet<string>;
+  /** The tab that was selected when the close started, when the close took it away. */
+  activeTabId?: number;
+}
+
+/**
+ * Per window: the close in progress, and the completed close Undo can still reverse. A newer close
+ * in the same window replaces both, an undo consumes the record, and the window's removal drops
+ * them (`forgetDuplicateCloses`), so no closed address stays in memory after its window.
+ */
+const pendingDuplicateCloses = new Map<number, string>();
+const duplicateCloseUndo = new Map<number, DuplicateCloseRecord>();
+
+/** Drop the window's duplicate closes, pending and completed. Called when the window is removed. */
+export function forgetDuplicateCloses(windowId: number): void {
+  pendingDuplicateCloses.delete(windowId);
+  duplicateCloseUndo.delete(windowId);
+}
 
 type ClosedTab = browser.sessions.Session & {
   tab: browser.tabs.Tab & { sessionId: string; url: string };
@@ -874,79 +915,306 @@ async function recentlyClosedTabs(): Promise<ClosedTab[]> {
   );
 }
 
+type ReviewedDuplicates = Map<string, { close: Set<number>; keep: Set<number> }>;
+
+/** The reviewed groups by address; a repeated address merges. */
+function reviewedDuplicates(groups: readonly DuplicateCloseGroup[]): ReviewedDuplicates {
+  const byUrl: ReviewedDuplicates = new Map();
+  for (const { url, close, keep } of groups) {
+    const entry = byUrl.get(url) ?? { close: new Set<number>(), keep: new Set<number>() };
+    for (const id of close) entry.close.add(id);
+    for (const id of keep) entry.keep.add(id);
+    byUrl.set(url, entry);
+  }
+  return byUrl;
+}
+
+interface DuplicateClosePlan {
+  closing: TabSnapshot[];
+  /** Per address, the kept copies that still qualify. */
+  keepers: Map<string, TabSnapshot[]>;
+}
+
 /**
- * Close the duplicates the sidebar named, as one sidebar batch close (`closeTabsFromSidebar`).
- * A tab closes only when it is an unpinned regular tab of the sending window and another copy of
- * its address stays open in its workspace, so a stale request never closes the last copy or a
- * pinned one. When the active tab closes, a kept copy (pinned first) is selected first, so Firefox
- * does not pick an unrelated one.
+ * What may close now, judged against the registry as it is (one read, then linear in the tabs the
+ * review named). A copy closes only if it still exists, is an unpinned sidebar tab of `windowId`
+ * in `workspaceId` with exactly the reviewed address, and is not closing; and only while a copy
+ * the review kept still has that address in that workspace, is not closing and is not itself
+ * named to close. A selected tab closes only when `selectedMayClose` allows it: the close moves
+ * the selection off the tab it means to close, and the registry may learn of that a moment late.
+ */
+function planDuplicateClose(
+  ctx: HandlerContext,
+  windowId: number,
+  workspaceId: string,
+  reviewed: ReviewedDuplicates,
+  selectedMayClose: (id: number) => boolean,
+): DuplicateClosePlan {
+  const byId = new Map(ctx.tabs.snapshot().map((tab) => [tab.id, tab]));
+  const inPlace = (id: number, url: string) => {
+    const tab = byId.get(id);
+    return tab &&
+      tab.windowId === windowId &&
+      tab.workspaceId === workspaceId &&
+      tab.url === url &&
+      !ctx.tabs.isClosing(id)
+      ? tab
+      : undefined;
+  };
+  const closing: TabSnapshot[] = [];
+  const keepers = new Map<string, TabSnapshot[]>();
+  for (const [url, { close, keep }] of reviewed) {
+    if (!isDedupableUrl(url)) continue;
+    const kept = [...keep].flatMap((id) => {
+      const tab = close.has(id) ? undefined : inPlace(id, url);
+      return tab ? [tab] : [];
+    });
+    if (kept.length === 0) continue;
+    const closable = [...close].flatMap((id) => {
+      const tab = inPlace(id, url);
+      return tab &&
+        !tab.pinned &&
+        (!tab.active || selectedMayClose(id)) &&
+        ctx.panels.findWorkspacesContainingTab(id).length === 0
+        ? [tab]
+        : [];
+    });
+    if (closable.length === 0) continue;
+    keepers.set(url, kept);
+    closing.push(...closable);
+  }
+  return { closing, keepers };
+}
+
+/**
+ * Close the duplicates the sidebar reviewed, as one sidebar batch: the rows leave together and
+ * Firefox removes the tabs with one `tabs.remove`. Every tab is checked again after each awaited
+ * step (`planDuplicateClose`), so a stale review never closes a tab that moved, navigated or was
+ * pinned, nor the last copy of an address. When the selected tab closes, a kept copy (pinned
+ * first) is selected first. Once Firefox settled every close, including the "Stay on page"
+ * prompts it defers, the window's documents get `tabs/duplicatesClosed` with the number that
+ * really closed, and the undo record is complete.
  */
 async function closeDuplicateTabs(
   ctx: HandlerContext,
   operationId: string,
-  requestedIds: readonly number[],
+  workspaceId: string,
+  groups: readonly DuplicateCloseGroup[],
 ): Promise<void> {
   const windowId = ctx.sourceWindowId;
   if (typeof windowId !== 'number') return;
-  const isSidebarTab = (tab: TabSnapshot) =>
-    tab.windowId === windowId &&
-    tab.workspaceId !== undefined &&
-    isDedupableUrl(tab.url) &&
-    !ctx.tabs.isClosing(tab.id) &&
-    ctx.panels.findWorkspacesContainingTab(tab.id).length === 0;
-  const sidebarTabs = ctx.tabs.snapshot().filter(isSidebarTab);
-  const named = new Set(uniqueTabIds(requestedIds));
-  // Pinned copies always stay, so they count as kept copies.
-  const requested = new Set(
-    sidebarTabs.filter((tab) => named.has(tab.id) && !tab.pinned).map((tab) => tab.id),
-  );
-  const survivorOf = (tab: TabSnapshot) => {
-    const copies = sidebarTabs.filter(
-      (other) =>
-        !requested.has(other.id) && other.url === tab.url && other.workspaceId === tab.workspaceId,
-    );
-    return copies.find((copy) => copy.pinned) ?? copies[0];
-  };
-  const closing = sidebarTabs.filter((tab) => requested.has(tab.id) && survivorOf(tab));
-  if (closing.length === 0) return;
-
-  const activeIndex = closing.findIndex((tab) => tab.active);
-  const active = closing[activeIndex];
-  if (active) {
-    const survivor = survivorOf(active);
-    if (survivor) await activateNonPanelTab(ctx, survivor.id, 'tabs/closeDuplicates');
-  }
-  let before: ReadonlySet<string> | null = null;
+  pendingDuplicateCloses.set(windowId, operationId);
+  duplicateCloseUndo.delete(windowId);
+  const shownWorkspaceId = ctx.workspaces.getActiveId(windowId);
+  let closed: ClosedDuplicate[] = [];
+  let record: DuplicateCloseRecord | null = null;
   try {
-    before = new Set((await recentlyClosedTabs()).map((session) => session.tab.sessionId));
-  } catch (err) {
-    console.warn('[bento-tools] tabs/closeDuplicates: reading closed tabs failed:', err);
-  }
-  if (before) {
-    duplicateCloseUndo.set(windowId, {
+    const reviewed = reviewedDuplicates(groups);
+    const first = planDuplicateClose(ctx, windowId, workspaceId, reviewed, () => true);
+    if (first.closing.length === 0) return;
+    const active = first.closing.find((tab) => tab.active);
+    // The selected tab closes only once a kept copy took the selection.
+    let movedOffId: number | undefined;
+    if (active?.url) {
+      const kept = first.keepers.get(active.url) ?? [];
+      const keeper = kept.find((tab) => tab.pinned) ?? kept[0];
+      if (keeper && (await activateNonPanelTab(ctx, keeper.id, 'tabs/closeDuplicates'))) {
+        movedOffId = active.id;
+      }
+    }
+    let before: Set<string> | null = null;
+    try {
+      before = new Set((await recentlyClosedTabs()).map((session) => session.tab.sessionId));
+    } catch (err) {
+      console.warn('[bento-tools] tabs/closeDuplicates: reading closed tabs failed:', err);
+    }
+    // Bind each copy to the closed-tab entry Firefox will make for it.
+    const bound = new Set<number>();
+    await Promise.all(
+      first.closing.map((tab) =>
+        browser.sessions
+          .setTabValue(tab.id, DUPLICATE_CLOSE_SESSION_KEY, `${operationId}:${tab.id}`)
+          .then(() => bound.add(tab.id))
+          .catch(() => undefined),
+      ),
+    );
+    const plan = planDuplicateClose(
+      ctx,
+      windowId,
+      workspaceId,
+      reviewed,
+      (id) => id === movedOffId,
+    );
+    const closing = plan.closing.filter((tab) => bound.has(tab.id));
+    const closingIds = new Set(closing.map((tab) => tab.id));
+    for (const id of bound) if (!closingIds.has(id)) void clearDuplicateCloseBinding(id);
+    if (closing.length === 0) return;
+
+    // One synchronous pass, so the rows leave in one frame. Marking drops the workspace and folder,
+    // so what undo needs is read first.
+    const closes = closing.map((tab) => ({
+      tab,
+      url: tab.url ?? '',
+      close: beginSidebarClose(ctx, tab.id, false, tab),
+    }));
+    const endBatch = ctx.tabs.beginBatchRemoval([...closingIds]);
+    try {
+      await Promise.all(closes.map(({ close }) => close.marked));
+      // A kept copy may have gone while the marks were written: the copies it kept stay open.
+      const live = new Map(ctx.tabs.snapshot().map((tab) => [tab.id, tab]));
+      const hasKeeper = (url: string) =>
+        (plan.keepers.get(url) ?? []).some(({ id }) => {
+          const now = live.get(id);
+          return (
+            now?.url === url &&
+            now.workspaceId === workspaceId &&
+            now.windowId === windowId &&
+            !ctx.tabs.isClosing(id)
+          );
+        });
+      const keeperByUrl = new Map<string, boolean>();
+      const removing = closes.filter(({ url }) => {
+        if (!keeperByUrl.has(url)) keeperByUrl.set(url, hasKeeper(url));
+        return keeperByUrl.get(url) === true;
+      });
+      for (const { tab, url, close } of closes) {
+        if (keeperByUrl.get(url)) continue;
+        if (close.options.undo) await restoreKeptTab(ctx, tab.id, close.options.undo);
+        void clearDuplicateCloseBinding(tab.id);
+      }
+      const removed = await removeMarkedTabs(
+        ctx,
+        removing.map(({ tab, close }) => ({ id: tab.id, undo: close.options.undo })),
+      );
+      for (const { tab } of removing) {
+        if (!removed.has(tab.id)) void clearDuplicateCloseBinding(tab.id);
+      }
+      closed = removing.flatMap(({ tab, url }) =>
+        removed.has(tab.id)
+          ? [
+              {
+                tabId: tab.id,
+                url,
+                ...(tab.title ? { title: tab.title } : {}),
+                index: tab.index,
+                workspaceId,
+                ...(tab.folderId ? { folderId: tab.folderId } : {}),
+              },
+            ]
+          : [],
+      );
+    } finally {
+      endBatch();
+    }
+    if (closed.length === 0) return;
+    const urls = new Set(closed.map((tab) => tab.url));
+    let sessionIds = new Set<string>();
+    if (before) {
+      const known = before;
+      try {
+        sessionIds = new Set(
+          (await recentlyClosedTabs())
+            .filter(
+              ({ tab }) =>
+                tab.windowId === windowId && !known.has(tab.sessionId) && urls.has(tab.url),
+            )
+            .map(({ tab }) => tab.sessionId),
+        );
+      } catch (err) {
+        console.warn('[bento-tools] tabs/closeDuplicates: reading closed tabs failed:', err);
+      }
+    }
+    const activeTabId = closed.some((tab) => tab.tabId === active?.id) ? active?.id : undefined;
+    record = {
       operationId,
-      before,
-      urls: closing.map((tab) => tab.url ?? ''),
-      ...(active ? { activeIndex } : {}),
-      workspaceId: ctx.workspaces.getActiveId(windowId),
-    });
-  } else {
-    duplicateCloseUndo.delete(windowId);
+      workspaceId: shownWorkspaceId,
+      closed,
+      sessionIds,
+      ...(activeTabId !== undefined ? { activeTabId } : {}),
+    };
+  } finally {
+    // A newer close in this window, or the window's removal, supersedes this one.
+    if (pendingDuplicateCloses.get(windowId) === operationId) {
+      pendingDuplicateCloses.delete(windowId);
+      if (record) duplicateCloseUndo.set(windowId, record);
+      replyToSource(ctx, {
+        type: 'tabs/duplicatesClosed',
+        operationId,
+        windowId,
+        count: closed.length,
+      });
+    }
   }
-  await closeTabsFromSidebar(
-    ctx,
-    closing.map((tab) => tab.id),
-  );
+}
+
+function clearDuplicateCloseBinding(tabId: number): Promise<void> {
+  return browser.sessions.removeTabValue(tabId, DUPLICATE_CLOSE_SESSION_KEY).catch(() => {
+    // Already gone.
+  });
+}
+
+/** The closed tab of `operationId` that the restored tab `tabId` was, if it was one. */
+async function duplicateCloseBinding(
+  tabId: number,
+  operationId: string,
+): Promise<number | undefined> {
+  let value: unknown;
+  try {
+    value = await browser.sessions.getTabValue(tabId, DUPLICATE_CLOSE_SESSION_KEY);
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== 'string' || !value.startsWith(`${operationId}:`)) return undefined;
+  const id = Number(value.slice(operationId.length + 1));
+  return Number.isInteger(id) ? id : undefined;
 }
 
 /**
- * Reopen what the latest "close duplicates" in this window closed, through Firefox session
- * restore as Cmd+Shift+T does: each tab returns to its window position, and the restore path gives
- * it back the workspace and folder the close kept in its session values. Entries are restored
- * newest first, the reverse of the close, so the positions Firefox recorded line up. Firefox
- * selects each restored tab, so afterwards the restored copy of the active tab the close took away
- * is selected, or else the tab the user was on. When the window has shown another space since the
- * close, the user stays on the tab they were on.
+ * Open a closed duplicate Firefox no longer holds an entry for, as a new tab at its address,
+ * position, workspace and folder: unloaded when Firefox allows it (not for about: pages), else
+ * loading. It has no back history. A workspace or folder that is gone is left out.
+ */
+async function recreateClosedDuplicate(
+  ctx: HandlerContext,
+  windowId: number,
+  tab: ClosedDuplicate,
+): Promise<number | undefined> {
+  const where = { url: tab.url, windowId, index: tab.index, active: false };
+  let created: browser.tabs.Tab;
+  try {
+    created = await browser.tabs.create({
+      ...where,
+      discarded: true,
+      ...(tab.title ? { title: tab.title } : {}),
+    });
+  } catch {
+    try {
+      created = await browser.tabs.create(where);
+    } catch (err) {
+      console.warn('[bento-tools] tabs/undoCloseDuplicates: reopening failed:', tab.url, err);
+      return undefined;
+    }
+  }
+  const id = created.id;
+  if (typeof id !== 'number') return undefined;
+  if (ctx.workspaces.hasForWindow(tab.workspaceId, windowId)) {
+    await ctx.tabs.assignWorkspaceEagerly(id, tab.workspaceId);
+    if (tab.folderId && ctx.tabFolders.get(tab.folderId)?.workspaceId === tab.workspaceId) {
+      await ctx.tabs.assignFolderEagerly(id, tab.folderId);
+    }
+  }
+  return id;
+}
+
+/**
+ * Reopen everything the latest "close duplicates" in this window closed. Each closed-tab entry
+ * Firefox still holds is restored as Cmd+Shift+T does (newest first, the reverse of the closes, so
+ * each recorded position lines up; the restore path gives back workspace and folder), and the
+ * restored tab's binding says which closed tab it was. Firefox keeps a limited number of closed
+ * tabs per window, so every closed tab without an entry is recreated afterwards
+ * (`recreateClosedDuplicate`), in position order. Then, if the window still shows the space it
+ * showed at the close, the reopened copy of the tab the user was on is selected (else the tab
+ * selected when Undo was asked); if it shows another space, the user stays on its tab.
  */
 async function undoCloseDuplicateTabs(ctx: HandlerContext, operationId: string): Promise<void> {
   const windowId = ctx.sourceWindowId;
@@ -954,38 +1222,62 @@ async function undoCloseDuplicateTabs(ctx: HandlerContext, operationId: string):
   const record = duplicateCloseUndo.get(windowId);
   if (!record || record.operationId !== operationId) return;
   duplicateCloseUndo.delete(windowId);
-  // The closed tabs of each address, by position in the close, waiting for an entry.
-  const waiting = new Map<string, number[]>();
-  record.urls.forEach((url, index) => waiting.set(url, [...(waiting.get(url) ?? []), index]));
-  // Newest first from Firefox; matched oldest first, in close order, so a later close of the
-  // same address by the user is the one left out.
-  const matched: { session: ClosedTab; index: number }[] = [];
-  for (const session of (await recentlyClosedTabs()).reverse()) {
-    const { sessionId, url } = session.tab;
-    if (session.tab.windowId !== windowId || record.before.has(sessionId)) continue;
-    const index = waiting.get(url)?.shift();
-    if (index !== undefined) matched.push({ session, index });
-  }
   const selected = ctx.tabs.snapshot().find((tab) => tab.windowId === windowId && tab.active)?.id;
-  let restoredActiveId: number | undefined;
-  for (const { session, index } of matched.reverse()) {
+  const closedIds = new Set(record.closed.map((tab) => tab.tabId));
+  /** Closed tab id → the tab that brings it back. */
+  const reopened = new Map<number, number>();
+
+  let entries: ClosedTab[] = [];
+  try {
+    entries = (await recentlyClosedTabs()).filter(
+      ({ tab }) => tab.windowId === windowId && record.sessionIds.has(tab.sessionId),
+    );
+  } catch (err) {
+    console.warn('[bento-tools] tabs/undoCloseDuplicates: reading closed tabs failed:', err);
+  }
+  for (const { tab } of entries) {
+    let restoredId: number | undefined;
     try {
-      const restored = await browser.sessions.restore(session.tab.sessionId);
-      if (index === record.activeIndex && typeof restored.tab?.id === 'number') {
-        restoredActiveId = restored.tab.id;
-      }
+      const restored = await browser.sessions.restore(tab.sessionId);
+      restoredId = restored.tab?.id;
     } catch (err) {
       console.warn('[bento-tools] tabs/undoCloseDuplicates: restore failed:', err);
     }
+    if (typeof restoredId !== 'number') continue;
+    const original = await duplicateCloseBinding(restoredId, operationId);
+    void clearDuplicateCloseBinding(restoredId);
+    if (original !== undefined && closedIds.has(original) && !reopened.has(original)) {
+      reopened.set(original, restoredId);
+    } else {
+      // A tab of the same address the user closed in this window meanwhile: closed again.
+      await browser.tabs.remove(restoredId).catch(() => undefined);
+    }
   }
-  const sameSpace = ctx.workspaces.getActiveId(windowId) === record.workspaceId;
-  if (restoredActiveId !== undefined && sameSpace) {
-    // The registry may not have seen the restored tab yet, so it is selected directly.
-    await browser.tabs
-      .update(restoredActiveId, { active: true })
-      .catch((err) => console.warn('[bento-tools] tabs/undoCloseDuplicates: select failed:', err));
-  } else if (selected !== undefined) {
-    await activateNonPanelTab(ctx, selected, 'tabs/undoCloseDuplicates');
+  const missing = record.closed
+    .filter((tab) => !reopened.has(tab.tabId))
+    .sort((a, b) => a.index - b.index);
+  for (const tab of missing) {
+    const id = await recreateClosedDuplicate(ctx, windowId, tab);
+    if (id !== undefined) reopened.set(tab.tabId, id);
+  }
+
+  const shown = ctx.workspaces.getActiveId(windowId);
+  if (shown === record.workspaceId) {
+    const target = record.activeTabId === undefined ? undefined : reopened.get(record.activeTabId);
+    if (target !== undefined) {
+      // The registry may not have seen the reopened tab yet, so it is selected directly.
+      await browser.tabs
+        .update(target, { active: true })
+        .catch((err) =>
+          console.warn('[bento-tools] tabs/undoCloseDuplicates: select failed:', err),
+        );
+      return;
+    }
+  }
+  // Restoring selected the restored tabs: go back to the tab the user was on, if its space shows.
+  const stay = ctx.tabs.snapshot().find((tab) => tab.id === selected);
+  if (stay && stay.workspaceId === ctx.workspaces.getActiveId(windowId)) {
+    await activateNonPanelTab(ctx, stay.id, 'tabs/undoCloseDuplicates');
   }
 }
 
@@ -1310,6 +1602,73 @@ async function deleteWorkspace(
   }
 }
 
+/**
+ * Select `tabId`, switching the sending window to the tab's workspace first. When another window
+ * shows that workspace, that window is raised and the tab is selected there.
+ */
+function goToTab(ctx: HandlerContext, tabId: number, label: string): void {
+  // Clear stale `bento.isPanel` marker if this tab isn't currently a
+  // panel. The marker exists to let Cmd+Shift+T restore a closed
+  // panel back to its slot, but it can stick around on tabs that
+  // were once panels and got demoted (a demotion path missed the
+  // marker, or a session restore re-attached the
+  // marker to a tab whose workspace assignment changed). When that
+  // happens, the onActivated revert in background.ts treats the
+  // user's click as a Cmd+Shift+T-style restore and snaps the
+  // activation back to lastActiveNonPanelTabId — symptom: clicking
+  // a sidebar tab flickers content briefly then reverts. A tab the
+  // user is actively activating is by definition not a "to-be-
+  // restored panel", so it's safe to clear the marker here.
+  const isPanelTab = ctx.panels.findWorkspacesContainingPanelOrSubPanel(tabId).length > 0;
+  if (!isPanelTab) {
+    void clearPanelMarker(tabId);
+  }
+  const targetWorkspaceId = ctx.tabs.snapshot().find((tab) => tab.id === tabId)?.workspaceId;
+  if (targetWorkspaceId && ctx.workspaces.getActiveId(ctx.sourceWindowId) !== targetWorkspaceId) {
+    const result = ctx.workspaces.activate(targetWorkspaceId, ctx.sourceWindowId);
+    if (result === 'conflict') {
+      const owner = ctx.workspaces.findOwningWindow(targetWorkspaceId);
+      if (owner !== null) {
+        void browser.windows
+          .update(owner, { focused: true })
+          .then(() => activateNonPanelTab(ctx, tabId, label))
+          .catch((err) => console.warn(`[bento-tools] ${label}: focus owner failed:`, err));
+      }
+      return;
+    }
+    if (result === 'activated') {
+      ctx.preferWorkspaceActivationTab(targetWorkspaceId, tabId, ctx.sourceWindowId);
+    }
+  }
+  void activateNonPanelTab(ctx, tabId, label);
+}
+
+/**
+ * The copy "Also open in" may go to: `copyId` when `sourceId` is a tab of the sending window,
+ * `copyId` still has exactly its address, and `copyId` is a regular sidebar tab of a regular
+ * window. A private window's request goes nowhere.
+ */
+function copyToGoTo(ctx: HandlerContext, sourceId: number, copyId: number): number | undefined {
+  if (ctx.sourceWindowPrivate === true || sourceId === copyId) return undefined;
+  const snapshot = ctx.tabs.snapshot();
+  const source = snapshot.find((tab) => tab.id === sourceId);
+  const copy = snapshot.find((tab) => tab.id === copyId);
+  if (!source || !copy || !isDedupableUrl(copy.url) || copy.url !== source.url) return undefined;
+  if (typeof ctx.sourceWindowId === 'number' && source.windowId !== ctx.sourceWindowId) {
+    return undefined;
+  }
+  if (
+    ctx.tabs.isPrivate(copy.id) ||
+    ctx.tabs.isClosing(copy.id) ||
+    !copy.workspaceId ||
+    isEphemeralWorkspaceId(copy.workspaceId) ||
+    ctx.panels.findWorkspacesContainingPanelOrSubPanel(copy.id).length > 0
+  ) {
+    return undefined;
+  }
+  return copy.id;
+}
+
 export interface HandlerContext {
   tabs: TabRegistry;
   workspaces: WorkspaceStore;
@@ -1412,6 +1771,8 @@ const PRIVATE_WINDOW_REFUSED_TYPES = new Set<Action['type']>([
   'tabs/moveToNewWorkspace',
   'tabs/setFolder',
   'pinnedPanels/reorder',
+  // "Also open in" goes to another space, which a private window does not have.
+  'tab/goToCopy',
   // Bookmarks are shared with the regular windows and backups.
   'savedPanels/save',
 ]);
@@ -1445,6 +1806,8 @@ function namedTabIds(action: Action): number[] {
       return [action.tabId];
     case 'tabs/setFolder':
       return action.ids;
+    case 'tab/goToCopy':
+      return [action.sourceId, action.copyId];
     case 'tabFolder/create':
       return action.tabIds;
     default:
@@ -1557,44 +1920,12 @@ export function handle(wireAction: WireAction, ctx: HandlerContext): void {
         folders: sourceAudience(ctx) === 'regular' ? ctx.tabFolders.snapshot() : [],
       });
       return;
-    case 'tab/activate': {
-      // Clear stale `bento.isPanel` marker if this tab isn't currently a
-      // panel. The marker exists to let Cmd+Shift+T restore a closed
-      // panel back to its slot, but it can stick around on tabs that
-      // were once panels and got demoted (a demotion path missed the
-      // marker, or a session restore re-attached the
-      // marker to a tab whose workspace assignment changed). When that
-      // happens, the onActivated revert in background.ts treats the
-      // user's click as a Cmd+Shift+T-style restore and snaps the
-      // activation back to lastActiveNonPanelTabId — symptom: clicking
-      // a sidebar tab flickers content briefly then reverts. A tab the
-      // user is actively activating is by definition not a "to-be-
-      // restored panel", so it's safe to clear the marker here.
-      const isPanelTab = ctx.panels.findWorkspacesContainingPanelOrSubPanel(action.id).length > 0;
-      if (!isPanelTab) {
-        void clearPanelMarker(action.id);
-      }
-      const targetTab = ctx.tabs.snapshot().find((tab) => tab.id === action.id);
-      const targetWorkspaceId = targetTab?.workspaceId;
-      if (
-        targetWorkspaceId &&
-        ctx.workspaces.getActiveId(ctx.sourceWindowId) !== targetWorkspaceId
-      ) {
-        const result = ctx.workspaces.activate(targetWorkspaceId, ctx.sourceWindowId);
-        if (result === 'conflict') {
-          const owner = ctx.workspaces.findOwningWindow(targetWorkspaceId);
-          if (owner !== null) {
-            browser.windows
-              .update(owner, { focused: true })
-              .catch((err) => console.warn('[bento-tools] tab/activate: focus owner failed:', err));
-          }
-          return;
-        }
-        if (result === 'activated') {
-          ctx.preferWorkspaceActivationTab(targetWorkspaceId, action.id, ctx.sourceWindowId);
-        }
-      }
-      void activateNonPanelTab(ctx, action.id, 'tab/activate');
+    case 'tab/activate':
+      goToTab(ctx, action.id, 'tab/activate');
+      return;
+    case 'tab/goToCopy': {
+      const copyId = copyToGoTo(ctx, action.sourceId, action.copyId);
+      if (copyId !== undefined) goToTab(ctx, copyId, 'tab/goToCopy');
       return;
     }
     case 'tab/close':
@@ -1822,8 +2153,8 @@ export function handle(wireAction: WireAction, ctx: HandlerContext): void {
         .catch((err) => console.warn('[bento-tools] tab/reopenClosed failed:', err));
       return;
     case 'tabs/closeDuplicates':
-      void closeDuplicateTabs(ctx, action.operationId, action.ids).catch((err) =>
-        console.warn('[bento-tools] tabs/closeDuplicates failed:', err),
+      void closeDuplicateTabs(ctx, action.operationId, action.workspaceId, action.groups).catch(
+        (err) => console.warn('[bento-tools] tabs/closeDuplicates failed:', err),
       );
       return;
     case 'tabs/undoCloseDuplicates':

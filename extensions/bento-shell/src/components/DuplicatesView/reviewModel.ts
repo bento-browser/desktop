@@ -3,7 +3,8 @@
 // The rules (`groupDuplicates`) decide which copies stay; the view only adds the user's choice:
 // one chosen copy per address, given to the rules as `keepIds`.
 
-import type { TabSnapshot, Workspace } from '@shared/protocol';
+import { MAX_URL_LENGTH } from '@shared/export-schema';
+import type { DuplicateCloseGroup, TabSnapshot, Workspace } from '@shared/protocol';
 import type { DuplicateGroup } from '@shared/tab-duplicates';
 import type { DuplicateChoices, DuplicatesScope } from '../../state/duplicatesView';
 
@@ -35,9 +36,23 @@ export function chooseCopy(
   return next;
 }
 
-/** The ids the button sends, in sidebar order. */
-export function closeIds(groups: readonly DuplicateGroup[]): number[] {
-  return groups.flatMap((group) => group.close.map((tab) => tab.id));
+/**
+ * What the button sends: per address with copies to close, those copies and the copies the
+ * review keeps, so tools can check both again when it closes. An address longer than the wire
+ * allows is left out (and stays open) rather than failing the whole close.
+ */
+export function closeGroups(groups: readonly DuplicateGroup[]): DuplicateCloseGroup[] {
+  return groups.flatMap((group) =>
+    group.close.length > 0 && group.url.length <= MAX_URL_LENGTH
+      ? [
+          {
+            url: group.url,
+            close: group.close.map((tab) => tab.id),
+            keep: group.keep.map((tab) => tab.id),
+          },
+        ]
+      : [],
+  );
 }
 
 export const duplicatesLabel = (n: number) => `${n} ${n === 1 ? 'duplicate' : 'duplicates'}`;

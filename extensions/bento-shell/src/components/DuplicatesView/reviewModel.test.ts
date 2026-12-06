@@ -11,7 +11,7 @@ import {
   buildReviewGroups,
   chooseCopy,
   closeButtonLabel,
-  closeIds,
+  closeGroups,
   copyPlace,
   keepIdsFor,
   noticeLabel,
@@ -42,7 +42,7 @@ describe('duplicates review choice', () => {
     const choices = chooseCopy(new Map(), group!, loose[2]!);
     const [next] = grouped(loose, choices);
     expect(next!.keep.map((t) => t.id)).toEqual([3]);
-    expect(closeIds(grouped(loose, choices))).toEqual([1, 2]);
+    expect(closeGroups(grouped(loose, choices))).toEqual([{ url: A, close: [1, 2], keep: [3] }]);
   });
 
   it('keeps a chosen copy beside the pinned one, and toggles it back', () => {
@@ -141,5 +141,18 @@ describe('duplicates review groups', () => {
     ]);
     // Copies elsewhere never add to what the button closes.
     expect(closeCount(inputs.groups)).toBe(1);
+  });
+});
+
+describe('the close the button sends', () => {
+  it('names the copies to close and to keep per address, and leaves out an oversized one', () => {
+    const huge = `https://huge.example/${'a'.repeat(1_048_576)}`;
+    const tabs = [
+      makeTab({ id: 1, url: A, pinned: true }),
+      makeTab({ id: 2, url: A }),
+      makeTab({ id: 3, url: huge }),
+      makeTab({ id: 4, url: huge }),
+    ];
+    expect(closeGroups(groupDuplicates(tabs))).toEqual([{ url: A, close: [2], keep: [1] }]);
   });
 });

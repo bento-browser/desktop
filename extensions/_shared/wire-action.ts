@@ -26,6 +26,7 @@ import {
   type Action,
   type BentoSettings,
   type BookmarkItemInput,
+  type DuplicateCloseGroup,
   type PanelLayoutMoveTarget,
   type Workspace,
 } from './protocol';
@@ -152,6 +153,16 @@ const ids = list(nat, MAX_TAB_IDS);
 const idStrings = list(id, MAX_ID_LIST);
 const clientIds = list(uuid, MAX_TAB_IDS);
 const bypassCache = optional(bool);
+/** A reviewed duplicates close: any tab URL (about: and file: included), and no more tab ids in
+ * all than one tab list holds. */
+const duplicateCloseGroup = shape<DuplicateCloseGroup>({
+  url: text(MAX_URL_LENGTH, false),
+  close: ids,
+  keep: ids,
+});
+const duplicateCloseGroups: Guard<DuplicateCloseGroup[]> = (v): v is DuplicateCloseGroup[] =>
+  list(duplicateCloseGroup, MAX_TAB_IDS)(v) &&
+  v.reduce((total, group) => total + group.close.length + group.keep.length, 0) <= MAX_TAB_IDS;
 const widthPx = bounded(MAX_PIXELS);
 const pinKey = { workspaceId: id, tabId: int };
 const pinned = shape<{ workspaceId: string; tabId: number }>(pinKey);
@@ -194,6 +205,7 @@ const ACTION_FIELDS: { [T in ActionType]: Guards<Omit<ActionOf<T>, 'type'>> } = 
   'tabs/requestSnapshot': {},
   'tabFolders/requestSnapshot': {},
   'tab/activate': { id: nat },
+  'tab/goToCopy': { sourceId: nat, copyId: nat },
   'tab/close': { id: nat },
   'tabs/close': { ids },
   'tabs/reload': { ids, bypassCache },
@@ -211,7 +223,7 @@ const ACTION_FIELDS: { [T in ActionType]: Guards<Omit<ActionOf<T>, 'type'>> } = 
   'tabs/moveToNewWorkspace': { ids, name: optional(name) },
   'tab/openUrl': { url: navUrl(), active: optional(bool), focusExisting: optional(bool) },
   'tab/reopenClosed': {},
-  'tabs/closeDuplicates': { operationId: uuid, ids },
+  'tabs/closeDuplicates': { operationId: uuid, workspaceId: id, groups: duplicateCloseGroups },
   'tabs/undoCloseDuplicates': { operationId: uuid },
   'tab/create': { active: optional(bool), index: optional(nat) },
   'tab/reload': { id: nat, bypassCache },

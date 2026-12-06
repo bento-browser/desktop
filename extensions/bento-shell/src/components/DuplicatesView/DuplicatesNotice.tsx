@@ -1,6 +1,8 @@
 // The notice after the duplicates view closed tabs: "Closed N duplicate tabs" with Undo, as a
-// card in SidebarCards. It goes on Undo, when a newer close replaces it, or after the Bookmarks
-// undo toasts' time with nothing on it (the pointer or the focus holds it). Hidden in the rail.
+// card in SidebarCards. It appears when tools reports the close finished (N is what really
+// closed; nothing shows for none), and its time starts then. It goes on Undo, when a newer close
+// replaces it, or after the Bookmarks undo toasts' time with nothing on it (the pointer or the
+// focus holds it). Hidden in the rail.
 
 import { useEffect, useRef } from 'react';
 import { Button, Text } from '@muxui/react';

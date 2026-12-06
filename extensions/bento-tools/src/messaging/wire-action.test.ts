@@ -15,6 +15,7 @@ const VALID: { [T in ActionType]: ActionOf<T> } = {
   'tabs/requestSnapshot': { type: 'tabs/requestSnapshot' },
   'tabFolders/requestSnapshot': { type: 'tabFolders/requestSnapshot' },
   'tab/activate': { type: 'tab/activate', id: 12 },
+  'tab/goToCopy': { type: 'tab/goToCopy', sourceId: 12, copyId: 14 },
   'tab/close': { type: 'tab/close', id: 12 },
   'tabs/close': { type: 'tabs/close', ids: [1, 2, 3] },
   'tabs/reload': { type: 'tabs/reload', ids: [1, 2], bypassCache: true },
@@ -39,7 +40,8 @@ const VALID: { [T in ActionType]: ActionOf<T> } = {
   'tabs/closeDuplicates': {
     type: 'tabs/closeDuplicates',
     operationId: '7b1e2c4a-9f3d-4e5a-8b6c-1d2e3f4a5b6c',
-    ids: [4, 5],
+    workspaceId: 'ws-1',
+    groups: [{ url: 'about:config', close: [4, 5], keep: [3] }],
   },
   'tabs/undoCloseDuplicates': {
     type: 'tabs/undoCloseDuplicates',
@@ -336,6 +338,16 @@ describe('parseWireAction: malformed messages', () => {
     const ids = Array.from({ length: 20_001 }, (_, index) => index);
     expect(parse(withFields('tabs/close', { ids }))).toBeNull();
     expect(parse(withFields('tabs/close', { ids: ids.slice(0, 20_000) }))).not.toBeNull();
+    const group = (close: number[]) => ({ url: 'file:///a', close, keep: [1] });
+    expect(
+      parse(withFields('tabs/closeDuplicates', { groups: [group(ids.slice(0, 20_000))] })),
+    ).toBeNull();
+    expect(
+      parse(withFields('tabs/closeDuplicates', { groups: [group(ids.slice(0, 19_999))] })),
+    ).not.toBeNull();
+    expect(
+      parse(withFields('tabs/closeDuplicates', { groups: [{ ...group([2]), extra: 1 }] })),
+    ).toBeNull();
     const strings = Array.from({ length: 5_001 }, (_, index) => `id-${index}`);
     expect(parse(withFields('tabFolder/reorder', { orderedIds: strings }))).toBeNull();
     expect(parse(withFields('panelLayout/reorderRoot', { rootNodeIds: strings }))).toBeNull();

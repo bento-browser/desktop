@@ -16264,9 +16264,12 @@
         // The sidebar opens its duplicates view, at this tab's address when it is duplicated.
         dispatchShellAction({ type: 'ui/reviewDuplicates', tabId });
       } else if (typeof itemId === 'string' && itemId.startsWith('also-open-in:')) {
-        // Goes to the copy of this tab's address in another space (the item names that tab).
+        // The copy of this tab's address in another space that the item names. Tools goes there
+        // only if that tab still has this tab's address and is a regular tab of a regular window.
         const copyId = Number(itemId.slice('also-open-in:'.length));
-        if (Number.isInteger(copyId) && copyId > 0) dispatchShellAction({ type: 'tab/activate', id: copyId });
+        if (Number.isInteger(copyId) && copyId >= 0) {
+          dispatchShellAction({ type: 'tab/goToCopy', sourceId: tabId, copyId });
+        }
       } else if (itemId === 'close-tabs-above') {
         dispatchShellAction({ type: 'tabs/close', ids: closeMultipleTabIds.above });
       } else if (itemId === 'close-tabs-below') {

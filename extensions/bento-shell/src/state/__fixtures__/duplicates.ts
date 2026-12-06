@@ -137,6 +137,7 @@ export function seedDuplicates(
     scope: view.scope ?? 'here',
     choices: view.choices ?? new Map(),
     notice: null,
+    pendingOperationId: null,
   });
 }
 

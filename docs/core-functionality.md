@@ -433,13 +433,18 @@ never closed from the view. "Close N duplicates" closes the copies marked Close 
 returns to the list; Back and Esc return without closing anything, at the list's
 previous scroll position. If the current tab is among the closed copies, Bento first
 moves to a kept copy (a pinned one first).
-After a close, a "Closed N duplicate tabs" card with Undo floats over the bottom of the
-tab list, in the opposite colour scheme to the sidebar like the merge card, and leaves
+When the close has finished, a "Closed N duplicate tabs" card with Undo floats over the
+bottom of the tab list, in the opposite colour scheme to the sidebar like the merge card, and leaves
 after a few seconds unless the pointer or focus is on it, or at once when the window
-shows another workspace. Undo reopens the closed tabs in their places, workspaces and
-folders and selects the tab that was current. Undo covers only the latest close in each
-window; it restores at most the 25 most recently closed tabs of
-the window, and it is lost if Bento's tools reload.
+shows another workspace. N counts only the tabs that really closed: a tab kept by its "Stay
+on page" prompt, or one that moved, changed address or was pinned since the review, stays
+open and is not counted, and no card appears when nothing closed. A copy closes only while a
+copy the review kept is still open, so an address never loses its last copy. Undo reopens
+every tab the close closed in its place, workspace and folder and selects the tab that was
+current (when the window still shows that workspace). Tabs Firefox no longer holds in its
+recently closed list (it keeps 25 per window) come back as new, unloaded tabs at the same
+address, without their back history. Undo covers only the latest close in each window, and it
+is lost if Bento's tools reload or the window closes.
 With Show tabs open in other spaces on (Settings, Tab appearance; Off by default), a
 row whose address is also open in other regular workspaces shows each workspace's emoji
 or initial in its colour at the right, before the copy count: two at most, then "+N".
@@ -447,8 +452,9 @@ The marks stay visible and clickable while the row is hovered, to the left of it
 buttons. Clicking one goes to that workspace's copy without selecting the row. Whatever
 the switch, the tab menu's Also open in lists the same workspaces. Going to a copy
 switches the window to that workspace and selects the copy, a copy in this window
-first; when another window shows that workspace, Bento brings that window forward
-instead. Workspaces of closed windows are not seen.
+first; when another window shows that workspace, Bento brings that window forward and
+selects the copy there, as Switch to tab does. Bento goes only to a copy that still has the
+same address. Workspaces of closed windows are not seen.
 The current tab is highlighted with the active workspace accent color and its
 contrast foreground so it stands apart from neutral hover and multi-selection
 states.

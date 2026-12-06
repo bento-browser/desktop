@@ -436,6 +436,14 @@ export interface PanelLayoutExportChooserNode {
   ownerPanelKey: string;
 }
 
+/** One reviewed address of a `tabs/closeDuplicates`: the copies to close and the copies the
+ * review kept. */
+export interface DuplicateCloseGroup {
+  url: string;
+  close: number[];
+  keep: number[];
+}
+
 export type Action =
   /** Sent once per shell-document connection so bento-tools learns which
    * chrome window this shell instance lives in. Per-window awareness is
@@ -449,7 +457,14 @@ export type Action =
   | { type: 'shell/hello'; windowId: number }
   | { type: 'tabs/requestSnapshot' }
   | { type: 'tabFolders/requestSnapshot' }
+  /** Select the tab, switching the window to its workspace first. When another window shows that
+   * workspace, that window is raised and the tab selected there. */
   | { type: 'tab/activate'; id: number }
+  /** "Also open in": go to `copyId`, a copy of `sourceId`'s address in another space. Tools goes
+   * there only when `sourceId` is in the sending window, the copy still has exactly its URL, and
+   * the copy is a regular sidebar tab of a regular window; a private window's request is refused.
+   * Then it behaves as `tab/activate` on `copyId`. */
+  | { type: 'tab/goToCopy'; sourceId: number; copyId: number }
   | { type: 'tab/close'; id: number }
   | { type: 'tabs/close'; ids: number[] }
   | { type: 'tabs/reload'; ids: number[]; bypassCache?: boolean }
@@ -483,16 +498,25 @@ export type Action =
   /** Restore the most recently closed tab/window entry using Firefox's
    * SessionStore-backed WebExtension sessions API. */
   | { type: 'tab/reopenClosed' }
-  /** Close duplicate tabs as one action (`groupDuplicates` in `tab-duplicates.ts` picks them).
-   * Tools closes only those of `ids` that are regular tabs of the sending window and still leave
-   * another copy of their address open in their workspace. When the window's active tab is
-   * among them, a kept copy (a pinned one first) is activated before anything closes.
+  /** Close the duplicates the sidebar reviewed (`groupDuplicates` in `tab-duplicates.ts` picks
+   * them), as one action. Per address, `close` names the copies to close and `keep` the copies
+   * the review kept. At removal tools closes a copy only if it still exists, is in `workspaceId`
+   * and the sending window, still has exactly `url`, is not pinned, and a copy named in `keep`
+   * still has that URL in that workspace and is not closing: never every copy of an address.
+   * When the window's active tab is among them, a kept copy (a pinned one first) is selected
+   * first. Tools answers with `tabs/duplicatesClosed` once every close settled.
    * `operationId` is a client UUID (`crypto.randomUUID()`) that `tabs/undoCloseDuplicates`
-   * names: only the latest close can be undone, and only once. */
-  | { type: 'tabs/closeDuplicates'; operationId: string; ids: number[] }
-  /** Reopen the tabs a `tabs/closeDuplicates` closed, through Firefox session restore (as
-   * Cmd+Shift+T does), in the window that sent it. Ignored when `operationId` is not the latest
-   * close, was already undone, or came from another window. */
+   * names: only the latest close of a window can be undone, and only once. */
+  | {
+      type: 'tabs/closeDuplicates';
+      operationId: string;
+      workspaceId: string;
+      groups: DuplicateCloseGroup[];
+    }
+  /** Reopen every tab a `tabs/closeDuplicates` closed, in the window that sent it: through Firefox
+   * session restore (as Cmd+Shift+T does) while the closed entry exists, else as a new unloaded
+   * tab at the same address, workspace, folder and position. Ignored when `operationId` is not
+   * the window's latest completed close, was already undone, or came from another window. */
   | { type: 'tabs/undoCloseDuplicates'; operationId: string }
   /** Open a new tab at the user's configured new-tab page (about:newtab,
    * about:home, or whatever the pref points at). Uses
@@ -1127,6 +1151,12 @@ export type Event =
       sessionId: string;
       outcome: AddrbarRestoreOutcome;
     }
+  /** Answer to `tabs/closeDuplicates`, sent once every close of the operation settled: `count`
+   * tabs really closed (a tab kept by a "Stay on page" prompt, or skipped as stale, is not
+   * counted). Undo is available from this event on when `count` is above zero. Sent only to the
+   * sending window's audience, and not at all when a newer close in that window or the window's
+   * removal superseded the operation. */
+  | { type: 'tabs/duplicatesClosed'; operationId: string; windowId: number; count: number }
   | { type: 'panel/focusedChanged'; tabId: number | null; windowId?: number }
   | { type: 'pinnedPanels/snapshot'; entries: PinnedPanelEntry[] }
   | { type: 'pinnedPanels/changed'; deltas: PinnedPanelDelta[] }

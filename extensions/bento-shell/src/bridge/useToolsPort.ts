@@ -62,6 +62,7 @@ import { useAddressBarStore } from '../state/addressBar';
 import { useSearchEnginesStore } from '../state/searchEngines';
 import { usePanelFocusStore } from '../state/panelFocus';
 import { useExternalMergeStore } from '../state/externalMerge';
+import { useDuplicatesViewStore } from '../state/duplicatesView';
 import { WINDOW_LOCAL_SETTING_KEYS } from '@shared/windowLocalSettings';
 import { resolveThemeId } from '../theme/presets';
 import { sendChromeTitle } from './chromeTitle';
@@ -591,6 +592,12 @@ function ensureConnection(): void {
         return;
       case 'externalMerge/error':
         useExternalMergeStore.getState().applyError(event, state.windowId);
+        return;
+      case 'tabs/duplicatesClosed':
+        if (state.windowId !== null && event.windowId !== state.windowId) return;
+        useDuplicatesViewStore
+          .getState()
+          .applyCloseResult({ operationId: event.operationId, count: event.count });
         return;
       default:
         return;
