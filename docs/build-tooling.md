@@ -1444,6 +1444,16 @@ generated theme files, so none of them needs a separate step.
   when the finished bundle never names the family, and fails the build if a
   `muxui-*` class a script names lost every rule. It reads the public
   `styles.css` only.
+- **Mux substrate split.** [`extensions/bento-shell/mux-substrate-split.ts`](../extensions/bento-shell/mux-substrate-split.ts)
+  splits Mux's generated `substrate.js`, which defines every `Aria*` wrapper in
+  one module, into one module per wrapper behind a re-export barrel. Rollup
+  cannot split a module, so without it a wrapper used by one document (the
+  bookmarks manager's Tree and TagGroup) kept its React Aria component in the
+  chunk every document loads. Nothing is copied: each part is one module id, so
+  React Aria and Mux keep one instance. The plugin leaves the file alone when its
+  shape changes, and `mux-substrate-split.test.ts` fails on the installed package
+  then, so a Mux upgrade shows the change in a test rather than in bundle size.
+  The durable fix is for Mux to emit the wrappers as separate modules.
 
 ## Built-in add-ons
 

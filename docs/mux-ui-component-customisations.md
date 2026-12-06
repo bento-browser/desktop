@@ -1125,6 +1125,15 @@ whose only Mux class sits inside `:where()` (for example `:where(.muxui-sidebar_
 is not pruned, because the pruner reads that class as optional. Unit tests check that every
 entry matches the public stylesheet, so a Mux rename shows up as a failure.
 
+### Splitting the Mux substrate
+
+Every Mux component imports its React Aria wrapper (`AriaTree`, `AriaTag`, `AriaMenu`, ...)
+from one generated module, `substrate.js`. A component one document uses would keep its
+React Aria code in the chunk every document loads, so `mux-substrate-split.ts` gives each
+wrapper its own module at build time (see
+[build-tooling.md](build-tooling.md#shell-stylesheets-themes-and-fonts)). A newly used Mux component therefore
+adds its React Aria code only to the documents that render it.
+
 ## CSS and tokens
 
 Component rules belong inside the owning CSS layer and use scoped component
