@@ -1,5 +1,6 @@
-// One plain question before an action that is large or merges things: opening more bookmarks than
-// Firefox opens without asking, or renaming a tag to one that exists. It is the undo toast's
+// One plain question before an action that is large, merges things or replaces them: opening more
+// bookmarks than Firefox opens without asking, renaming a tag to one that exists, or restoring a
+// backup over every bookmark. It is the undo toast's
 // surface at the foot of the view (no modal), with the question, a Cancel and the action. The
 // action's button takes the focus, Esc and Cancel drop the question, and the focus goes back to
 // where it was. It enters on the toast's reveal role and leaves at once.
