@@ -1491,6 +1491,90 @@ workspaces.
   has no workspace or folder entries; the command palette has no "Switch to" or "New
   workspace" rows; a regular window next to it is unchanged.
 
+## Duplicate tabs
+
+A duplicate is another sidebar tab (a tab with a `workspaceId` that is not one of that
+workspace's panels) of the same workspace and window with exactly the same `url` string,
+query and fragment included. Tabs with no URL, `about:blank`, `about:newtab`, `about:home`
+and `about:privatebrowsing` never count. The rules are shared by both extensions in
+`extensions/_shared/tab-duplicates.ts`: `groupDuplicates` returns one group per address open
+twice or more, with `keep` and `close`; `pickSurvivors` keeps every pinned copy when there
+is one, otherwise one copy: the active tab, else a copy in a folder, else the highest
+`TabSnapshot.lastAccessed`, else the first in sidebar order. A caller's `keepIds` (the
+review's choices) replace the default survivor; pinned copies always stay.
+
+Source of truth: the tabs mirror (`state/tabs.ts`) and the panels mirror; nothing about
+duplicates is persisted. Tools stamps `lastAccessed` (Firefox's value at registration, then
+both tabs of an activation inside the existing `active` delta). The shell derives
+everything in `extensions/bento-shell/src/state/tabDuplicates.ts`:
+
+- `duplicateCopies` / `useTabDuplicateCopies`: a row's copy count, from one index per tabs and
+  panels state (`sidebarTabIndex`), so a row re-renders only when its number changes.
+- `duplicateCloseCount` / `useDuplicateCloseCount`: how many tabs closing one sidebar's
+  duplicates closes by default. It is the quiet line's N, the close button's default count,
+  and the gate of the tab menu's Review duplicates; the palette applies the same rule to its
+  own tab list (`group.close.length > 0`). An address open only as pinned copies closes
+  nothing, so it shows a count on its rows but no line and no entry.
+- `copiesInOtherSpaces`: per address, the tab to go to in each other workspace: a copy in
+  this window first (where `tab/activate` switches), then the copy `pickSurvivors` keeps.
+  The row marks, the menu's Also open in and the view's All spaces rows all use it.
+- `useTabOtherWorkspaces` and `useShowTabsInOtherSpaces`: the marks and their setting.
+
+Renderer:
+
+- `components/TabRow/TabRowTrailing.tsx` renders the row's right edge (marks, "+N" after
+  `MAX_SPACE_MARKS`, the count) as a third grid column the title truncates before. It
+  subscribes to other workspaces only while the setting is on. The marks are Mux
+  `IconButton`s around the shared `components/WorkspaceMark` square; the wrapper stops
+  click, mousedown, auxclick, double-click and dragstart, so a mark never activates,
+  selects, renames, closes or drags the row. TabRow.css: on hover the count gives way to the
+  actions, marks stay and the row reserves the buttons' width at its end; a count-only row
+  drops the column on hover and keeps the title mask; `.bento-tab-row__actions` takes no
+  pointer events itself (only its buttons do), since its inset reaches over the marks.
+- `components/DuplicatesView/` holds the view (`DuplicatesView.tsx`, the pure model in
+  `reviewModel.ts`), the quiet line (`DuplicatesLine.tsx`, drawn by `TabListPane` one row slot
+  after the last row, inside the virtualizer's `paddingEnd`) and the notice
+  (`DuplicatesNotice.tsx`, a card in `SidebarCards`). View state is the transient store
+  `state/duplicatesView.ts` (open, scope, focus address, choices, notice), per sidebar
+  document. `TabList` renders the view in the pane's place, expanded layout only, and
+  closes it when the sidebar goes to the rail or the window shows another workspace.
+- Back keeps the list's place: `TabList` passes the pane a `scrollMemory` ref that the pane
+  updates on scroll and on mount. A pane mounting for the same workspace starts at that
+  offset (`initialOffset` plus `scrollTop`) and skips the first active-row scroll.
+
+Bridge:
+
+- Close: the view sends `tabs/closeDuplicates` with a fresh `operationId` and the ids of
+  every `close` copy in sidebar order. Tools closes only sidebar tabs of the sending window
+  that still leave a copy of their URL in their workspace; if the active tab is among them it
+  first selects a kept copy (pinned first), then closes the batch through
+  `closeTabsFromSidebar`, the sidebar's batch close, so the rows leave in one frame. No
+  reply: the notice counts what was sent.
+- Undo: `tabs/undoCloseDuplicates` with that `operationId`. Tools takes the closed-tab
+  entries `browser.sessions.getRecentlyClosed` lists after the close, in the same window with
+  the closed URLs, restores them newest first (each returns to its position, workspace and
+  folder through the Cmd+Shift+T path) and reselects the tab that was current, or the
+  restored copy of a closed active tab. Only the latest close, once, from the same window.
+- Entries: the command palette (another document) calls `requestDuplicatesReview`, and
+  chrome's tab menu item sends `{ type: 'ui/reviewDuplicates', tabId }` through
+  `dispatchShellAction`; both reach the sidebar as a `ui/*` action on the shell bus, which
+  the background ignores (`isDocumentLocalAction`) and which a private window keeps inside
+  its partition. `subscribeToDuplicatesReview` takes only its own window's requests, opens
+  the view (at the tab's address when it is duplicated) and expands a collapsed or hidden
+  sidebar. Also open in items are `also-open-in:<tab id>`; chrome dispatches `tab/activate`
+  for that tab.
+- The setting `showTabsInOtherSpaces` is an ordinary `BentoSettings` boolean (Settings row,
+  palette index), persisted by tools with the other settings.
+
+Limits: exact URL match only (no normalisation); blank and new-tab pages never count;
+undo restores at most Firefox's closed-tab list for the window
+(`browser.sessionstore.max_tabs_undo`, 25), a tab kept by a leave-page prompt has nothing
+to restore, and undo is held in tools memory, so a tools reload drops it; workspaces of
+closed windows are not in the mirror, so their copies are not seen; going to a copy in a
+workspace another window shows only raises that window and does not select the tab.
+
+Manual verification: [manual-regression-areas.md](manual-regression-areas.md#tab-duplicates).
+
 ## Workspace pitfalls
 
 - Do not count a gap into the list's row pitch. Rows stack flush; their only spacing is
@@ -2499,6 +2583,15 @@ workspaces.
   wait on `startupRestored` until `bootReady` has hydrated the tabs, dropped the
   parked lists and restored the panels; keep the release after the global
   workspace's panel restore.
+- Do not let a duplicate row's trailing marks hide under the hover actions, and do not give
+  `.bento-tab-row__actions` pointer events of its own. The marks stay clickable while the
+  row is hovered (the row reserves the buttons' width at its end); the actions' padding
+  inset reaches over them, so only the buttons inside take the pointer. A hidden part of the
+  trailing column (the count on hover) uses `display: none`, so it never takes a click meant
+  for an action.
+- Do not count copies with the review's grouping on every tab change in a row. Rows read
+  `useTabDuplicateCopies`, which looks up one cached index per tabs and panels state; the
+  close count is a number selector, so neither re-renders unless its value changes.
 - Do not treat a stale `bento.folderId` as authoritative in the renderer. If
   the folder metadata is absent from the current workspace, render the tab as a
   regular tab.

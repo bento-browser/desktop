@@ -1,5 +1,5 @@
-// The workspace mark of sidebar search results: an icon or initial on the workspace's theme
-// colour.
+// The workspace mark of sidebar search results and tab rows: an icon or initial on the
+// workspace's theme colour.
 
 import { makeWorkspace } from '../../state/__fixtures__/workspaces';
 import { WorkspaceMark } from './WorkspaceMark';

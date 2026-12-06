@@ -1,15 +1,23 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { BentoSettings, TabSnapshot } from '@shared/protocol';
+import type { BentoSettings, TabSnapshot, Workspace } from '@shared/protocol';
 import { DEFAULT_FIXTURE } from '../../state/__fixtures__/settings';
 import { TabRow } from './TabRow';
 
 const state = vi.hoisted(() => ({
   tab: undefined as TabSnapshot | undefined,
   settings: null as BentoSettings | null,
+  copies: 0,
+  showSpaces: false,
+  spaces: [] as Workspace[],
 }));
 vi.mock('../../bridge/useToolsPort', () => ({ dispatch: vi.fn() }));
 vi.mock('../../state/tabs', () => ({ useTab: () => state.tab }));
+vi.mock('../../state/tabDuplicates', () => ({
+  useTabDuplicateCopies: () => state.copies,
+  useShowTabsInOtherSpaces: () => state.showSpaces,
+  useTabOtherWorkspaces: () => state.spaces,
+}));
 vi.mock('../../state/settings', () => ({
   useSettingsStore: (selector: (value: { current: BentoSettings | null }) => unknown) =>
     selector({ current: state.settings }),
@@ -18,11 +26,11 @@ vi.mock('../../state/settings', () => ({
 const failedUrl = 'https://example.org/';
 const blockedIcon = 'chrome://global/skin/icons/blocked.svg';
 const favicon = 'https://example.org/favicon.svg';
-const render = () =>
+const render = (active = false) =>
   renderToStaticMarkup(
     <TabRow
       id={1}
-      active={false}
+      active={active}
       onActivate={() => {}}
       onClose={() => {}}
       onOpenInSidePanel={() => {}}
@@ -33,6 +41,9 @@ const stateIcon = (markup: string) => markup.match(/<img[^>]*bento-tab-row__stat
 
 beforeEach(() => {
   state.settings = { ...DEFAULT_FIXTURE };
+  state.copies = 0;
+  state.showSpaces = false;
+  state.spaces = [];
   state.tab = {
     id: 1,
     windowId: 1,
@@ -155,5 +166,49 @@ describe('tab appearance preferences', () => {
     expect(sleeping).toContain('bento-tab-row--discarded');
     state.tab.favIconUrl = undefined;
     expect(render()).toContain('bento-tab-row__favicon--placeholder');
+  });
+});
+
+describe('duplicate marks', () => {
+  const space = (id: string, name: string): Workspace => ({ id, name, createdAt: 0 });
+  const trailing = (markup: string) =>
+    markup.match(/<span class="bento-tab-row__trailing".*$/)?.[0];
+  const marks = (markup: string) =>
+    [...markup.matchAll(/aria-label="(Also open in [^"]+)"/g)].map((match) => match[1]);
+
+  it('shows nothing at the right edge of a tab with no copies', () => {
+    state.spaces = [space('w-work', 'Work')];
+    expect(trailing(render())).toBeUndefined();
+  });
+
+  it('shows the copy count, on the active row too', () => {
+    state.copies = 3;
+    for (const active of [false, true]) {
+      const markup = trailing(render(active));
+      expect(markup).toContain('>3</span>');
+      expect(markup).toContain('3 copies open in this space');
+    }
+  });
+
+  it('shows other-space marks only with the setting on, at most two then +N', () => {
+    state.copies = 2;
+    state.spaces = ['Work', 'Personal', 'Research', 'Travel'].map((name) =>
+      space(`w-${name}`, name),
+    );
+    expect(marks(render())).toEqual([]);
+    state.showSpaces = true;
+    const markup = render();
+    expect(marks(markup)).toEqual(['Also open in Work', 'Also open in Personal']);
+    expect(markup).toContain('>+2</span>');
+    expect(markup).toContain('Also open in Research, Travel');
+    expect(markup).toContain('>2</span>');
+  });
+
+  it('keeps an empty count slot on a row with marks and no copies', () => {
+    state.showSpaces = true;
+    state.spaces = [space('w-work', 'Work')];
+    const markup = trailing(render());
+    expect(marks(markup!)).toEqual(['Also open in Work']);
+    expect(markup).toContain('<span class="bento-tab-row__count"></span>');
   });
 });

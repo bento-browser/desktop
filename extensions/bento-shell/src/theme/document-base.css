@@ -240,6 +240,28 @@ body {
       var(--bento-mode-fade-colours) !important;
   }
 
+  /* extensions/bento-shell/src/components/DuplicatesView/DuplicatesView.css */
+
+  [data-bento-mode-fade] .muxui-button.bento-duplicates__back {
+    transition:
+      var(--bento-mode-fade-colours) !important;
+  }
+
+  [data-bento-mode-fade] .muxui-button.bento-duplicates__scope-option {
+    transition:
+      var(--bento-mode-fade-colours) !important;
+  }
+
+  [data-bento-mode-fade] .muxui-button.bento-duplicates__row {
+    transition:
+      var(--bento-mode-fade-colours) !important;
+  }
+
+  [data-bento-mode-fade] .muxui-button.bento-duplicates__close {
+    transition:
+      var(--bento-mode-fade-colours) !important;
+  }
+
   /* extensions/bento-shell/src/components/FolderRow/FolderRow.css */
 
   [data-bento-mode-fade] .bento-folder-row {

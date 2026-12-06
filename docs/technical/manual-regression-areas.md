@@ -412,3 +412,28 @@ in Firefox overlay windows, so it runs directly, only when focus is already in
 that category list. It does not implement arrow selection or move focus from search/results/outside. Verify Home/End/arrows from
 the current focused tab, Enter/Space keeping that selection, and search typing
 preserving input focus when changing the package.
+
+## Tab duplicates
+
+Mechanism: [workspaces.md](workspaces.md#duplicate-tabs). Ladle: "Tab Row / Duplicates *",
+"Duplicates View / *" and "Tab List / With duplicates". In a running browser, with one
+workspace holding a pinned copy and a loose copy of one address, three copies of another (one
+in a folder, one asleep) and the current tab open twice:
+
+1. The rows show 2, 3 and 2; hover a counted row and see the number give way to its buttons;
+   the current tab keeps its number beside Close. A blank tab opened twice shows no number.
+2. The line after the last tab reads "4 duplicates"; Review opens the view with Close 4
+   duplicates. Scroll the list first and check Back returns to the same place.
+3. Right-click a duplicated tab: Review duplicates opens the view at that address. Run Review
+   duplicate tabs from the command palette, also with the sidebar collapsed (it expands).
+4. In the view, pick another copy and see the count follow; Close, see the rows leave in one
+   step and "Closed 4 duplicate tabs" appear; Undo and see them return in place, folder
+   included, with the same tab selected. With the current tab marked Close, it moves to the
+   kept copy first.
+5. Turn on Show tabs open in other spaces with the same address in two other workspaces:
+   the marks appear left of the count, stay clickable while the row is hovered, and a click
+   switches to that workspace's copy without activating the clicked row. Also open in lists
+   the same workspaces with the setting off. With that workspace shown in another window, the
+   click brings that window forward.
+6. Collapse the sidebar with the view open: it closes and the rail shows no numbers or
+   marks; the numbers and marks fade with the row text during the collapse.

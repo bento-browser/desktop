@@ -200,11 +200,38 @@ is a `color-mix` of one Mux color token (`--muxui-semantic-color-neutral-60`,
 and 14% in dark. It keeps one-class specificity so the active and selected fills that
 follow it win. State icons are `<img>` files, not Mux parts.
 
-`components/WorkspaceMark` is the one workspace square (sidebar search results): the
-workspace's icon or initial in `--muxui-semantic-color-neutral-5` on its theme's `brand60`,
-passed inline as `--bento-workspace-mark-color` over a declared default of
-`--bento-workspace-accent`. It is decorative (`aria-hidden`); the control around it names the
-workspace.
+Trailing marks on a tab row (`TabRowTrailing`, duplicate copy count and other-space marks)
+are a third grid column (`auto`) the title truncates before, not an overlay: the row gains it
+only while there is something to show (`:has(> .bento-tab-row__trailing)`), and the
+favicon column is `--bento-tab-row-favicon-column` in every variant. The count is muted
+`Text` `xs` in the folder count's colour (`--muxui-semantic-color-neutral-50`, the active
+row's `color-60-fg`), in a slot at least `--bento-tab-row-count-min-width` wide so marks line
+up across rows with and without a count. Parts that give way on hover use `display: none`,
+never opacity, so a hidden part takes no click. Content that must stay while the actions
+show (the marks) makes the row reserve the buttons' width at its end (`action-count x
+action-size` plus `space-4xs`, the active row's rule too) and drops the title mask for a
+plain ellipsis. Each mark is a Mux `sm` ghost `IconButton` shrunk to the favicon
+(`.bento-tab-row__space-button`: `--bento-favicon-size` width, height and minimums, no
+padding, the `xs` radius) around the Bento `WorkspaceMark`; after a Mux upgrade that changes
+IconButton sizing, recheck that the mark stays 16px and centred.
+
+`components/WorkspaceMark` is the one workspace square (search results, tab rows, the
+duplicates view): the workspace's icon or initial in `--muxui-semantic-color-neutral-5` on
+its theme's `brand60`, passed inline as `--bento-workspace-mark-color` over a declared
+default of `--bento-workspace-accent`. It is decorative (`aria-hidden`); the control around it
+names the workspace.
+
+The duplicates view (`components/DuplicatesView`) builds its rows from Mux `sm` ghost
+`Button`s whose label is the same three-column grid as a tab row (favicon or mark column,
+text, right edge), so marks, text, Keep/Close and counts align across groups. Their hover
+fill is `background-color: var(--bento-surface-hover)` (nothing is tinted under them) and
+they set `transition: none`, like the tab rows. The This space / All spaces switch is two
+ghost `Button`s with `aria-pressed`, plain text whose pressed state is the title colour.
+Single-choice copy rows are `role="radio"` buttons in a `radiogroup` with roving tabindex;
+next to a pinned copy they are `aria-pressed` toggles. The close button is the Mux `primary`
+`Button`. The notice after a close is a `bento-sidebar-card` in `SidebarCards` with the
+inverted scope (see "Inverted scope for floating cards"), its Undo a ghost `Button` in
+`--muxui-semantic-content-link`.
 
 Single-line sidebar text that ellipsizes (`overflow: hidden`) at `line-height: 1`
 (tab and folder titles, search result titles, the switcher's name, the New label)

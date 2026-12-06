@@ -1,5 +1,5 @@
-/* The workspace square (WorkspaceMark.tsx) of sidebar search results. The component sets
- * --bento-workspace-mark-color inline. */
+/* The workspace square (WorkspaceMark.tsx): sidebar search results, tab rows' other-space marks
+ * and the duplicates view. The component sets --bento-workspace-mark-color inline. */
 @layer bento.components {
   .bento-workspace-mark {
     /* The inline colour wins over this default. */

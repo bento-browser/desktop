@@ -41,6 +41,10 @@ import { useRailTransitioning } from '../../sidebar/railPhase';
 import { useRailViewport } from '../../sidebar/railViewport';
 import { useSettingsStore } from '../../state/settings';
 import { useSidebarCardsStore } from '../../state/sidebarCards';
+import { duplicateCopies, useDuplicateCloseCount } from '../../state/tabDuplicates';
+import { subscribeToDuplicatesReview, useDuplicatesViewStore } from '../../state/duplicatesView';
+import { DuplicatesView } from '../DuplicatesView/DuplicatesView';
+import { DuplicatesLine } from '../DuplicatesView/DuplicatesLine';
 import { WorkspaceMark, workspaceMarkColor } from '../WorkspaceMark/WorkspaceMark';
 
 export interface TabListProps {
@@ -258,6 +262,14 @@ interface TabListPaneProps {
   onCloseSearch: () => void;
   onSearchQueryChange: (value: string) => void;
   onRunSearchResult: (result: TabListSearchResult) => void;
+  /** The list's last scroll offset, kept by TabList while the duplicates view replaces the
+   * pane: a pane mounting for the same workspace starts there, and the pane keeps it current. */
+  scrollMemory?: { current: ListScroll };
+}
+
+interface ListScroll {
+  workspaceId: string | null;
+  top: number;
 }
 
 // One scrollable, virtualized tab list. The TabList stage composes one
@@ -291,6 +303,7 @@ function TabListPane({
   onCloseSearch,
   onSearchQueryChange,
   onRunSearchResult,
+  scrollMemory,
 }: TabListPaneProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const { ids: displayedIds, removing } = useDelayedRemovals(ids, viewportRef);
@@ -480,11 +493,19 @@ function TabListPane({
   // counts that room as part of its scroll size, so the last rows can scroll clear of the
   // cards, and keeps a row it scrolls into view above them.
   const cardsInset = useSidebarCardsStore((s) => s.inset);
+  // The quiet duplicates line after the last row, in the expanded list only. It takes one row
+  // slot at the end of the scroll size, before the room the cards cover.
+  const windowId = useCurrentWindowId();
+  const duplicatesCount = useDuplicateCloseCount(workspaceId, windowId);
+  const showDuplicatesLine =
+    duplicatesCount > 0 && !sidebarCollapsed && !railTransitioning && !searchFiltering;
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => parentRef.current,
     estimateSize: useCallback(() => rowSlotSize, [rowSlotSize]),
-    paddingEnd: cardsInset,
+    paddingEnd: cardsInset + (showDuplicatesLine ? rowSlotSize : 0),
+    initialOffset: () =>
+      scrollMemory?.current.workspaceId === workspaceId ? scrollMemory.current.top : 0,
     scrollPaddingEnd: cardsInset,
     // Keep adjacent rows painted while native scrolling advances before React's range update.
     overscan: 15,
@@ -498,6 +519,22 @@ function TabListPane({
   useLayoutEffect(() => {
     virtualizer.measure();
   }, [rowSlotSize, rows.length, virtualizer]);
+
+  // Back from the duplicates view the list opens where it was, and the active-row scroll below
+  // skips that first layout (the user may have scrolled the active row away). Mount only.
+  const scrollMemoryRef = useRef(scrollMemory);
+  const mountWorkspaceRef = useRef(workspaceId);
+  const mountLayoutKeyRef = useRef(rowLayoutKey);
+  useLayoutEffect(() => {
+    const memory = scrollMemoryRef.current;
+    const scroller = parentRef.current;
+    if (!memory || !scroller) return;
+    if (memory.current.workspaceId === mountWorkspaceRef.current && memory.current.top > 0) {
+      scroller.scrollTop = memory.current.top;
+      suppressAutoScrollLayoutRef.current = mountLayoutKeyRef.current;
+    }
+    memory.current = { workspaceId: mountWorkspaceRef.current, top: scroller.scrollTop };
+  }, []);
 
   useLayoutEffect(() => {
     const anchor = folderToggleAnchorRef.current;
@@ -817,6 +854,9 @@ function TabListPane({
   };
 
   const handlePaneScroll = useCallback(() => {
+    if (scrollMemory && parentRef.current) {
+      scrollMemory.current = { workspaceId, top: parentRef.current.scrollTop };
+    }
     if (!sidebarCollapsed) return;
     updateScrollMetrics();
     setScrollbarScrolling(true);
@@ -827,7 +867,7 @@ function TabListPane({
       scrollbarHideTimerRef.current = null;
       setScrollbarScrolling(false);
     }, SCROLLBAR_SCROLL_VISIBLE_MS);
-  }, [sidebarCollapsed, updateScrollMetrics]);
+  }, [scrollMemory, sidebarCollapsed, updateScrollMetrics, workspaceId]);
 
   const handleCollapsedScrollbarPointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
@@ -1227,6 +1267,13 @@ function TabListPane({
                 </div>
               );
             })}
+          {showDuplicatesLine && (
+            <DuplicatesLine
+              count={duplicatesCount}
+              style={{ transform: `translateY(${rows.length * rowSlotSize}px)` }}
+              onOpen={() => useDuplicatesViewStore.getState().openView()}
+            />
+          )}
         </div>
       </div>
       <div
@@ -1324,6 +1371,43 @@ export function TabList({
     if (railLayout)
       setSearch((current) => (current.folded ? { ...current, folded: false } : current));
   }, [railLayout]);
+  // The duplicates view takes the pane's place in the expanded layout only. It closes when the
+  // sidebar folds into the rail or the window shows another space.
+  const duplicatesViewOpen = useDuplicatesViewStore((s) => s.open);
+  const railTransitioning = useRailTransitioning();
+  const showDuplicatesView = duplicatesViewOpen && !railBound && !railLayout && !railTransitioning;
+  useEffect(() => {
+    if (railBound) useDuplicatesViewStore.getState().closeView();
+  }, [railBound]);
+  const listScrollRef = useRef<ListScroll>({ workspaceId: null, top: 0 });
+  const reviewedWorkspaceRef = useRef(activeWorkspaceId);
+  useLayoutEffect(() => {
+    if (reviewedWorkspaceRef.current === activeWorkspaceId) return;
+    reviewedWorkspaceRef.current = activeWorkspaceId;
+    useDuplicatesViewStore.getState().closeView();
+  }, [activeWorkspaceId]);
+  // The tab menu and the command palette ask for the view on the shell bus. From a duplicated
+  // tab it opens at that address; from the rail it expands the sidebar first, as Search does.
+  useEffect(
+    () =>
+      subscribeToDuplicatesReview((tabId) => {
+        const { byId } = useTabsStore.getState();
+        const panels = usePanelsStore.getState().byWorkspace;
+        const focusUrl =
+          tabId !== null && duplicateCopies(byId, panels, tabId) > 0
+            ? (byId[tabId]?.url ?? null)
+            : null;
+        useDuplicatesViewStore.getState().openView(focusUrl);
+        const settings = useSettingsStore.getState().current;
+        if (settings?.sidebarCollapsed || settings?.sidebarHidden) {
+          dispatch({
+            type: 'settings/update',
+            changes: { sidebarHidden: false, sidebarCollapsed: false },
+          });
+        }
+      }),
+    [],
+  );
   const lastSelectedIdRef = useRef<number | null>(null);
   const mirroredSelectedTitleRef = useRef(false);
   const mirroredTabOrderRef = useRef<string | null>(null);
@@ -1613,7 +1697,14 @@ export function TabList({
   return (
     <div className="bento-tab-list">
       <div ref={stageRef} className="bento-tab-list-stage">
-        {outgoing && (
+        {showDuplicatesView && (
+          <DuplicatesView
+            key={activeWorkspaceId ?? 'none'}
+            workspaceId={activeWorkspaceId}
+            windowId={windowId}
+          />
+        )}
+        {outgoing && !showDuplicatesView && (
           <TabListPane
             // Re-key by outgoing wsId so consecutive workspace switches each
             // remount the pane and cleanly re-trigger the exit animation.
@@ -1642,40 +1733,43 @@ export function TabList({
             onRunSearchResult={() => undefined}
           />
         )}
-        <TabListPane
-          // Re-key when activeWorkspaceId changes so the incoming pane mounts
-          // fresh — important for the virtualizer to recompute its window
-          // against the new ids without carrying scroll position from the
-          // departed workspace.
-          key={`in:${activeWorkspaceId ?? 'none'}`}
-          workspaceId={activeWorkspaceId}
-          ids={orderedIds}
-          visualTabOrder={visualTabOrder}
-          tabsById={tabsById}
-          activeId={activeId}
-          selectedIds={selectedIds}
-          onSelectClick={handleSelectClick}
-          onClose={onClose}
-          onOpenInSidePanel={onOpenInSidePanel}
-          onOpenNewMenu={onOpenNewMenu}
-          onTabContextMenu={onTabContextMenu}
-          onFolderContextMenu={onFolderContextMenu}
-          onSelectionContextMenu={handleSelectionContextMenu}
-          // Only the steady-state incoming pane allows reorder. The
-          // outgoing pane (rendered above during a workspace-switch slide)
-          // is mid-animation and pointer-events:none anyway; gating here
-          // also keeps `dragging` state from leaking between pane mounts.
-          onReorder={onReorder}
-          className={incomingClass}
-          searchOpen={searchOpen}
-          searchQuery={searchQuery}
-          searchFolded={search.folded}
-          searchResults={searchResults}
-          onOpenSearch={handleOpenSearch}
-          onCloseSearch={handleCloseSearch}
-          onSearchQueryChange={handleSearchQueryChange}
-          onRunSearchResult={handleRunSearchResult}
-        />
+        {!showDuplicatesView && (
+          <TabListPane
+            // Re-key when activeWorkspaceId changes so the incoming pane mounts
+            // fresh — important for the virtualizer to recompute its window
+            // against the new ids without carrying scroll position from the
+            // departed workspace.
+            key={`in:${activeWorkspaceId ?? 'none'}`}
+            workspaceId={activeWorkspaceId}
+            ids={orderedIds}
+            visualTabOrder={visualTabOrder}
+            tabsById={tabsById}
+            activeId={activeId}
+            selectedIds={selectedIds}
+            onSelectClick={handleSelectClick}
+            onClose={onClose}
+            onOpenInSidePanel={onOpenInSidePanel}
+            onOpenNewMenu={onOpenNewMenu}
+            onTabContextMenu={onTabContextMenu}
+            onFolderContextMenu={onFolderContextMenu}
+            onSelectionContextMenu={handleSelectionContextMenu}
+            // Only the steady-state incoming pane allows reorder. The
+            // outgoing pane (rendered above during a workspace-switch slide)
+            // is mid-animation and pointer-events:none anyway; gating here
+            // also keeps `dragging` state from leaking between pane mounts.
+            onReorder={onReorder}
+            className={incomingClass}
+            searchOpen={searchOpen}
+            searchQuery={searchQuery}
+            searchFolded={search.folded}
+            searchResults={searchResults}
+            onOpenSearch={handleOpenSearch}
+            onCloseSearch={handleCloseSearch}
+            onSearchQueryChange={handleSearchQueryChange}
+            onRunSearchResult={handleRunSearchResult}
+            scrollMemory={listScrollRef}
+          />
+        )}
       </div>
     </div>
   );

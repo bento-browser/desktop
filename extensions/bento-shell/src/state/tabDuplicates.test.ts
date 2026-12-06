@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { TabSnapshot } from '@shared/protocol';
-import { duplicateCopies, otherWorkspaceIdsOfTab, sidebarTabIndex } from './tabDuplicates';
+import {
+  copiesInOtherSpaces,
+  duplicateCloseCount,
+  duplicateCopies,
+  otherWorkspaceIdsOfTab,
+  sidebarTabIndex,
+} from './tabDuplicates';
 
 const tab = (id: number, url: string, extra: Partial<TabSnapshot> = {}): TabSnapshot => ({
   id,
@@ -64,5 +70,39 @@ describe('otherWorkspaceIdsOfTab', () => {
 
   it('leaves out workspaces missing from the order, such as a private one', () => {
     expect(otherWorkspaceIdsOfTab(byId, panels, ['ws-1', 'ws-2'], 1)).toEqual(['ws-2']);
+  });
+});
+
+describe('duplicateCloseCount', () => {
+  it("counts this window's sidebar copies that would close, never a pinned one", () => {
+    expect(duplicateCloseCount(byId, panels, 'ws-1', 1)).toBe(1);
+    expect(duplicateCloseCount(byId, panels, 'ws-1', 2)).toBe(0);
+    const pinnedOnly = byIdOf([tab(1, A, { pinned: true }), tab(2, A, { pinned: true })]);
+    expect(duplicateCloseCount(pinnedOnly, new Map(), 'ws-1', 1)).toBe(0);
+    pinnedOnly[3] = tab(3, A);
+    expect(duplicateCloseCount(pinnedOnly, new Map(), 'ws-1', 1)).toBe(1);
+  });
+});
+
+describe('copiesInOtherSpaces', () => {
+  it('goes to a copy in this window first, then the copy closing duplicates would keep', () => {
+    const tabs = byIdOf([
+      tab(1, A),
+      tab(2, A, { workspaceId: 'ws-2', windowId: 2, lastAccessed: 10 }),
+      tab(3, A, { workspaceId: 'ws-2', windowId: 2, lastAccessed: 30 }),
+      tab(4, A, { workspaceId: 'ws-2', windowId: 2, pinned: true }),
+      tab(5, A, { workspaceId: 'ws-3', windowId: 3, lastAccessed: 99 }),
+      tab(6, A, { workspaceId: 'ws-3', lastAccessed: 1 }),
+    ]);
+    const targets = copiesInOtherSpaces(tabs, new Map(), 'ws-1', 1).get(A);
+    expect(targets?.get('ws-2')?.id).toBe(4);
+    expect(targets?.get('ws-3')?.id).toBe(6);
+    expect(targets?.has('ws-1')).toBe(false);
+  });
+
+  it('skips panels and blank pages', () => {
+    const targets = copiesInOtherSpaces(byId, panels, 'ws-1', 1);
+    expect(targets.get(A)?.has('ws-4')).toBe(false);
+    expect(targets.has('about:newtab')).toBe(false);
   });
 });

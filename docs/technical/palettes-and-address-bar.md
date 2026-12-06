@@ -77,6 +77,23 @@ to the mount script's `SETTINGS_BACK_TO_PALETTE_PREFIX` by `settings-palette/tit
 the settings-frame title handler calls `showPalette()`, which dismisses Settings. The command
 palette document stays loaded, so it shows with the query it had.
 
+### Review duplicate tabs
+
+`buildCommands` adds Review duplicate tabs (`action:review-duplicates`, Commands group)
+while closing the active workspace's duplicates in this window would close a tab: it groups
+the palette's own current-window tabs of that workspace without panels with the shared
+`groupDuplicates` and checks `group.close.length > 0`, the rule `duplicateCloseCount` applies
+for the sidebar line and the tab menu (an address open only as pinned copies does not count).
+Source of truth: the tabs and panels mirrors; nothing is persisted. The action calls
+`requestDuplicatesReview` (`state/duplicatesView.ts`), which posts
+`{ kind: 'action', action: { type: 'ui/reviewDuplicates', __windowId } }` on the
+`bento-shell-bus` BroadcastChannel and closes the channel. It is a document-local `ui/*`
+action: the background ignores it and a private window keeps it inside its partition. The
+sidebar of that window opens the duplicates view and expands a collapsed or hidden sidebar
+first ([workspaces.md](workspaces.md#duplicate-tabs)). Manual check: with a tab open twice,
+run the command from the palette, also with the sidebar collapsed, and see the view open in
+that window only; with only pinned copies, the command is absent.
+
 ### Structure: tiles, rows, footer
 
 From top to bottom inside the Mux popup (`CommandPalette.tsx`):

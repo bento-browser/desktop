@@ -409,6 +409,45 @@ row; clearing the name restores the page's title. An inactive tab can also be
 converted into a side panel from the menu. Hovering a row shows Convert to panel
 (not on the current tab) and Close tab buttons, and middle-clicking a row closes
 it.
+A tab whose exact address (query and fragment included) is open more than once in the
+same workspace and window shows how many copies are open as a muted number at the right
+of its row, like a folder's tab count. Blank and new-tab pages never count. On a hovered
+row the number gives way to the row's buttons; the current tab keeps it beside Close.
+While closing duplicates would close at least one tab, a quiet "N duplicates" line with
+Review follows the last tab in the expanded sidebar. N is how many tabs Close would
+close: every copy but one, and never a pinned copy, so an address open only as pinned
+tabs is counted on its rows but adds nothing to the line.
+Review, the tab menu's Review duplicates and the command palette's Review duplicate tabs
+open the duplicates view in place of the tab list (opened from the rail, it expands the
+sidebar first). Its header has Back and a This space / All spaces switch. Each
+duplicated address is a group: the page title with its copy count, then one row per
+copy saying where it is (Pinned, In a folder, Loose, This tab, and "sleeping" for an
+unloaded copy) and whether it stays (Keep) or closes (Close). By default every pinned
+copy stays; with none, one copy stays: the current tab, else a copy in a folder, else the
+most recently used. Clicking another copy keeps that one instead; next to a pinned copy,
+a second copy can be kept as well, and pinned copies cannot be closed here. Opened from a
+duplicated tab's menu, the view starts at that address. All spaces also lists, under each
+address, the other workspaces with a copy, and adds the addresses open once here that are
+also open elsewhere; clicking a workspace goes to its copy. Copies in other workspaces are
+never closed from the view. "Close N duplicates" closes the copies marked Close and
+returns to the list; Back and Esc return without closing anything, at the list's
+previous scroll position. If the current tab is among the closed copies, Bento first
+moves to a kept copy (a pinned one first).
+After a close, a "Closed N duplicate tabs" card with Undo floats over the bottom of the
+tab list, in the opposite colour scheme to the sidebar like the merge card, and leaves
+after a few seconds unless the pointer or focus is on it. Undo reopens the closed tabs
+in their places, workspaces and folders and selects the tab that was current. Undo
+covers only the latest close; it restores at most the 25 most recently closed tabs of
+the window, and it is lost if Bento's tools reload.
+With Show tabs open in other spaces on (Settings, Tab appearance; Off by default), a
+row whose address is also open in other regular workspaces shows each workspace's emoji
+or initial in its colour at the right, before the copy count: two at most, then "+N".
+The marks stay visible and clickable while the row is hovered, to the left of its
+buttons. Clicking one goes to that workspace's copy without selecting the row. Whatever
+the switch, the tab menu's Also open in lists the same workspaces. Going to a copy
+switches the window to that workspace and selects the copy, a copy in this window
+first; when another window shows that workspace, Bento brings that window forward
+instead. Workspaces of closed windows are not seen.
 The current tab is highlighted with the active workspace accent color and its
 contrast foreground so it stands apart from neutral hover and multi-selection
 states.
@@ -1183,7 +1222,9 @@ display look larger or smaller until you use them.
 The Bookmarks manager switch is the one switch that carries a second, always visible line (it
 names the Cmd/Ctrl+Shift+O shortcut, says the star, Cmd/Ctrl+D and the bookmarks toolbar use the
 manager too, and says that Off keeps the saved bookmarks); search results show it on one line. Tab appearance comes after Appearance. Show tab state tints and Use custom tab state icons
-are independent switches, both On by default and saved for the whole profile. Turning
+are independent switches, both On by default and saved for the whole profile. Show tabs
+open in other spaces, Off by default, adds the other-space marks to tab rows (see
+Workspaces). Turning
 tints off removes the status backgrounds; turning custom icons off restores Bento's
 loading indicator, website favicon or empty placeholder. Sleeping-tab styling and
 titles keep following the actual tab state.
@@ -1328,7 +1369,9 @@ orders the rows by how well they match):
 - Commands: New tab, Close current tab, Reload current tab, Pin or Unpin current tab,
   Add current tab to side panels, Close all side panels, Open Settings, Open Bookmarks
   (while the Bookmarks manager is on, in a regular window), Open Bento Privacy
-  Settings, and in regular windows Merge browser session and New workspace.
+  Settings, Review duplicate tabs (while closing the active workspace's duplicates in
+  this window would close a tab), and in regular windows Merge browser session and New
+  workspace.
 - Settings: the settings that match the query, only while typing.
 
 New tab opens a blank tab at once, unlike the New menu's New tab, which opens address
@@ -1351,8 +1394,11 @@ Bento menu.
   unloaded tab), Mute tab or Unmute tab, Pin tab or Unpin tab, Convert to panel (not
   the current tab), Move to workspace (other workspaces only), Move to folder (the
   existing folders, New folder, and Remove from folder when it applies; left out when the
-  tab is pinned), Close multiple tabs (Close tabs above, Close tabs below, Close other
-  tabs) and Close tab. A private window's menu has no Move to workspace or Move to folder.
+  tab is pinned), Also open in (the other workspaces with this exact address, each with
+  its emoji or initial; left out when there are none), Review duplicates (while the
+  workspace has duplicates that would close), Close multiple tabs (Close tabs above,
+  Close tabs below, Close other tabs) and Close tab. A private window's menu has no Move
+  to workspace, Move to folder or Also open in.
 - Selected tabs: Reload N tabs, Move N tabs to new workspace, Move selected tabs to
   workspace, Move selected tabs to folder (left out when all are pinned) and Close N
   selected tabs.

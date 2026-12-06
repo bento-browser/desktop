@@ -36,7 +36,7 @@
     );
 
     display: grid;
-    grid-template-columns: 0.625rem minmax(0, 1fr);
+    grid-template-columns: var(--bento-tab-row-favicon-column) minmax(0, 1fr);
     position: relative;
     align-items: center;
     gap: var(--muxui-reference-dimension-space-xs);
@@ -218,7 +218,7 @@
   }
 
   .bento-tab-row--has-audio-control {
-    grid-template-columns: 0.625rem minmax(0, 1fr);
+    grid-template-columns: var(--bento-tab-row-favicon-column) minmax(0, 1fr);
     padding-inline-start: calc(var(--muxui-reference-dimension-space-s) + var(--bento-favicon-size));
   }
 
@@ -296,6 +296,13 @@
        actions section), so the button hover fills composite over whatever the
        row shows. */
     padding-left: var(--bento-tab-row-actions-inset);
+    /* Only the buttons take the pointer: the inset reaches over the trailing marks on the
+       active row, and a click there falls through to the row as before. */
+    pointer-events: none;
+  }
+
+  .bento-tab-row__actions > * {
+    pointer-events: auto;
   }
 
   .bento-tab-row__action-tooltip {
@@ -374,6 +381,90 @@
     );
   }
 
+  /* Trailing marks (TabRowTrailing): other-space marks, then the copy count, in a third column
+     the title truncates before. Expanded sidebar only: the rail hides them below.
+     - On a hovered row the count gives way to the actions. On the active row it stays, left
+       of the always-visible Close.
+     - Marks stay visible and clickable while the actions show: the row reserves the buttons'
+       width at its end, the marks sit left of them, and the title ends in an ellipsis instead of
+       the actions mask. --bento-tab-row-action-count is 1 on the active row, 2 on the others.
+     - A hovered row with only a count drops the trailing column (display, so the hidden count
+       never takes a click) and goes back to the two columns and the title mask above. */
+  html:not([data-bento-collapsed='true']) .bento-tab-row:has(> .bento-tab-row__trailing) {
+    grid-template-columns: var(--bento-tab-row-favicon-column) minmax(0, 1fr) auto;
+    padding-inline-end: var(--muxui-reference-dimension-space-2xs);
+  }
+
+  html:not([data-bento-collapsed='true']) .bento-tab-row--active:has(> .bento-tab-row__trailing),
+  html:not([data-bento-collapsed='true'])
+    .bento-tab-row:hover:has(> .bento-tab-row__trailing > .bento-tab-row__space) {
+    padding-inline-end: calc(
+      var(--bento-tab-row-action-count) * var(--bento-tab-row-action-size) +
+        var(--muxui-reference-dimension-space-4xs)
+    );
+  }
+
+  .bento-tab-row--active:has(> .bento-tab-row__trailing) > .muxui-text,
+  .bento-tab-row:hover:has(> .bento-tab-row__trailing > .bento-tab-row__space) > .muxui-text {
+    mask-image: none;
+  }
+
+  .bento-tab-row:not(.bento-tab-row--active):hover > .bento-tab-row__trailing > .bento-tab-row__count {
+    display: none;
+  }
+
+  html:not([data-bento-collapsed='true'])
+    .bento-tab-row:not(.bento-tab-row--active):hover:has(
+      > .bento-tab-row__trailing:not(:has(> .bento-tab-row__space))
+    ) {
+    grid-template-columns: var(--bento-tab-row-favicon-column) minmax(0, 1fr);
+    padding-inline-end: 0;
+  }
+
+  .bento-tab-row:not(.bento-tab-row--active):hover
+    > .bento-tab-row__trailing:not(:has(> .bento-tab-row__space)) {
+    display: none;
+  }
+
+  .bento-tab-row__trailing {
+    display: flex;
+    align-items: center;
+    gap: var(--muxui-reference-dimension-space-4xs);
+    justify-self: end;
+  }
+
+  .bento-tab-row__space,
+  .bento-tab-row__space-more {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .bento-tab-row__space-button.muxui-icon-button {
+    width: var(--bento-favicon-size);
+    height: var(--bento-favicon-size);
+    min-width: var(--bento-favicon-size);
+    min-height: var(--bento-favicon-size);
+    padding: 0;
+    border-radius: var(--muxui-reference-dimension-radius-xs);
+  }
+
+  .bento-tab-row__count {
+    display: inline-flex;
+    justify-content: flex-end;
+    min-width: var(--bento-tab-row-count-min-width);
+  }
+
+  /* The folder row's tab count (FolderRow.css), on every row fill but the active one. */
+  .bento-tab-row .bento-tab-row__trailing-text {
+    margin: 0;
+    color: var(--muxui-semantic-color-neutral-50);
+    line-height: 1;
+  }
+
+  .bento-tab-row--active .bento-tab-row__trailing-text {
+    color: var(--muxui-semantic-color-color-60-fg);
+  }
+
   /* ─── Collapsed sidebar — favicon-only ──────────────────────────
    * Keep the row slot identical to expanded mode, but make the visible
    * control square inside that slot. The virtualizer still measures
@@ -400,7 +491,8 @@
     pointer-events: none;
   }
   html[data-bento-collapsed='true'] .bento-tab-row__audio-control,
-  html[data-bento-collapsed='true'] .bento-tab-row__actions {
+  html[data-bento-collapsed='true'] .bento-tab-row__actions,
+  html[data-bento-collapsed='true'] .bento-tab-row__trailing {
     display: none;
   }
 }

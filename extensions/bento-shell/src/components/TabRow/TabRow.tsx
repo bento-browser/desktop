@@ -14,6 +14,7 @@ import { useSettingsStore } from '../../state/settings';
 import { BentoIcon, Row } from '../primitives';
 import { TAB_STATES, tabStateOf } from './tabState';
 import { TabStateIcon } from './TabStateIcon';
+import { TabRowTrailing } from './TabRowTrailing';
 import './TabRow.css';
 
 export interface TabRowProps {
@@ -259,6 +260,7 @@ function TabRowImpl({
           {displayTitle}
         </Text>
       )}
+      {!renaming && <TabRowTrailing id={id} />}
       <div className="bento-tab-row__actions">
         {/* The active tab renders into the main panel — moving it to a side
          * panel would leave the main panel empty. Hide the affordance so the

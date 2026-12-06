@@ -21,14 +21,7 @@
 // Commands are computed from current tabs + workspaces + a static list. No
 // persistence — command history is a future enhancement.
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Avatar,
   Button,
@@ -40,6 +33,7 @@ import {
 } from '@muxui/react';
 import { useShallow } from 'zustand/shallow';
 import type { TabSnapshot, Workspace } from '@shared/protocol';
+import { groupDuplicates } from '@shared/tab-duplicates';
 
 // Per-icon imports — barrel forbidden by eslint (bundle, §6.2).
 import BookmarkIcon from 'lucide-react/dist/esm/icons/bookmark';
@@ -53,6 +47,7 @@ import RotateIcon from 'lucide-react/dist/esm/icons/rotate-cw';
 import PinIcon from 'lucide-react/dist/esm/icons/pin';
 import PanelRightOpenIcon from 'lucide-react/dist/esm/icons/panel-right-open';
 import PanelRightCloseIcon from 'lucide-react/dist/esm/icons/panel-right-close';
+import CopyIcon from 'lucide-react/dist/esm/icons/copy';
 
 import { useTabsStore } from '../../state/tabs';
 import { useActiveWorkspaceIdForWindow, useWorkspacesStore } from '../../state/workspaces';
@@ -75,6 +70,7 @@ import { sendChromeTitle } from '../../bridge/chromeTitle';
 import { subscribeToHostHidden } from '../../bridge/hostPresentation';
 import { SETTINGS_INDEX } from './settingsIndex';
 import { openBookmarksView } from '../../bookmarks/titles';
+import { requestDuplicatesReview } from '../../state/duplicatesView';
 
 export interface CommandPaletteProps {
   /** Invoked whenever the palette is dismissed (Esc, backdrop click, or
@@ -491,6 +487,23 @@ export function buildCommands({
       dispatch({ type: 'panels/clear' });
     },
   });
+  // The sidebar's duplicates view, while closing the active space's duplicates would close a tab
+  // (duplicateCloseCount in state/tabDuplicates.ts: pinned copies never close).
+  const spaceTabs = currentWindowTabs.filter(
+    (t) => t.workspaceId === activeWorkspaceId && !panelIds.has(t.id),
+  );
+  if (activeWorkspaceId && groupDuplicates(spaceTabs).some((group) => group.close.length > 0)) {
+    cmds.push({
+      id: 'action:review-duplicates',
+      title: 'Review duplicate tabs',
+      group: 'Commands',
+      kind: 'command',
+      actionLabel: 'Run',
+      icon: commandIcon(CopyIcon),
+      keywords: ['duplicates', 'dedupe', 'same', 'tabs', 'close', 'spaces'],
+      action: () => requestDuplicatesReview(),
+    });
+  }
   // Navigation. focusExisting: Settings and Privacy are singletons —
   // re-running the command should bring the existing tab forward rather
   // than stack duplicates inside the workspace.

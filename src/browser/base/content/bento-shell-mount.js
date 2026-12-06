@@ -16260,6 +16260,13 @@
         dispatchShellAction({ type: 'panel/add', id: tabId });
       } else if (itemId === 'close-tab') {
         dispatchShellAction({ type: 'tab/close', id: tabId });
+      } else if (itemId === 'review-duplicates') {
+        // The sidebar opens its duplicates view, at this tab's address when it is duplicated.
+        dispatchShellAction({ type: 'ui/reviewDuplicates', tabId });
+      } else if (typeof itemId === 'string' && itemId.startsWith('also-open-in:')) {
+        // Goes to the copy of this tab's address in another space (the item names that tab).
+        const copyId = Number(itemId.slice('also-open-in:'.length));
+        if (Number.isInteger(copyId)) dispatchShellAction({ type: 'tab/activate', id: copyId });
       } else if (itemId === 'close-tabs-above') {
         dispatchShellAction({ type: 'tabs/close', ids: closeMultipleTabIds.above });
       } else if (itemId === 'close-tabs-below') {

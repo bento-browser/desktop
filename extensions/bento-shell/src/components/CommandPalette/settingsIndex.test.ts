@@ -8,10 +8,14 @@ import { SETTINGS_INDEX } from './settingsIndex';
 const NOT_INDEXED = new Set(['reset:open', 'backup:merge']);
 
 describe('settings index of the command palette', () => {
-  it('offers both tab appearance switches as search targets', () => {
+  it('offers the tab appearance switches as search targets', () => {
     expect(
       SETTINGS_INDEX.filter((entry) => entry.group === 'Tab appearance').map(({ id }) => id),
-    ).toEqual(['setting:tabStateTintsEnabled', 'setting:customTabStateIconsEnabled']);
+    ).toEqual([
+      'setting:tabStateTintsEnabled',
+      'setting:customTabStateIconsEnabled',
+      'setting:showTabsInOtherSpaces',
+    ]);
   });
 
   it('offers the Bookmarks manager switch under Workspaces, for regular windows only', () => {

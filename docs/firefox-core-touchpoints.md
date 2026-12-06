@@ -1968,12 +1968,16 @@ token)` finds a live grant for that exact tab and token, deletes it, and
 ### Native Sidebar Context Menu (mount script)
 
 - Status: Active
-- Last updated: 2026-11-16
+- Last updated: 2026-12-07
 - Files or patches:
   - `src/browser/base/content/bento-shell-mount.js` (`showNativeSidebarMenu`,
     `appendNativeMenuItems`, `clearNativeSidebarMenu`, and the placement branch at the end of
     `handleSidebarContextMenuTitle`)
-  - `extensions/bento-shell/src/App.tsx` (the `icon` field of the menu payload) and
+  - `src/browser/base/content/bento-shell-mount.js` command handler: `review-duplicates`
+    dispatches `{ type: 'ui/reviewDuplicates', tabId }` and `also-open-in:<tab id>` dispatches
+    `tab/activate` for that tab, both through `dispatchShellAction` (2026-12-07, tab dedupe)
+  - `extensions/bento-shell/src/App.tsx` (the `icon` field of the menu payload, the Also open
+    in submenu and the Review duplicates item) and
     `extensions/bento-shell/src/menu/workspaceMenuIcons.ts` (the 32px workspace icons)
   - `scripts/firefox-compat-registry.mjs` (new entries `menu and menuitem image attribute
     (.menu-icon srcset)`, `NativeMenu icon from the first <img> child` and `NativeMenuMac
@@ -1986,7 +1990,14 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   `openPopupAtScreen`. The menu follows Bento's Light/Dark mode, not the system appearance,
   and the "Move to workspace" and "Move folder to workspace" rows show each workspace's emoji
   or initial. The New button's dropdown (`placement: 'bottom start'`) stays on the Mux menu
-  overlay (`showChromeMenu`).
+  overlay (`showChromeMenu`). The tab menu also carries "Also open in" (a submenu of the
+  other workspaces holding the tab's exact address, item ids `also-open-in:<tab id>`, each
+  with the workspace icon) and "Review duplicates" (`review-duplicates`). The second is a
+  document-local `ui/*` shell action: `dispatchShellAction` sends it to the sidebar frame's
+  `BentoShellAction` frame script, which focuses the sidebar content (`content.focus()` for
+  `ui/*`) and posts it on the `bento-shell-bus` BroadcastChannel stamped with the window id,
+  in private windows too (`isDocumentLocalShellAction` keeps it off the bus hub). The sidebar
+  opens its duplicates view; the background ignores `ui/*`.
 - Vanilla Firefox surface touched or depended on:
   - `XULPopupElement.openPopupAtScreen` with `isContextMenu`, which macOS turns into an
     `NSMenu` while `widget.macos.native-context-menus` is on (the Firefox default). With the
@@ -2015,7 +2026,10 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   confirm neither submenu item appears. Set Bento to Light with macOS in Dark mode and
   confirm the menu is light, then Bento Dark and confirm it is dark. Choose Rename tab and
   confirm the inline field takes the focus. Open the New button's menu and confirm it is still
-  the Mux menu.
+  the Mux menu. With a tab's address open in another workspace, right-click it and confirm
+  "Also open in" lists that workspace with its icon and choosing it switches to that copy;
+  with the address open twice in this workspace, choose "Review duplicates" and confirm the
+  sidebar shows the duplicates view at that address, in a regular and a private window.
 - Rollback or migration notes: send every placement to `showChromeMenu` again (the Mux menu
   then ignores `icon`).
 

@@ -65,6 +65,12 @@
     --bento-tab-row-action-size: var(--muxui-control-size-sm);
     --bento-tab-row-actions-inset: var(--muxui-semantic-layout-inset-large);
     --bento-tab-row-actions-fade: var(--muxui-semantic-layout-inset-medium);
+    /* TabRow's favicon column. The 16px favicon overflows it, so titles start a little later;
+       the duplicates view's rows use it too, so their text starts where tab titles do. */
+    --bento-tab-row-favicon-column: 0.625rem;
+    /* TabRow copy count: the narrowest count slot, so one-digit counts and the empty slot of a
+       row with only space marks share a right edge and the marks share a column. */
+    --bento-tab-row-count-min-width: 1ch;
     /* A sleeping (discarded) tab's favicon, also shown in grayscale. */
     --bento-tab-row-sleeping-favicon-opacity: 0.3;
     --bento-sidebar-inline-padding: var(--muxui-reference-dimension-space-3xs);
@@ -153,6 +159,8 @@
     --bento-sidebar-card-padding: 0.75rem;
     --bento-sidebar-card-min-height: 5.125rem;
     --bento-sidebar-card-travel: 0.5rem;
+    /* Duplicates view: a copy row, a little lower than the group line above it. */
+    --bento-duplicates-copy-row-height: 1.75rem;
     /* Merge progress card: the ring's size, the gap to the text, and the room the text
        leaves for the dismiss button. In the rail the card is a round button of the
        rail-size token around a smaller ring. No colour is declared here: the cards render

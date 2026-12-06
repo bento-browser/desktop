@@ -97,6 +97,53 @@ describe('the Open Bookmarks command', () => {
   });
 });
 
+describe('the Review duplicate tabs command', () => {
+  const reviewIn = (tabs: TabSnapshot[]) =>
+    buildCommands({
+      workspaces: WORKSPACES,
+      tabs,
+      panelEntries: [{ workspaceId: 'w-a', id: 4 }],
+      panelIds: PANEL_IDS,
+      pinned: [],
+      activeTabId: 2,
+      windowId: 1,
+      activeWorkspaceId: 'w-a',
+      isPrivate: false,
+      bookmarksEnabled: true,
+      searching: false,
+    }).some((command) => command.id === 'action:review-duplicates');
+
+  it('shows while the active space shows an address twice in this window', () => {
+    expect(reviewIn(TABS)).toBe(false);
+    expect(
+      reviewIn([...TABS, makeTab({ id: 7, workspaceId: 'w-a', url: 'https://linear.app/' })]),
+    ).toBe(true);
+  });
+
+  it('does not show when every copy is pinned, since pinned copies never close', () => {
+    const url = 'https://linear.app/';
+    expect(
+      reviewIn([
+        ...TABS,
+        makeTab({ id: 7, workspaceId: 'w-a', url, pinned: true }),
+        makeTab({ id: 8, workspaceId: 'w-a', url, pinned: true }),
+      ]),
+    ).toBe(false);
+  });
+
+  it('does not count panels, other spaces or other windows', () => {
+    const url = 'https://developer.mozilla.org/';
+    expect(
+      reviewIn([
+        ...TABS,
+        makeTab({ id: 7, workspaceId: 'w-b', url }),
+        makeTab({ id: 8, workspaceId: 'w-a', url, windowId: 2 }),
+        makeTab({ id: 9, workspaceId: 'w-a', url }),
+      ]),
+    ).toBe(false);
+  });
+});
+
 describe('pinned tiles', () => {
   it("are the active workspace's pinned tabs in this window, without panels", () => {
     const pinnedPanel = { ...TABS[3]!, pinned: true };

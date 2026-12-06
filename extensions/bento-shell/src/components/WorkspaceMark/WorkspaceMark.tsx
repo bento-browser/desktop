@@ -1,5 +1,5 @@
-// A workspace as a favicon-sized square: its icon or initial on its theme colour, as sidebar
-// search results show it.
+// A workspace as a favicon-sized square: its icon or initial on its theme colour. Sidebar search
+// results, tab rows (other spaces with the same address) and the duplicates view show it.
 
 import type { CSSProperties } from 'react';
 import type { Workspace } from '@shared/protocol';

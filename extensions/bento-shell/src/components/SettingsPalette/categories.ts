@@ -6,7 +6,7 @@ export const SETTINGS_CATEGORIES = [
   {
     id: 'tabAppearance',
     label: 'Tab appearance',
-    description: 'State tints and custom state icons',
+    description: 'State tints, custom state icons and tabs open in other spaces',
   },
   { id: 'performance', label: 'Performance', description: 'Tab sleep and workspace keep-alive' },
   {
@@ -32,6 +32,7 @@ const ROW_CATEGORIES: Readonly<Record<string, SettingsCategoryId>> = {
   'setting:uiScale': 'appearance',
   'setting:tabStateTintsEnabled': 'tabAppearance',
   'setting:customTabStateIconsEnabled': 'tabAppearance',
+  'setting:showTabsInOtherSpaces': 'tabAppearance',
   'setting:tabSleepEnabled': 'performance',
   'setting:tabSleepAfterMinutes': 'performance',
   'setting:tabSleepKeepAlivePerWorkspace': 'performance',

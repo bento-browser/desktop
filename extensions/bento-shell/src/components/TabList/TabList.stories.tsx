@@ -14,6 +14,7 @@ import { useWorkspacesStore } from '../../state/workspaces';
 import { useSettingsStore } from '../../state/settings';
 import { useTabsStore } from '../../state/tabs';
 import { useUiStore } from '../../state/ui';
+import { seedDuplicates } from '../../state/__fixtures__/duplicates';
 
 const noop = () => {};
 const defaultTabListProps = {
@@ -469,3 +470,34 @@ export const SearchResultDomains = () => {
 };
 
 SearchResultDomains.storyName = 'Search result domains';
+
+// A space with duplicate tabs: the quiet line after the last row opens the duplicates view.
+export const WithDuplicates = () => {
+  useEffect(() => {
+    seedSidebarSettings();
+    seedDuplicates('default', { open: false });
+  }, []);
+  return (
+    <SidebarFrame>
+      <TabList {...defaultTabListProps} />
+    </SidebarFrame>
+  );
+};
+
+WithDuplicates.storyName = 'With duplicates';
+
+// The duplicates view in the list's place, as the quiet line, the tab menu or the palette open it.
+export const DuplicatesViewOpen = () => {
+  // Seeded before the list mounts: a change of space closes the view.
+  useState(() => {
+    seedSidebarSettings();
+    seedDuplicates('default', { open: true });
+  });
+  return (
+    <SidebarFrame>
+      <TabList {...defaultTabListProps} />
+    </SidebarFrame>
+  );
+};
+
+DuplicatesViewOpen.storyName = 'Duplicates view open';

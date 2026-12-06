@@ -135,7 +135,6 @@ export const BOOLEAN_SPECS: Record<BooleanSettingKey, BooleanSpec> = {
     label: 'Bookmarks manager',
     keywords: ['bookmarks', 'links', 'library', 'cmd shift o', 'ctrl shift o'],
   },
-  // Catalog entry only: no Settings row shows it yet.
   showTabsInOtherSpaces: {
     key: 'showTabsInOtherSpaces',
     label: 'Show tabs open in other spaces',
