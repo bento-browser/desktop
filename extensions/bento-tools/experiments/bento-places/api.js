@@ -41,8 +41,16 @@
   const MAX_FAVICON_URLS = 64;
   // Places keeps an icon to 64 KB; a data URL is a third longer. Anything bigger is dropped.
   const MAX_FAVICON_DATA_URL_LENGTH = 128 * 1024;
-  // The charsets of removed bookmarks kept for an undo, oldest dropped first.
-  const MAX_REMEMBERED_CHARSETS = 10_000;
+  // Removed bookmarks whose charset and keywords are kept for an undo, oldest dropped first.
+  const MAX_REMEMBERED = 10_000;
+  // More bookmark additions than ADDED_BURST within ADDED_BURST_MS are read back with the whole
+  // tree: tools gets one `resync` instead of a lookup per bookmark. An undo of a large removal
+  // notifies one bookmark at a time (createItemsFromBookmarksTree), a paste one per transaction,
+  // and insertTree (a migration) all at once, so additions are counted across notifications. The
+  // lookups resume once additions pause for ADDED_QUIET_MS.
+  const ADDED_BURST = 50;
+  const ADDED_BURST_MS = 500;
+  const ADDED_QUIET_MS = 500;
 
   const DEFAULT_LOCATION_PREF = 'browser.bookmarks.defaultLocation';
   const MOBILE_PREF = 'browser.bookmarks.showMobileBookmarks';
@@ -319,6 +327,7 @@
     const folder = await bookmarks.fetch({ guid });
     if (folder?.type !== bookmarks.TYPE_FOLDER)
       fail('the default folder must be an existing folder');
+    if (folder.parentGuid === bookmarks.tagsGuid) fail('a tag cannot be the default folder');
     Services.prefs.setStringPref(DEFAULT_LOCATION_PREF, guid);
   }
 
@@ -335,6 +344,16 @@
     if (!transactions.length) return [];
     if (transactions.length === 1) return [await transactions[0].transact()];
     return PT().batch(transactions, name);
+  }
+
+  // The tags root and the tag folders in it hold Places' tag entries: a node put there would be a
+  // tag, not a bookmark. A parent Places does not know is left for the transaction to refuse.
+  async function requireTarget(parentGuid) {
+    const { bookmarks } = lazy.PlacesUtils;
+    requireGuid(parentGuid, 'parentGuid');
+    if (parentGuid === bookmarks.tagsGuid) fail('nothing can go into the tags folder');
+    const folder = await bookmarks.fetch(parentGuid);
+    if (folder?.parentGuid === bookmarks.tagsGuid) fail('nothing can go into a tag folder');
   }
 
   // The transaction that creates one node.
@@ -363,10 +382,16 @@
     const keyword = raw.keyword == null ? undefined : normalizeKeyword(raw.keyword);
     if (raw.type !== 'bookmark' && (tags?.length || keyword))
       fail('only a bookmark has tags or a keyword');
+    await requireTarget(raw.parentGuid);
     const created = creation({ ...raw, tags });
     if (!keyword) return created.transact();
+    // Places keeps one keyword per URL and POST data, so a new keyword replaces the URL's keyword
+    // without POST data. Naming that one as oldKeyword makes the undo put it back.
+    const replaced = (await keywordsOf(requireUrl(raw.url))).find((entry) => !entry.postData);
+    if (replaced?.keyword === keyword) return created.transact();
+    const edit = replaced ? { keyword, oldKeyword: replaced.keyword } : { keyword };
     const [guid] = await PT().batch(
-      [created, (results) => PT().EditKeyword({ guid: results[0], keyword })],
+      [created, (results) => PT().EditKeyword({ guid: results[0], ...edit })],
       'bento-create',
     );
     return guid ?? fail('the bookmark could not be created');
@@ -379,6 +404,7 @@
       fail(`items must be an array of 1 to ${MAX_NEW_BOOKMARKS}`);
     }
     const from = requireIndex(index);
+    await requireTarget(parentGuid);
     const transactions = items.map((item, at) =>
       creation({
         type: 'bookmark',
@@ -403,42 +429,59 @@
     await transact(transactions, 'bento-edit');
   }
 
-  // The charsets removed bookmarks had, by GUID, so an undo that finds the page's charset gone
-  // (expiration drops an orphaned page) can put it back. Places' own undo ignores charsets.
-  const removedCharsets = new Map();
+  // What removed bookmarks had that Places' undo of the removal does not put back, by GUID: the
+  // page's charset (expiration drops an orphaned page, and Places' undo ignores charsets) and
+  // every keyword of the URL (removing a URL's last bookmark removes them all, and the tree the
+  // undo rebuilds from carries only the first).
+  const removedExtras = new Map();
 
-  function rememberCharsets(item) {
+  async function rememberRemoved(item) {
     const pending = [item];
     for (let next = pending.pop(); next; next = pending.pop()) {
-      if (next.charset && next.uri) {
-        removedCharsets.delete(next.guid);
-        removedCharsets.set(next.guid, { url: next.uri, charset: next.charset });
-        if (removedCharsets.size > MAX_REMEMBERED_CHARSETS) {
-          removedCharsets.delete(removedCharsets.keys().next().value);
+      if (next.uri && (next.charset || next.keyword)) {
+        const extras = { url: next.uri };
+        if (next.charset) extras.charset = next.charset;
+        if (next.keyword) extras.keywords = await keywordsOf(next.uri);
+        removedExtras.delete(next.guid);
+        removedExtras.set(next.guid, extras);
+        if (removedExtras.size > MAX_REMEMBERED) {
+          removedExtras.delete(removedExtras.keys().next().value);
         }
       }
       pending.push(...(next.children ?? []));
     }
   }
 
+  // Runs one write and names the undo step it added, read straight after the transaction: null
+  // when the top step is still the one before (nothing was added, or a batch whose first member
+  // failed joined the step below).
+  async function newStep(write) {
+    const before = PT().topUndoEntry;
+    const result = await write();
+    const top = PT().topUndoEntry;
+    return { result, undoId: top && top !== before ? entryId(top) : null };
+  }
+
+  // Resolves to the id of the removal's undo step, or null.
   async function removeNodes(guids) {
     requireGuids(guids, MAX_GUIDS);
-    if (!guids.length) return;
+    if (!guids.length) return null;
     for (const guid of guids) {
       try {
-        rememberCharsets(await lazy.PlacesUtils.promiseBookmarksTree(guid));
+        await rememberRemoved(await lazy.PlacesUtils.promiseBookmarksTree(guid));
       } catch {
         // Nothing to remember; Remove reports a missing node itself.
       }
     }
-    await PT().Remove({ guids }).transact();
+    const { undoId } = await newStep(() => PT().Remove({ guids }).transact());
+    return undoId;
   }
 
   // `index` is the drop slot in the target folder as it is before the move, the way the Library
   // drops; -1 appends.
   async function moveNodes(guids, parentGuid, index) {
     requireGuids(guids, MAX_GUIDS);
-    requireGuid(parentGuid, 'parentGuid');
+    await requireTarget(parentGuid);
     if (!guids.length) return;
     await PT()
       .Move({ guids, newParentGuid: parentGuid, newIndex: requireIndex(index) })
@@ -477,6 +520,20 @@
     const params = { guid, keyword };
     if (previous) params.oldKeyword = previous;
     await PT().EditKeyword(params).transact();
+  }
+
+  // A tag that changes only its case. RenameTag would tag every URL with the new name, which the
+  // tagging service finds case-blind as the same tag (and retitles), then untag the old name;
+  // Tag's undo untags what it counted as new, case-sensitively, so undoing it would untag the
+  // first URL and keep the new case. Retitling the tag's folder is one step whose undo puts the
+  // old title back; Places reports a tags change for every bookmark under it.
+  async function recaseTag(oldTag, tag) {
+    const { PlacesUtils } = lazy;
+    const root = await PlacesUtils.promiseBookmarksTree(PlacesUtils.bookmarks.tagsGuid);
+    const lower = oldTag.toLowerCase();
+    const folder = (root?.children ?? []).find((child) => child.title?.toLowerCase() === lower);
+    if (!folder) return;
+    await PT().EditTitle({ guid: folder.guid, title: tag }).transact();
   }
 
   // Undo history entries keep their identity while they move between the undo and redo sides,
@@ -577,21 +634,32 @@
       );
   };
 
-  // The page's charset, put back from what a removal remembered when an undo finds it gone.
-  async function charsetOnAdd(guid, url) {
+  async function charsetOf(url) {
     const { PlacesUtils } = lazy;
     const page = await PlacesUtils.history.fetch(url, { includeAnnotations: true });
-    let charset = page?.annotations?.get(PlacesUtils.CHARSET_ANNO) ?? null;
-    const remembered = removedCharsets.get(guid);
-    removedCharsets.delete(guid);
-    if (!charset && remembered?.url === url) {
+    return page?.annotations?.get(PlacesUtils.CHARSET_ANNO) ?? null;
+  }
+
+  // Puts back what a removal remembered when an undo brings the bookmark back: the charset when
+  // the page lost it, and each keyword that no URL holds now and whose POST data the URL has no
+  // keyword for (Places would otherwise take it from the other URL, or drop the URL's other one).
+  async function restoreRemoved(guid, url) {
+    const { PlacesUtils } = lazy;
+    const remembered = removedExtras.get(guid);
+    removedExtras.delete(guid);
+    if (remembered?.url !== url) return;
+    if (remembered.charset && !(await charsetOf(url))) {
       await PlacesUtils.history.update({
         url,
         annotations: new Map([[PlacesUtils.CHARSET_ANNO, remembered.charset]]),
       });
-      charset = remembered.charset;
     }
-    return charset;
+    for (const { keyword, postData } of remembered.keywords ?? []) {
+      if (await PlacesUtils.keywords.fetch(keyword)) continue;
+      const current = await keywordsOf(url);
+      if (current.some((entry) => (entry.postData ?? '') === (postData ?? ''))) continue;
+      await PlacesUtils.keywords.insert(postData ? { keyword, url, postData } : { keyword, url });
+    }
   }
 
   // What a new or restored node carries beyond what browser.bookmarks reports: its modified time
@@ -602,8 +670,9 @@
     if (item?.lastModified) payload.lastModified = item.lastModified.getTime();
     if (event.itemType !== lazy.PlacesUtils.bookmarks.TYPE_BOOKMARK) return payload;
     payload.url = event.url;
+    await restoreRemoved(event.guid, event.url);
     payload.keywords = await keywordsOf(event.url);
-    const charset = await charsetOnAdd(event.guid, event.url);
+    const charset = await charsetOf(event.url);
     if (charset) payload.charset = charset;
     payload.visitCount = event.visitCount ?? 0;
     payload.lastVisitDate = event.lastVisitDate ?? null;
@@ -681,10 +750,42 @@
     }
   }
 
+  // The times of the latest additions (at most ADDED_BURST + 1), and whether a burst is on.
+  const addedTimes = [];
+  let addingMany = false;
+
+  // Counts one addition and says whether it belongs to a burst; the first past the count sends the
+  // resync. A pause ends the burst.
+  function inAddedBurst() {
+    const now = Date.now();
+    const last = addedTimes.at(-1);
+    if (last !== undefined && now - last > ADDED_QUIET_MS) {
+      addingMany = false;
+      addedTimes.length = 0;
+    }
+    addedTimes.push(now);
+    if (addedTimes.length > ADDED_BURST + 1) addedTimes.shift();
+    if (addingMany) return true;
+    if (addedTimes.length > ADDED_BURST && now - addedTimes[0] <= ADDED_BURST_MS) {
+      addingMany = true;
+      send({ kind: 'resync' });
+      return true;
+    }
+    return false;
+  }
+
   const onPlacesEvents = (events) => {
     let resync = false;
     let cleared = false;
     for (const event of events) {
+      if (event.type === 'bookmark-added' && !event.isTagging && !restoring && inAddedBurst()) {
+        // What a removal remembered still goes back; the keyword events that causes keep tools'
+        // read of the tree waiting until it is done.
+        if (removedExtras.has(event.guid)) {
+          send(restoreRemoved(event.guid, event.url).then(() => null));
+        }
+        continue;
+      }
       for (const payload of payloadsOf(event)) {
         // One resync, and one history-wide visits change, per batch is enough.
         if (payload?.kind === 'resync') {
@@ -730,6 +831,8 @@
     if (!watching) return;
     watching = false;
     restoring = false;
+    addingMany = false;
+    addedTimes.length = 0;
     lazy.PlacesUtils.observers.removeListener(PLACES_EVENT_TYPES, onPlacesEvents);
     for (const topic of RESTORE_TOPICS.keys()) Services.obs.removeObserver(restoreObserver, topic);
     Services.prefs.removeObserver(MOBILE_PREF, mobileObserver);
@@ -970,7 +1073,8 @@
   }
 
   // Pastes into the folder at `index` (-1 appends). Resolves to the GUIDs pasted (copied, moved or
-  // created), the addresses that could not be read, and whether it was a cut.
+  // created), the addresses that could not be read, whether it was a cut, and the paste's undo
+  // step (null without one).
   async function paste(parentGuid, rawIndex) {
     const { bookmarks } = lazy.PlacesUtils;
     requireGuid(parentGuid, 'parentGuid');
@@ -984,14 +1088,16 @@
     }
     const action = clipboardAction();
     const { items, invalid } = readClipboard();
-    if (!items.length) return { guids: [], invalid, cut: false };
+    if (!items.length) return { guids: [], invalid, cut: false, undoId: null };
     // A cut item without a GUID cannot move; the Library's Move would fail for every item.
     const cut = action === 'cut' && items.every((item) => item.itemGuid);
     const insertionPoint = { isTag: false, guid: parentGuid, getIndex: async () => index };
-    const pasted = await lazy.PlacesUIUtils.handleTransferItems(items, insertionPoint, !cut, null);
+    const { result: pasted, undoId } = await newStep(() =>
+      lazy.PlacesUIUtils.handleTransferItems(items, insertionPoint, !cut, null),
+    );
     // A cut pastes once.
     if (cut) clearClipboard();
-    return { guids: (pasted ?? []).filter(isGuid), invalid, cut };
+    return { guids: (pasted ?? []).filter(isGuid), invalid, cut, undoId };
   }
 
   function canPaste() {
@@ -1138,6 +1244,9 @@
     return runOnFile('restore', async () => {
       await checkImportFile(path);
       await lazy.BookmarkJSONUtils.importFromFile(path, { replace: true });
+      // Every step on the stack names nodes the restore replaced; undoing one would edit the new
+      // tree. The Library's Undo shares the stack and loses it too.
+      await PT().clearTransactionsHistory();
     });
   }
 
@@ -1217,9 +1326,10 @@
             await editNode(guid, changes);
           },
 
-          // A folder goes with everything in it.
+          // A folder goes with everything in it. Resolves to the id of the removal's undo step
+          // (null without one), read straight after it, for an undo of this removal only.
           async remove(guids) {
-            await removeNodes(guids);
+            return removeNodes(guids);
           },
 
           async move(guids, parentGuid, index) {
@@ -1254,7 +1364,8 @@
             const oldTag = normalizeTag(from);
             const tag = normalizeTag(to);
             if (oldTag === tag) return;
-            await PT().RenameTag({ oldTag, tag }).transact();
+            if (oldTag.toLowerCase() === tag.toLowerCase()) await recaseTag(oldTag, tag);
+            else await PT().RenameTag({ oldTag, tag }).transact();
           },
 
           // `keyword` null removes `previous`. Callers pass all four arguments: with fewer, the

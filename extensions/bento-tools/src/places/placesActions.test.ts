@@ -11,7 +11,7 @@ const REGULAR_WINDOW = 1;
 const PRIVATE_WINDOW = 9;
 const PRIVATE_TAB = 900;
 
-async function setup(sourceWindowId: number, nodes = sampleTree()) {
+async function setup(sourceWindowId: number, nodes = sampleTree(), bookmarksEnabled = true) {
   const fake = installFakePlaces({ nodes, tags: [] });
   const bookmarks = new PlacesBookmarksStore({ savedPanelsFolderGuid: () => null });
   await bookmarks.init();
@@ -47,7 +47,7 @@ async function setup(sourceWindowId: number, nodes = sampleTree()) {
       }),
       setWidth: vi.fn(),
     },
-    settings: { snapshot: vi.fn(() => ({ defaultPanelWidthPx: 0 })) },
+    settings: { snapshot: vi.fn(() => ({ defaultPanelWidthPx: 0, bookmarksEnabled })) },
     syncPanelMarkers: vi.fn(),
     emitPanelsSync: vi.fn(),
     send: vi.fn(),
@@ -245,6 +245,32 @@ describe('a regular window', () => {
         type: 'bookmarks/fileResult',
         result: { requestId: 'request00002', operation: 'exportHtml', outcome: 'done' },
       },
+    ]);
+  });
+
+  it('refuses the clipboard and file actions while the manager is off, answering a file as failed', async () => {
+    const { ctx, sendAudience, bentoPlaces } = await setup(REGULAR_WINDOW, sampleTree(), false);
+
+    handle({ type: 'bookmarks/copy', guids: [GAMMA] }, ctx);
+    handle({ type: 'bookmarks/paste', parentGuid: DESIGN, index: null }, ctx);
+    handle({ type: 'bookmarks/restoreBackup', requestId: 'request00003', confirmed: true }, ctx);
+    handle({ type: 'bookmarks/importFromBrowser' }, ctx);
+    // The other actions stay open to the popup and the menus.
+    handle({ type: 'bookmarks/remove', guids: [GAMMA] }, ctx);
+    await vi.waitFor(() => expect(bentoPlaces.remove).toHaveBeenCalledTimes(1));
+
+    expect(bentoPlaces.copy).not.toHaveBeenCalled();
+    expect(bentoPlaces.paste).not.toHaveBeenCalled();
+    expect(bentoPlaces.restore).not.toHaveBeenCalled();
+    expect(bentoPlaces.openMigrationWizard).not.toHaveBeenCalled();
+    expect(sendAudience.mock.calls).toEqual([
+      [
+        'regular',
+        {
+          type: 'bookmarks/fileResult',
+          result: { requestId: 'request00003', operation: 'restoreBackup', outcome: 'failed' },
+        },
+      ],
     ]);
   });
 });

@@ -681,6 +681,28 @@ describe('writes', () => {
     ]);
   });
 
+  it('answers a refused or failed create or paste with nulls, so the view stops waiting', async () => {
+    const { store, bentoPlaces, deltas } = await setup();
+    bentoPlaces.create.mockRejectedValueOnce(new Error('bentoPlaces: nothing can go into a tag'));
+    bentoPlaces.paste.mockRejectedValueOnce(new Error('the clipboard holds no bookmarks'));
+
+    await store.create({ requestId: 'request00001', parentGuid: toolbar, nodeType: 'folder' });
+    await store.create({
+      requestId: 'request00002',
+      parentGuid: 'root________',
+      nodeType: 'folder',
+    });
+    await store.paste({ parentGuid: toolbar, index: null, requestId: 'pasteReq0001' });
+    await store.paste({ parentGuid: ALPHA, index: null, requestId: 'pasteReq0002' });
+
+    expect((await deltas()).flatMap((change) => change.created ?? [])).toEqual([
+      { requestId: 'request00001', guids: [null] },
+      { requestId: 'request00002', guids: [null] },
+      { requestId: 'pasteReq0001', guids: [null] },
+      { requestId: 'pasteReq0002', guids: [null] },
+    ]);
+  });
+
   it('keeps a request GUID answer for the delta after a full read', async () => {
     const { store, events, bentoPlaces, placesChanged } = await setup();
     bentoPlaces.create.mockImplementationOnce(async () => {
@@ -852,6 +874,23 @@ describe('undo and redo', () => {
     expect(bentoPlaces.getUndoState).toHaveBeenCalledTimes(1);
     expect(changes).toEqual([{ removed: [BETA] }, { undo: { canUndo: true, canRedo: false } }]);
     expect(store.snapshot().undo.canUndo).toBe(true);
+  });
+
+  it('remembers the step the removal names, not one another window added before the read', async () => {
+    const { store, bentoPlaces, stack } = await setup();
+    bentoPlaces.remove.mockImplementationOnce(async () => {
+      stack.undo.push(stack.next++);
+      const removal = stack.undo.at(-1)!;
+      // The Library edits before tools reads the stack again.
+      stack.undo.push(stack.next++);
+      return removal;
+    });
+
+    await store.remove({ guids: [BETA], requestId: 'removal00001' });
+    await store.undo({ requestId: 'removal00001' });
+
+    expect(bentoPlaces.undo.mock.calls).toEqual([[1]]);
+    expect(store.snapshot().undo).toEqual({ canUndo: true, canRedo: false });
   });
 
   it('undoes a removal by its request only while it is the top step', async () => {
@@ -1166,7 +1205,12 @@ describe('clipboard', () => {
     expect(bentoPlaces.copy.mock.calls).toEqual([[[GAMMA, DESIGN], true]]);
     expect((await deltas()).at(-1)?.clipboard).toEqual({ canPaste: true, cut: [GAMMA, DESIGN] });
 
-    bentoPlaces.paste.mockResolvedValueOnce({ guids: [GAMMA, DESIGN], invalid: [], cut: true });
+    bentoPlaces.paste.mockResolvedValueOnce({
+      guids: [GAMMA, DESIGN],
+      invalid: [],
+      cut: true,
+      undoId: null,
+    });
     await store.paste({ parentGuid: unfiled, index: null, requestId: 'pasteReq0001' });
     expect(bentoPlaces.paste.mock.calls).toEqual([[unfiled, -1]]);
     const change = (await deltas()).find((each) => each.created);
@@ -1180,6 +1224,7 @@ describe('clipboard', () => {
       guids: ['pasted000001'],
       invalid: ['nope'],
       cut: false,
+      undoId: null,
     });
     await store.paste({ parentGuid: DESIGN, index: 1, requestId: 'pasteReq0002' });
     const change = (await deltas()).find((each) => each.created);

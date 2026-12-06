@@ -3762,7 +3762,7 @@ export const MEMBERS = [
     how: 'calls',
     probe: 'E',
     sites: [`${BENTO_PLACES}#promiseBookmarksTree`],
-    use: "getTree reads the whole bookmarks tree in one call: each item carries tags as one comma-separated string, the URL's first keyword, the page charset, dates in microseconds, and the type as a TYPE_X_MOZ_PLACE* string. remove reads each removed subtree first to remember its charsets.",
+    use: "getTree reads the whole bookmarks tree in one call: each item carries tags as one comma-separated string, the URL's first keyword, the page charset, dates in microseconds, and the type as a TYPE_X_MOZ_PLACE* string. remove reads each removed subtree first to remember its charsets and keywords. renameTag reads the tags root's children (the tag folders, titled with the tag) to find the folder a change of case retitles.",
     at: [FF.placesUtils, '^\\s+async promiseBookmarksTree\\(', 1736],
   },
   {
@@ -3799,6 +3799,19 @@ export const MEMBERS = [
     sites: [`${BENTO_PLACES}#keywords.fetch`],
     use: "Lists every keyword of a URL (onResult sees each, in cache insertion order) for getTree, keyword events, added bookmarks and fetchUrlMeta, from Places' in-memory keyword cache. setKeyword fetches `previous` by keyword (a string) to check it belongs to the URL before EditKeyword replaces it.",
     at: [FF.placesUtils, '^    fetch\\(keywordOrEntry, onResult = null\\)', 2439],
+  },
+  {
+    id: 'PlacesUtils.keywords.insert',
+    kind: 'source',
+    how: 'calls',
+    probe: 'E',
+    sites: [`${BENTO_PLACES}#keywords.insert(`],
+    use: "Puts back a keyword an undo of Bento's removal left out (the undo restores only the URL's first). Places keeps one keyword per URL and POST data and moves a keyword another URL holds, so bento-places inserts only a keyword no URL holds, for POST data the URL has no keyword for.",
+    at: [
+      FF.placesUtils,
+      '^    insert\\(keywordEntry\\) \\{[\\s\\S]*?A keyword can only be associated to a single page\\.[\\s\\S]*?then we must replace the old keyword with the new one\\.',
+      2521,
+    ],
   },
   {
     id: 'PlacesUtils.tagging',
@@ -4098,6 +4111,32 @@ export const MEMBERS = [
     ],
   },
   {
+    id: 'PlacesTransactions.clearTransactionsHistory',
+    kind: 'source',
+    how: 'calls',
+    probe: 'E',
+    sites: [`${BENTO_PLACES}#clearTransactionsHistory()`],
+    use: "Clears the shared undo stack (the Library's too) after a restore: every step on it names nodes the restore replaced.",
+    at: [
+      FF.placesTransactions,
+      '^  clearTransactionsHistory\\(undoEntries = true, redoEntries = true\\) \\{',
+      401,
+    ],
+  },
+  {
+    id: 'Bookmarks.update (title of a tag folder)',
+    kind: 'source',
+    how: 'listens',
+    probe: 'E',
+    sites: [`${BENTO_PLACES}#recaseTag`],
+    use: "A tag's change of case retitles its folder under the tags root (EditTitle, whose undo restores the old title). Places treats a tag folder's title change as a tag rename: it reports bookmark-tags-changed for every bookmark with the tag, which tools applies, and the tagging service follows the new title.",
+    at: [
+      FF.bookmarks,
+      "// If we're updating a tag, we must notify all the tagged bookmarks",
+      953,
+    ],
+  },
+  {
     id: 'PlacesTransactions.{NewBookmark,NewFolder,NewSeparator}',
     kind: 'source',
     how: 'calls',
@@ -4127,7 +4166,7 @@ export const MEMBERS = [
       `${BENTO_PLACES}#PT().SortByName(`,
       `${BENTO_PLACES}#PT().Remove(`,
     ],
-    use: "The edits. Move's newIndex is the drop slot before the move (-1 appends). EditUrl moves the old URL's tags to the new one. EditKeyword replaces oldKeyword (keeping its POST data) on the URL that keyword names, '' removes it. SortByName sorts each run between separators, folders first. Remove's undo puts subtrees back with their GUIDs, dates, tags and keywords, but not the page charset.",
+    use: "The edits. Move's newIndex is the drop slot before the move (-1 appends). EditTitle on a tag folder renames the tag (a change of case only: RenameTag's Tag and Untag match a tag case-blind, and Tag's undo would untag). EditUrl moves the old URL's tags to the new one. EditKeyword replaces oldKeyword (keeping its POST data) on the URL that keyword names, '' removes it; its undo puts oldKeyword back, so a keyword given at creation names the URL's keyword without POST data it replaces. SortByName sorts each run between separators, folders first. Remove's undo puts subtrees back with their GUIDs, dates, tags and the URL's first keyword, but not the page charset or the other keywords.",
     at: [
       FF.placesTransactions,
       '^PT\\.Move = DefineTransaction\\(\\["guids", "newParentGuid"\\], \\["newIndex"\\]\\);[\\s\\S]*?^PT\\.EditTitle = DefineTransaction\\(\\["guid", "title"\\]\\);[\\s\\S]*?^PT\\.EditUrl = DefineTransaction\\(\\["guid", "url"\\]\\);[\\s\\S]*?^PT\\.EditKeyword = DefineTransaction\\(\\s*\\["guid", "keyword"\\],\\s*\\["postData", "oldKeyword"\\]\\s*\\);[\\s\\S]*?^PT\\.SortByName = DefineTransaction\\(\\["guid"\\]\\);[\\s\\S]*?^PT\\.Remove = DefineTransaction\\(\\["guids"\\]\\);',

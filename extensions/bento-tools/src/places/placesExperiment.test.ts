@@ -245,6 +245,11 @@ function fakeTransactions() {
     get topRedoEntry() {
       return undoPosition > 0 ? history[undoPosition - 1] : null;
     },
+    async clearTransactionsHistory() {
+      log.push(['clear']);
+      history.length = 0;
+      undoPosition = 0;
+    },
   };
 }
 
@@ -339,13 +344,18 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
   let nextPasted = 0;
   const placesUI = {
     promptLocalization: { formatValueSync: (id: string) => `[${id}]` },
+    // One batch, so one history entry, as the Library's paste makes.
     handleTransferItems: vi.fn(
-      async (items: { itemGuid?: string }[], _ip: unknown, doCopy: boolean) =>
-        items.map((item) =>
+      async (items: { itemGuid?: string }[], _ip: unknown, doCopy: boolean) => {
+        await transactions.batch([
+          () => ({ name: 'Paste', input: {}, transact: async () => undefined }),
+        ]);
+        return items.map((item) =>
           !doCopy && item.itemGuid
             ? item.itemGuid
             : `pasted${String(++nextPasted).padStart(6, '0')}`,
-        ),
+        );
+      },
     ),
   };
   // Files the importers read and write, by path.
@@ -500,7 +510,7 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
     create(info: unknown): Promise<string>;
     createBookmarks(parentGuid: string, index: number, items: unknown): Promise<unknown>;
     edit(guid: string, changes: unknown): Promise<void>;
-    remove(guids: unknown): Promise<void>;
+    remove(guids: unknown): Promise<number | null>;
     move(guids: unknown, parentGuid: string, index: number): Promise<void>;
     sortByName(guid: string): Promise<void>;
     setTags(url: string, tags: string[]): Promise<void>;
@@ -525,7 +535,7 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
     paste(
       parentGuid: string,
       index: number,
-    ): Promise<{ guids: string[]; invalid: string[]; cut: boolean }>;
+    ): Promise<{ guids: string[]; invalid: string[]; cut: boolean; undoId: number | null }>;
     canPaste(): Promise<boolean>;
     exportHtml(): Promise<string>;
     importHtml(): Promise<string>;
@@ -805,6 +815,60 @@ describe('edits on the shared undo stack', () => {
     ]);
   });
 
+  it("names the URL's keyword a new bookmark's keyword replaces, so the undo puts it back", async () => {
+    const { api, keywords, transactions } = setup();
+    // One keyword per URL and POST data: the new one replaces `w`, not the search keyword.
+    await keywords.insert({ keyword: 'w', url: 'https://wiki.test/' });
+    await keywords.insert({ keyword: 'ws', url: 'https://wiki.test/', postData: 'q=%s' });
+    const bookmark = { parentGuid: ROOTS.menuGuid, type: 'bookmark', url: 'https://wiki.test/' };
+
+    await api.create({ ...bookmark, keyword: 'Wiki' });
+    await api.create({ ...bookmark, keyword: 'w' });
+    await api.create({ ...bookmark, url: 'https://new.test/', keyword: 'n' });
+
+    expect(transactions.log.filter(([name]) => name === 'EditKeyword')).toEqual([
+      ['EditKeyword', { guid: 'created00001', keyword: 'wiki', oldKeyword: 'w' }],
+      // The same keyword again needs no edit.
+      ['EditKeyword', { guid: 'created00003', keyword: 'n' }],
+    ]);
+  });
+
+  it('refuses the tags folder and a tag as the place for a node', async () => {
+    const { api, bookmarks, transactions } = setup();
+    const TAG = 'tagFolder001';
+    bookmarks.fetch.mockImplementation(async (info) =>
+      info === TAG || (info as { guid?: string }).guid === TAG
+        ? { guid: TAG, parentGuid: ROOTS.tagsGuid, type: 2 }
+        : null,
+    );
+    for (const parentGuid of [ROOTS.tagsGuid, TAG]) {
+      await expect(api.create({ parentGuid, type: 'folder', title: 'F' })).rejects.toThrow('tag');
+      await expect(
+        api.createBookmarks(parentGuid, -1, [{ title: 'A', url: 'https://a.test/' }]),
+      ).rejects.toThrow('tag');
+      await expect(api.move([GUID_A], parentGuid, -1)).rejects.toThrow('tag');
+      await expect(api.setDefaultFolder(parentGuid)).rejects.toThrow();
+    }
+    expect(transactions.log).toEqual([]);
+  });
+
+  it('retitles the tag folder for a change of case, which its undo puts back', async () => {
+    const { api, places, transactions } = setup();
+    places.promiseBookmarksTree.mockResolvedValue({
+      guid: ROOTS.tagsGuid,
+      children: [
+        { guid: 'tagFolder001', title: 'bar' },
+        { guid: 'tagFolder002', title: 'foo' },
+      ],
+    });
+
+    await api.renameTag('foo', 'Foo');
+    await api.renameTag('missing', 'MISSING');
+
+    expect(places.promiseBookmarksTree).toHaveBeenCalledWith(ROOTS.tagsGuid);
+    expect(transactions.log).toEqual([['EditTitle', { guid: 'tagFolder002', title: 'Foo' }]]);
+  });
+
   it('removes, moves and sorts by name through the transactions', async () => {
     const { api, transactions } = setup();
 
@@ -829,9 +893,12 @@ describe('edits on the shared undo stack', () => {
       { title: 'Two', url: 'https://two.test/' },
     ]);
     const saved = await api.getUndoState();
-    await api.remove([GUID_A]);
+    // A removal names its own step, read straight after it.
+    const removalId = await api.remove([GUID_A]);
     const removed = await api.getUndoState();
+    expect(removed.undoId).toBe(removalId);
     expect(removed.undoId).not.toBe(saved.undoId);
+    expect(await api.remove([])).toBeNull();
 
     expect(await api.undo(saved.undoId)).toBe(false); // the removal is on top
     expect(await api.undo(removed.undoId)).toBe(true);
@@ -1038,6 +1105,76 @@ describe('bentoPlaces.onChanged', () => {
     ]);
   });
 
+  it("puts back every keyword an undo of Bento's removal leaves out, unless another URL has it", async () => {
+    const url = 'https://a.test/';
+    const tree = { guid: GUID_A, type: PLACE, uri: url, keyword: 'k', index: 0 };
+    const { api, bookmarks, addedListeners, keywords, fired, fire } = setup({ tree });
+    await keywords.insert({ keyword: 'k', url });
+    await keywords.insert({ keyword: 'ks', url, postData: 'q=%s' });
+    await keywords.insert({ keyword: 'kp', url, postData: 'p=%s' });
+    bookmarks.fetch.mockResolvedValue({ guid: GUID_A, lastModified: new Date(MS) });
+    api.onChanged.register(fire);
+
+    await api.remove([GUID_A]);
+    // Places drops a URL's keywords with its last bookmark; its undo brings back the first, and
+    // meanwhile another URL took `kp`.
+    for (const keyword of ['k', 'ks', 'kp']) await keywords.remove(keyword);
+    await keywords.insert({ keyword: 'k', url });
+    await keywords.insert({ keyword: 'kp', url: 'https://other.test/', postData: 'p=%s' });
+    addedListeners[0]!.listener([
+      { type: 'bookmark-added', guid: GUID_A, itemType: 1, url, dateAdded: MS, isTagging: false },
+    ]);
+    await settle();
+
+    expect(keywords.entries().filter((entry) => entry.url === url)).toEqual([
+      { keyword: 'k', url, postData: null },
+      { keyword: 'ks', url, postData: 'q=%s' },
+    ]);
+    expect(fired).toMatchObject([
+      { kind: 'added', keywords: [{ keyword: 'k' }, { keyword: 'ks', postData: 'q=%s' }] },
+    ]);
+  });
+
+  it('reads a burst of additions back as one resync, still putting back what removals lost', async () => {
+    const url = 'https://a.test/';
+    const tree = { guid: GUID_A, type: PLACE, uri: url, keyword: 'k', index: 0 };
+    const { api, bookmarks, addedListeners, keywords, fired, fire } = setup({ tree });
+    await keywords.insert({ keyword: 'k', url });
+    api.onChanged.register(fire);
+    await api.remove([GUID_A]);
+    await keywords.remove('k');
+    const now = vi.spyOn(Date, 'now').mockReturnValue(MS);
+
+    const added = (guid: string) => ({
+      type: 'bookmark-added',
+      guid,
+      itemType: 1,
+      url: guid === GUID_A ? url : `https://${guid}.test/`,
+      dateAdded: MS,
+      isTagging: false,
+    });
+    const others = Array.from({ length: 51 }, (_, at) =>
+      added(`added${String(at).padStart(7, '0')}`),
+    );
+    // An undo of a large removal: one bookmark per notification, the remembered one late.
+    for (const event of [...others.slice(0, 50), added(GUID_A), others[50]!]) {
+      addedListeners[0]!.listener([event]);
+    }
+    await settle();
+
+    const kinds = fired.map((payload) => (payload as { kind: string }).kind);
+    expect(kinds).toEqual([...Array.from({ length: 50 }, () => 'added'), 'resync']);
+    expect(bookmarks.fetch).toHaveBeenCalledTimes(50);
+    expect(keywords.entries()).toEqual([{ keyword: 'k', url, postData: null }]);
+
+    // After a pause each addition is looked up again.
+    now.mockReturnValue(MS + 600);
+    addedListeners[0]!.listener([others[0]!]);
+    await settle();
+    expect(fired.at(-1)).toMatchObject({ kind: 'added', guid: others[0]!.guid });
+    now.mockRestore();
+  });
+
   it('makes no lookups for added bookmarks while an import runs', async () => {
     const { api, addedListeners, observers, bookmarks, fired, fire } = setup();
     api.onChanged.register(fire);
@@ -1168,7 +1305,13 @@ describe('clipboard', () => {
       2,
       true,
     ]);
-    expect(result).toEqual({ guids: ['pasted000001', 'pasted000002'], invalid: [], cut: false });
+    expect(result).toEqual({
+      guids: ['pasted000001', 'pasted000002'],
+      invalid: [],
+      cut: false,
+      undoId: (await env.api.getUndoState()).undoId,
+    });
+    expect(result.undoId).not.toBeNull();
     // A copy pastes again.
     expect(env.clipboard.get(ACTION_TYPE)).toBe(`copy,${PROFILE}`);
   });
@@ -1179,7 +1322,7 @@ describe('clipboard', () => {
     await env.api.copy([GUID_A], true);
     expect(env.clipboard.get(ACTION_TYPE)).toBe(`cut,${PROFILE}`);
 
-    expect(await env.api.paste(ROOTS.menuGuid, -1)).toEqual({
+    expect(await env.api.paste(ROOTS.menuGuid, -1)).toMatchObject({
       guids: [GUID_A],
       invalid: [],
       cut: true,
@@ -1190,7 +1333,12 @@ describe('clipboard', () => {
     await settle();
     expect(env.fired).toEqual([{ kind: 'clipboard' }]);
 
-    expect(await env.api.paste(ROOTS.menuGuid, -1)).toEqual({ guids: [], invalid: [], cut: false });
+    expect(await env.api.paste(ROOTS.menuGuid, -1)).toEqual({
+      guids: [],
+      invalid: [],
+      cut: false,
+      undoId: null,
+    });
     expect(env.placesUI.handleTransferItems).toHaveBeenCalledTimes(1);
   });
 
@@ -1346,11 +1494,14 @@ describe('files', () => {
     expect(env.picker.shown).toEqual([]);
     expect(env.jsonUtils.importFromFile).not.toHaveBeenCalled();
 
+    // The steps before a restore name nodes it replaced: the stack is cleared.
+    await env.api.sortByName(ROOTS.menuGuid);
     expect(await env.api.restore(true, 'bookmarks-2026-12-01.json')).toBe('done');
     expect(env.jsonUtils.importFromFile).toHaveBeenLastCalledWith(
       '/profile/bookmarkbackups/bookmarks-2026-12-01.json',
       { replace: true },
     );
+    expect(await env.api.getUndoState()).toEqual({ canUndo: false, canRedo: false, undoId: null });
 
     env.picker.answer = '/Users/me/Desktop/bookmarks.html';
     expect(await env.api.restore(true, null)).toBe('unsupportedFile');

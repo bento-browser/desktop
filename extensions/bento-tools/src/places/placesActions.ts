@@ -1,7 +1,8 @@
 // Routes the `bookmarks/` shell actions to PlacesBookmarksStore. The protocol handler calls this
 // after its private-window check, so nothing here runs for a private window. The wire validator
-// has already checked every field.
-import type { Action, BookmarksOpenTarget, Event } from '@shared/protocol';
+// has already checked every field. The clipboard and file actions are the Bookmarks manager's
+// alone, so they are refused while the manager is off (a refused file action answers `failed`).
+import type { Action, BookmarksFileOperation, BookmarksOpenTarget, Event } from '@shared/protocol';
 import type { FileReply, OpenSource, PlacesBookmarksStore, UrlSink } from './PlacesBookmarksStore';
 
 export type BookmarksAction = Extract<Action, { type: `bookmarks/${string}` }>;
@@ -10,8 +11,44 @@ export function isBookmarksAction(action: Action): action is BookmarksAction {
   return action.type.startsWith('bookmarks/');
 }
 
+/** The actions only the Bookmarks manager sends: its clipboard and its Import and Backup menu. */
+const MANAGER_ONLY: ReadonlySet<BookmarksAction['type']> = new Set<BookmarksAction['type']>([
+  'bookmarks/copy',
+  'bookmarks/cut',
+  'bookmarks/paste',
+  'bookmarks/clipboard/refresh',
+  'bookmarks/exportHtml',
+  'bookmarks/importHtml',
+  'bookmarks/backup',
+  'bookmarks/restoreBackup',
+  'bookmarks/listBackups',
+  'bookmarks/importFromBrowser',
+]);
+
+/** What a file action is answered under, or null for any other action. */
+function fileRequest(
+  action: BookmarksAction,
+): { requestId: string; operation: BookmarksFileOperation } | null {
+  switch (action.type) {
+    case 'bookmarks/exportHtml':
+      return { requestId: action.requestId, operation: 'exportHtml' };
+    case 'bookmarks/importHtml':
+      return { requestId: action.requestId, operation: 'importHtml' };
+    case 'bookmarks/backup':
+      return { requestId: action.requestId, operation: 'backup' };
+    case 'bookmarks/restoreBackup':
+      return { requestId: action.requestId, operation: 'restoreBackup' };
+    case 'bookmarks/listBackups':
+      return { requestId: action.requestId, operation: 'listBackups' };
+    default:
+      return null;
+  }
+}
+
 export interface BookmarksActionContext {
   bookmarks: PlacesBookmarksStore;
+  /** Whether the Bookmarks manager is on (Settings). */
+  managerEnabled: () => boolean;
   /** Sends an event to the window that asked, in its audience. */
   reply: (event: Event) => void;
   /** Opens a URL as a panel at the end of the asking window's active workspace, and resolves when
@@ -50,6 +87,12 @@ const sourceOf = (action: { parentGuid?: string; guids?: string[] }): OpenSource
 export function handleBookmarksAction(action: BookmarksAction, ctx: BookmarksActionContext): void {
   const { bookmarks, reply } = ctx;
   const fileReply: FileReply = (result) => reply({ type: 'bookmarks/fileResult', result });
+  if (MANAGER_ONLY.has(action.type) && !ctx.managerEnabled()) {
+    console.warn('[bento-tools] bookmarks: refused while the manager is off:', action.type);
+    const file = fileRequest(action);
+    if (file) fileReply({ ...file, outcome: 'failed' });
+    return;
+  }
   switch (action.type) {
     case 'bookmarks/requestSnapshot':
       void bookmarks

@@ -1994,7 +1994,9 @@ token)` finds a live grant for that exact tab and token, deletes it, and
 ### Places Bookmarks (bento-places Experiment)
 
 - Status: Active
-- Last updated: 2026-12-07 (cut, copy and paste; Import and Backup)
+- Last updated: 2026-12-07 (cut, copy and paste; Import and Backup; review fixes: keywords through
+  create and undo, removal undo ids, a burst of additions, tag targets, case-only tag renames, the
+  undo stack after a restore)
 - Firefox 161.0 review (2026-12-07): read from source only; every member listed below resolves in
   the 161 tree (`node scripts/check-firefox-compat.mjs --engine engine`). The PlacesTransactions,
   visits, charset and Mobile pref paths have not run in a built app yet. Run the checks
@@ -2049,7 +2051,10 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     entry. `undo` and `redo` act on the top entry; `topUndoEntry` and `topRedoEntry` are the
     history arrays themselves, which keep their identity while they move between the undo and
     redo sides, so bento-places numbers them to name a step (`undo(expectId)` only undoes that
-    step). Places chooses every new GUID (no transaction takes one), and nothing reports a change
+    step). `remove` and `paste` read the top entry straight after their transaction and return its
+    id only when it is a new entry: a batch whose first member fails adds the rest to the entry
+    below (`TransactionsHistory.add` with `forceNewEntry` false), so the same entry means no step
+    of its own. A finished restore calls `clearTransactionsHistory()`. Places chooses every new GUID (no transaction takes one), and nothing reports a change
     of the stack: tools reads `getUndoState` after its writes and after each delta. A batch logs a
     failed member and goes on. `PlacesUtils.isValidGuid` checks every GUID; `PlacesUtils.bookmarks`
     is a Proxy over `Bookmarks.sys.mjs` (`fetch` resolves the default folder and an added item's
@@ -2057,18 +2062,27 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   - Tags: `PlacesUtils.tagging.getTagsForURI` (the diff `setTags` makes) and
     `PlacesUtils.bookmarks.fetchTags`. Tags belong to a URL, so every bookmark of the URL shares
     them; tagging with other casing renames an existing tag. `PT.Tag` makes a bookmark in Other
-    Bookmarks for a URL without one, so tools refuses unbookmarked URLs.
+    Bookmarks for a URL without one, so tools refuses unbookmarked URLs. The tagging service finds
+    a tag case-blind while `PT.Tag` counts new tags case-sensitively (its undo would untag), so a
+    change of case only is an `EditTitle` of the tag's folder under the tags root (found with
+    `promiseBookmarksTree(tagsGuid)`): `Bookmarks.update` treats a tag folder's title change as a
+    tag rename and reports `bookmark-tags-changed` for every bookmark with the tag. The tags root
+    and a folder in it are refused as the parent of a create, a move or the default folder.
   - Keywords: `PlacesUtils.keywords.fetch` lists every keyword of a URL (one per POST data) from
     the in-memory cache, in insertion order; `EditKeyword` replaces `oldKeyword` on the URL that
     keyword names, keeping its POST data, so `setKeyword` checks that `previous` belongs to the
-    bookmark's URL first. `fetchUrlMeta` reads a URL's tags, keywords and charset after a
+    bookmark's URL first. `keywords.insert` keeps one keyword per URL and POST data (a new one
+    deletes the other) and moves a keyword another URL holds: `create` passes the URL's keyword
+    without POST data as `oldKeyword` so the undo restores it, and after an undo of Bento's removal
+    the experiment re-inserts each remembered keyword that no URL holds and whose POST data the URL
+    has no keyword for (`PT.Remove`'s undo, `createItemsFromBookmarksTree`, restores only the first). `fetchUrlMeta` reads a URL's tags, keywords and charset after a
     bookmark's URL changed: `Bookmarks.update` awaits `keywords.reassign` and reports the moved
     keyword before `bookmark-url-changed`.
   - Charset: a page annotation (`PlacesUtils.CHARSET_ANNO`), read with `PlacesUtils.history.fetch`
     (`includeAnnotations`). Removing a bookmark keeps its page row until expiration drops the
-    orphan, and `PT.Remove`'s undo ignores charsets, so `remove` remembers the charsets of what it
-    removes (from `promiseBookmarksTree`) and `bookmark-added` puts one back with
-    `PlacesUtils.history.update` when an undo finds the page without it.
+    orphan, and `PT.Remove`'s undo ignores charsets, so `remove` remembers the charsets (and
+    keywords) of what it removes (from `promiseBookmarksTree`) and `bookmark-added` puts one back
+    with `PlacesUtils.history.update` when an undo finds the page without it.
   - Visits: one query on `PlacesUtils.promiseDBConnection()` over `moz_places.visit_count`,
     `last_visit_date` and `url_hash` and `moz_bookmarks.type` and `fk`, with `hash()` and
     `carray()` for a URL list as `History.fetchMany` does; then `page-visited` (`PlacesVisit.url`,
@@ -2086,7 +2100,10 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     and `visitTime`. Events for the bookmarks Places keeps under the tags root (`isTagging`) are
     dropped. `bookmark-added` carries Sync's tags (its merge sends no tags or keyword event) and is
     the cue to read an added item's keywords, charset and `lastModified` (an undo restores the old
-    one; `onCreated` has only `dateAdded`); no lookups are made between the restore topics.
+    one; `onCreated` has only `dateAdded`); no lookups are made between the restore topics, nor past
+    50 additions within 500 ms counted across notifications (`createItemsFromBookmarksTree` inserts
+    one item per `Bookmarks.insert`, so an undo of a large removal notifies one at a time), which
+    send one `resync` until additions pause.
     `bookmark-keyword-changed` is the cue to read the URL's keywords again.
     `bookmark-guid-changed` (Sync deduplication) becomes a `resync`, after which tools reads the
     whole tree. The listeners exist only while the extension listens to `onChanged`.
@@ -2181,6 +2198,18 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     opened.
   - Favicons: bookmark a page with an icon, a page with none and a `data:` page: the first row
     shows the icon and the other two the default glyph. A site icon change reaches the view.
+  - Keywords through create and undo: give a URL keyword `w`, then create another bookmark of it
+    with keyword `wiki` (`browser.bentoPlaces.create` from the bento-tools background context; no
+    view control sends a keyword at creation) and press Cmd+Z: `w` is back. Give a URL two keywords with
+    different POST data, delete its only bookmark in the view and press the toast's Undo: both
+    keywords are back.
+  - Case-only tag rename: rename tag `foo` to `Foo` in the view: every bookmark keeps it, the
+    Library shows `Foo`; Cmd+Z in the Library brings `foo` back on every bookmark. (Unlike
+    `RenameTag`, it does not rewrite `place:` queries that name the tag.)
+  - Large undo: delete a folder of 200 bookmarks in the view and press the toast's Undo: the view
+    reloads once (one `resync`) and shows the folder.
+  - Restore and undo: edit a bookmark, restore a backup from the view: Undo is disabled in the
+    view and the Library.
   - Cut, copy and paste: copy a bookmark and a folder in the view and paste them in the Library,
     the bookmarks toolbar and a text editor (URLs and titles); copy in the Library and paste in
     the view; cut in the view and paste in the Library, then paste again (nothing is pasted); cut
@@ -5188,10 +5217,11 @@ below is generated; edit the registry, then run
 | `resource://gre/modules/PlacesUtils.sys.mjs` | module (runtime) | The Places API. The Bookmarks view and popup read and write bookmarks through bento-places, and the mount script reads bookmark state for the panel header star. | `getPlacesUtils`, `extensions/bento-tools/experiments/bento-places/api.js#PlacesUtils.sys.mjs` | `toolkit/components/places/PlacesUtils.sys.mjs:416` |
 | `resource://gre/modules/ExtensionUtils.sys.mjs` | module (runtime) | ExtensionError is the only error an experiment method can throw that its caller sees; a plain Error reaches the extension with a hidden message. | `extensions/bento-tools/experiments/bento-places/api.js#ExtensionUtils.sys.mjs` | `toolkit/components/extensions/ExtensionUtils.sys.mjs:44` |
 | `PlacesUtils.bookmarks` | source (engine only) | A lazy getter that returns a frozen Proxy over Bookmarks.sys.mjs, falling back to nsINavBookmarksService. Every PlacesUtils.bookmarks member below is looked up in Bookmarks.sys.mjs. | `extensions/bento-tools/experiments/bento-places/api.js#PlacesUtils.bookmarks` | `toolkit/components/places/PlacesUtils.sys.mjs:3038` |
-| `PlacesUtils.promiseBookmarksTree` | source (engine only) | getTree reads the whole bookmarks tree in one call: each item carries tags as one comma-separated string, the URL's first keyword, the page charset, dates in microseconds, and the type as a TYPE_X_MOZ_PLACE* string. remove reads each removed subtree first to remember its charsets. | `extensions/bento-tools/experiments/bento-places/api.js#promiseBookmarksTree` | `toolkit/components/places/PlacesUtils.sys.mjs:1736` |
+| `PlacesUtils.promiseBookmarksTree` | source (engine only) | getTree reads the whole bookmarks tree in one call: each item carries tags as one comma-separated string, the URL's first keyword, the page charset, dates in microseconds, and the type as a TYPE_X_MOZ_PLACE* string. remove reads each removed subtree first to remember its charsets and keywords. renameTag reads the tags root's children (the tag folders, titled with the tag) to find the folder a change of case retitles. | `extensions/bento-tools/experiments/bento-places/api.js#promiseBookmarksTree` | `toolkit/components/places/PlacesUtils.sys.mjs:1736` |
 | `PlacesUtils.isValidGuid` | source (engine only) | Checks every GUID an experiment method receives before it reaches Places. | `extensions/bento-tools/experiments/bento-places/api.js#isValidGuid` | `toolkit/components/places/PlacesUtils.sys.mjs:505` |
 | `PlacesUtils.{TYPE_X_MOZ_PLACE,TYPE_X_MOZ_PLACE_CONTAINER,TYPE_X_MOZ_PLACE_SEPARATOR}` | source (engine only) | The type strings promiseBookmarksTree puts on its items; getTree maps them to bookmark, folder and separator. | `extensions/bento-tools/experiments/bento-places/api.js#TYPE_X_MOZ_PLACE]`, `extensions/bento-tools/experiments/bento-places/api.js#TYPE_X_MOZ_PLACE_CONTAINER`, `extensions/bento-tools/experiments/bento-places/api.js#TYPE_X_MOZ_PLACE_SEPARATOR` | `toolkit/components/places/PlacesUtils.sys.mjs:418` |
 | `PlacesUtils.keywords.fetch` | source (engine only) | Lists every keyword of a URL (onResult sees each, in cache insertion order) for getTree, keyword events, added bookmarks and fetchUrlMeta, from Places' in-memory keyword cache. setKeyword fetches `previous` by keyword (a string) to check it belongs to the URL before EditKeyword replaces it. | `extensions/bento-tools/experiments/bento-places/api.js#keywords.fetch` | `toolkit/components/places/PlacesUtils.sys.mjs:2439` |
+| `PlacesUtils.keywords.insert` | source (engine only) | Puts back a keyword an undo of Bento's removal left out (the undo restores only the URL's first). Places keeps one keyword per URL and POST data and moves a keyword another URL holds, so bento-places inserts only a keyword no URL holds, for POST data the URL has no keyword for. | `extensions/bento-tools/experiments/bento-places/api.js#keywords.insert(` | `toolkit/components/places/PlacesUtils.sys.mjs:2521` |
 | `PlacesUtils.tagging` | source (engine only) | A lazy service getter for @mozilla.org/browser/tagging-service;1. Tags belong to a URL, not to one bookmark. | `extensions/bento-tools/experiments/bento-places/api.js#tagging` | `toolkit/components/places/PlacesUtils.sys.mjs:3051` |
 | `PlacesUtils.favicons` | source (engine only) | A lazy service getter for @mozilla.org/browser/favicon-service;1. | `extensions/bento-tools/experiments/bento-places/api.js#favicons` | `toolkit/components/places/PlacesUtils.sys.mjs:3027` |
 | `PlacesUtils.observers` | source (engine only) | The PlacesObservers namespace. bento-places listens for bookmark additions, GUID changes and tag, keyword, favicon and time changes only while the extension listens. | `extensions/bento-tools/experiments/bento-places/api.js#observers.addListener`, `extensions/bento-tools/experiments/bento-places/api.js#observers.removeListener` | `toolkit/components/places/PlacesUtils.sys.mjs:464` |
@@ -5220,8 +5250,10 @@ below is generated; edit the registry, then run
 | `PlacesFavicon.url` | source (engine only) | The page whose icon changed, so tools can drop its cached data URL. | `extensions/bento-tools/experiments/bento-places/api.js#event.url` | `dom/chrome-webidl/PlacesEvent.webidl:538` |
 | `resource://gre/modules/PlacesTransactions.sys.mjs` | source (engine only) | Firefox's bookmark undo manager, shared with the Library, the sidebar and the star panel: every bento-places write is one of its transactions or one batch of them, so Undo in either place undoes the other's edits. Loaded lazily by the experiment, so it is not in the runtime probe list. | `extensions/bento-tools/experiments/bento-places/api.js#PlacesTransactions.sys.mjs` | `toolkit/components/places/PlacesTransactions.sys.mjs:307` |
 | `PlacesTransactions.{batch,undo,redo,topUndoEntry,topRedoEntry}` | source (engine only) | A batch is one history entry; a failed member is logged and skipped (its result undefined). undo and redo act on the top entry and resolve when done. topUndoEntry and topRedoEntry return the history arrays themselves, which keep their identity while they move between the undo and redo sides, so bento-places numbers them (a WeakMap) to name one step. Places reports no change of the stack, so tools reads it again after each write and delta. | `extensions/bento-tools/experiments/bento-places/api.js#PT().batch(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().undo()`, `extensions/bento-tools/experiments/bento-places/api.js#PT().redo()`, `extensions/bento-tools/experiments/bento-places/api.js#topUndoEntry`, `extensions/bento-tools/experiments/bento-places/api.js#topRedoEntry` | `toolkit/components/places/PlacesTransactions.sys.mjs:314` |
+| `PlacesTransactions.clearTransactionsHistory` | source (engine only) | Clears the shared undo stack (the Library's too) after a restore: every step on it names nodes the restore replaced. | `extensions/bento-tools/experiments/bento-places/api.js#clearTransactionsHistory()` | `toolkit/components/places/PlacesTransactions.sys.mjs:401` |
+| `Bookmarks.update (title of a tag folder)` | source (engine only) | A tag's change of case retitles its folder under the tags root (EditTitle, whose undo restores the old title). Places treats a tag folder's title change as a tag rename: it reports bookmark-tags-changed for every bookmark with the tag, which tools applies, and the tagging service follows the new title. | `extensions/bento-tools/experiments/bento-places/api.js#recaseTag` | `toolkit/components/places/Bookmarks.sys.mjs:953` |
 | `PlacesTransactions.{NewBookmark,NewFolder,NewSeparator}` | source (engine only) | Create nodes; each resolves to the GUID Places chose (none can be given), which tools hands back as BookmarksChange.created. NewBookmark takes the tags too; a keyword is an EditKeyword in the same batch. The input property names are part of the contract. | `extensions/bento-tools/experiments/bento-places/api.js#PT().NewBookmark(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().NewFolder(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().NewSeparator(` | `toolkit/components/places/PlacesTransactions.sys.mjs:1070` |
-| `PlacesTransactions.{Move,EditTitle,EditUrl,EditKeyword,SortByName,Remove}` | source (engine only) | The edits. Move's newIndex is the drop slot before the move (-1 appends). EditUrl moves the old URL's tags to the new one. EditKeyword replaces oldKeyword (keeping its POST data) on the URL that keyword names, '' removes it. SortByName sorts each run between separators, folders first. Remove's undo puts subtrees back with their GUIDs, dates, tags and keywords, but not the page charset. | `extensions/bento-tools/experiments/bento-places/api.js#.Move({ guids`, `extensions/bento-tools/experiments/bento-places/api.js#PT().EditTitle(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().EditUrl(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().EditKeyword(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().SortByName(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().Remove(` | `toolkit/components/places/PlacesTransactions.sys.mjs:1206` |
+| `PlacesTransactions.{Move,EditTitle,EditUrl,EditKeyword,SortByName,Remove}` | source (engine only) | The edits. Move's newIndex is the drop slot before the move (-1 appends). EditTitle on a tag folder renames the tag (a change of case only: RenameTag's Tag and Untag match a tag case-blind, and Tag's undo would untag). EditUrl moves the old URL's tags to the new one. EditKeyword replaces oldKeyword (keeping its POST data) on the URL that keyword names, '' removes it; its undo puts oldKeyword back, so a keyword given at creation names the URL's keyword without POST data it replaces. SortByName sorts each run between separators, folders first. Remove's undo puts subtrees back with their GUIDs, dates, tags and the URL's first keyword, but not the page charset or the other keywords. | `extensions/bento-tools/experiments/bento-places/api.js#.Move({ guids`, `extensions/bento-tools/experiments/bento-places/api.js#PT().EditTitle(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().EditUrl(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().EditKeyword(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().SortByName(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().Remove(` | `toolkit/components/places/PlacesTransactions.sys.mjs:1206` |
 | `PlacesTransactions.{Tag,Untag,RenameTag}` | source (engine only) | Tag and untag several URLs in one step, and rename a tag (a name another tag has merges them; place: queries naming the tag follow). Tag makes a bookmark in Other Bookmarks for a URL that has none, so tools refuses unbookmarked URLs. | `extensions/bento-tools/experiments/bento-places/api.js#PT().Tag(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().Untag(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().RenameTag(` | `toolkit/components/places/PlacesTransactions.sys.mjs:1509` |
 | `PlacesUtils.promiseDBConnection` | source (engine only) | The read-only Places connection getVisits queries with executeCached. | `extensions/bento-tools/experiments/bento-places/api.js#promiseDBConnection` | `toolkit/components/places/PlacesUtils.sys.mjs:1579` |
 | `moz_places.{url,visit_count,last_visit_date,url_hash}, moz_bookmarks.{type,fk}` | source (engine only) | getVisits reads the visit count and last visit (microseconds) of every bookmarked page in one query, or of listed URLs through url_hash, hash() and carray() as History.fetchMany does. The Library's Visit Count and Most Recent Visit columns show the same two columns. | `extensions/bento-tools/experiments/bento-places/api.js#VISITS_SQL` | `toolkit/components/places/nsPlacesTables.h:10` |

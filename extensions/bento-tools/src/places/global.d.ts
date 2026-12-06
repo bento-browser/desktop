@@ -50,11 +50,13 @@ export interface PlacesUrlMeta {
 }
 
 /** What `bentoPlaces.paste` did: the GUIDs it copied, moved or created, the clipboard addresses
- * it could not read (at most 20, each at most 100 characters), and whether it moved a cut. */
+ * it could not read (at most 20, each at most 100 characters), whether it moved a cut, and the
+ * undo step it added (null without one). */
 export interface PlacesPasteResult {
   guids: string[];
   invalid: string[];
   cut: boolean;
+  undoId: number | null;
 }
 
 /** How a file operation of `bentoPlaces` ended. */
@@ -103,8 +105,9 @@ declare global {
         items: { title: string; url: string }[],
       ): Promise<(string | null)[]>;
       edit(guid: string, changes: { title?: string; url?: string }): Promise<void>;
-      /** Folders go with their subtree. */
-      remove(guids: string[]): Promise<void>;
+      /** Folders go with their subtree. Resolves to the removal's undo step, read straight after
+       * it (null without one). */
+      remove(guids: string[]): Promise<number | null>;
       /** `index` is the drop slot in the folder before the move; -1 appends. */
       move(guids: string[], parentGuid: string, index: number): Promise<void>;
       sortByName(guid: string): Promise<void>;
@@ -113,6 +116,7 @@ declare global {
       /** Every URL must be bookmarked: Places creates a bookmark for one that is not. */
       tag(urls: string[], tags: string[]): Promise<void>;
       untag(urls: string[], tags: string[]): Promise<void>;
+      /** A name another tag has merges the two; a change of case only retitles the tag. */
       renameTag(from: string, to: string): Promise<void>;
       /** Replaces `previous` (when it is a keyword of `url`) with `keyword`; null removes it.
        * Always pass all four: with fewer, the schema's optional matching shifts them. */

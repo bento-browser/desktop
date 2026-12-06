@@ -13,7 +13,9 @@
 // stack itself, so the store reads where it stands after each of its writes, each undo and redo,
 // each delta it sends (a Library edit causes one) and each full read, and sends `undo` when it
 // changed. Places chooses the GUIDs of new nodes; a request's `requestId` comes back beside them in
-// `created`, and its undo step is remembered so `bookmarks/undo` can name it.
+// `created`, also as nulls when the write was refused or failed, so the view never waits for it.
+// A removal's (and a paste's) undo step is remembered under its `requestId` so `bookmarks/undo`
+// can name it; the experiment reads that step straight after the transaction.
 //
 // Deltas: changes made in one macrotask leave as one `bookmarks/changed`. A burst (more than 50
 // structure events in 500 ms, or a restore or import beginning) is not applied event by event:
@@ -277,29 +279,26 @@ export class PlacesBookmarksStore {
   // earlier writes.
 
   create(info: Fields<'bookmarks/create'>): Promise<void> {
-    return this.#write(
-      'create',
-      async () => {
-        if (info.parentGuid === PLACES_ROOTS.root || info.parentGuid === TAGS_ROOT) {
-          return this.#refuse('create', 'that folder holds no bookmarks');
-        }
-        if (info.nodeType === 'bookmark' && !info.url) return this.#refuse('create', 'no URL');
-        const bookmark = info.nodeType === 'bookmark';
-        const guid = await browser.bentoPlaces.create({
-          parentGuid: info.parentGuid,
-          ...(info.index !== undefined ? { index: info.index } : {}),
-          type: info.nodeType,
-          ...(info.nodeType !== 'separator' && info.title !== undefined
-            ? { title: info.title }
-            : {}),
-          ...(bookmark && info.url ? { url: info.url } : {}),
-          ...(bookmark && info.tags?.length ? { tags: info.tags } : {}),
-          ...(bookmark && info.keyword ? { keyword: info.keyword } : {}),
-        });
-        if (info.requestId) this.#announceCreated({ requestId: info.requestId, guids: [guid] });
-      },
-      info.requestId,
-    );
+    let answered = false;
+    const run = this.#write('create', async () => {
+      if (info.parentGuid === PLACES_ROOTS.root || info.parentGuid === TAGS_ROOT) {
+        return this.#refuse('create', 'that folder holds no bookmarks');
+      }
+      if (info.nodeType === 'bookmark' && !info.url) return this.#refuse('create', 'no URL');
+      const bookmark = info.nodeType === 'bookmark';
+      const guid = await browser.bentoPlaces.create({
+        parentGuid: info.parentGuid,
+        ...(info.index !== undefined ? { index: info.index } : {}),
+        type: info.nodeType,
+        ...(info.nodeType !== 'separator' && info.title !== undefined ? { title: info.title } : {}),
+        ...(bookmark && info.url ? { url: info.url } : {}),
+        ...(bookmark && info.tags?.length ? { tags: info.tags } : {}),
+        ...(bookmark && info.keyword ? { keyword: info.keyword } : {}),
+      });
+      if (info.requestId) this.#announceCreated({ requestId: info.requestId, guids: [guid] });
+      answered = true;
+    });
+    return this.#answerUnanswered(run, info.requestId, () => answered, 1);
   }
 
   /** Title and URL in one step. */
@@ -334,7 +333,7 @@ export class PlacesBookmarksStore {
         if (guids.some(isRootGuid)) return this.#refuse('remove', 'a root cannot be removed');
         const listed = new Set(guids);
         const top = [...listed].filter((guid) => !this.#mirror.hasAncestorIn(guid, listed));
-        if (top.length) await browser.bentoPlaces.remove(top);
+        return top.length ? browser.bentoPlaces.remove(top) : null;
       },
       requestId,
     );
@@ -450,36 +449,35 @@ export class PlacesBookmarksStore {
    * null GUID in `created`.
    */
   saveTabs({ parentGuid, index, tabIds, requestId }: Fields<'bookmarks/saveTabs'>): Promise<void> {
-    return this.#write(
-      'saveTabs',
-      async () => {
-        const unique = [...new Set(tabIds)];
-        const tabs = await Promise.all(
-          unique.map((tabId) => browser.tabs.get(tabId).catch(() => null)),
-        );
-        const saved = new Map<number, { title: string; url: string }>();
-        for (const [at, tab] of tabs.entries()) {
-          if (!tab || tab.incognito || !isPageUrl(tab.url)) continue;
-          saved.set(unique[at]!, { title: tab.title?.trim() || tab.url, url: tab.url });
-        }
-        const guids = saved.size
-          ? await browser.bentoPlaces.createBookmarks(parentGuid, index ?? -1, [...saved.values()])
-          : [];
-        const guidOf = new Map([...saved.keys()].map((tabId, at) => [tabId, guids[at] ?? null]));
-        if (requestId) {
-          const given = new Set<number>();
-          this.#announceCreated({
-            requestId,
-            guids: tabIds.map((tabId) => {
-              if (given.has(tabId)) return null;
-              given.add(tabId);
-              return guidOf.get(tabId) ?? null;
-            }),
-          });
-        }
-      },
-      requestId,
-    );
+    let answered = false;
+    const run = this.#write('saveTabs', async () => {
+      const unique = [...new Set(tabIds)];
+      const tabs = await Promise.all(
+        unique.map((tabId) => browser.tabs.get(tabId).catch(() => null)),
+      );
+      const saved = new Map<number, { title: string; url: string }>();
+      for (const [at, tab] of tabs.entries()) {
+        if (!tab || tab.incognito || !isPageUrl(tab.url)) continue;
+        saved.set(unique[at]!, { title: tab.title?.trim() || tab.url, url: tab.url });
+      }
+      const guids = saved.size
+        ? await browser.bentoPlaces.createBookmarks(parentGuid, index ?? -1, [...saved.values()])
+        : [];
+      const guidOf = new Map([...saved.keys()].map((tabId, at) => [tabId, guids[at] ?? null]));
+      if (requestId) {
+        const given = new Set<number>();
+        this.#announceCreated({
+          requestId,
+          guids: tabIds.map((tabId) => {
+            if (given.has(tabId)) return null;
+            given.add(tabId);
+            return guidOf.get(tabId) ?? null;
+          }),
+        });
+      }
+      answered = true;
+    });
+    return this.#answerUnanswered(run, requestId, () => answered, tabIds.length);
   }
 
   /** The URLs an open of `source` opens, in order: the `openable` bookmarks, at most
@@ -583,7 +581,8 @@ export class PlacesBookmarksStore {
   /** The Library's paste into a folder, as one step. The pasted GUIDs (and the addresses that
    * could not be read) come back under `requestId` in `created`. */
   paste({ parentGuid, index, requestId }: Fields<'bookmarks/paste'>): Promise<void> {
-    return this.#write(
+    let answered = false;
+    const run = this.#write(
       'paste',
       async () => {
         if (parentGuid === PLACES_ROOTS.root || this.#mirror.get(parentGuid)?.type !== 'folder') {
@@ -599,9 +598,12 @@ export class PlacesBookmarksStore {
             ...(result.invalid.length ? { invalid: result.invalid } : {}),
           });
         }
+        answered = true;
+        return result.undoId;
       },
       requestId,
     );
+    return this.#answerUnanswered(run, requestId, () => answered, 1);
   }
 
   /** For `bookmarks/clipboard/refresh`. */
@@ -706,21 +708,39 @@ export class PlacesBookmarksStore {
   // ---- Running actions ------------------------------------------------------------------
 
   /** Runs a write once the load has settled and the writes before it are done, then reads where
-   * the undo stack stands. A write that added a step under `requestId` remembers it. */
-  #write(label: string, task: () => Promise<void>, requestId?: string): Promise<void> {
+   * the undo stack stands. A write that resolves to the undo step it added (the experiment reads
+   * it straight after the transaction) remembers that step under `requestId`; a later read of the
+   * stack could name a step another window added meanwhile. */
+  #write(
+    label: string,
+    task: () => Promise<number | null | void>,
+    requestId?: string,
+  ): Promise<void> {
     this.#writes = this.#writes.then(() =>
       this.#whenReady(label, async () => {
-        const before = this.#undo.undoId;
         try {
-          await task();
+          const step = await task();
+          if (requestId && typeof step === 'number') this.#rememberStep(requestId, step);
         } finally {
           await this.#refreshUndo();
-          const after = this.#undo.undoId;
-          if (requestId && after !== null && after !== before) this.#rememberStep(requestId, after);
         }
       }),
     );
     return this.#writes;
+  }
+
+  /** After a write that answers `created` under `requestId`: when it did not (it was refused,
+   * failed, or the store is not loaded), answers with `slots` nulls so the view stops waiting. */
+  async #answerUnanswered(
+    run: Promise<void>,
+    requestId: string | undefined,
+    answered: () => boolean,
+    slots: number,
+  ): Promise<void> {
+    await run;
+    if (requestId && !answered()) {
+      this.#announceCreated({ requestId, guids: Array.from({ length: slots }, () => null) });
+    }
   }
 
   /** Runs `task` when the store is loaded and not re-reading the tree; refuses it while the store

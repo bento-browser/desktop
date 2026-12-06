@@ -883,8 +883,9 @@ export interface BookmarksOpenPrepared {
   warnAbove: number | null;
 }
 
-/** The GUIDs Places gave the nodes of a request (`bookmarks/create` and `bookmarks/saveTabs`), in
- * request order; null where nothing was created. */
+/** The GUIDs Places gave the nodes of a request (`bookmarks/create`, `bookmarks/saveTabs` and
+ * `bookmarks/paste`), in request order; null where nothing was created. A refused or failed
+ * request answers too: `[null]` (one null per tab for a save). */
 export interface BookmarksCreated {
   requestId: string;
   guids: (string | null)[];
