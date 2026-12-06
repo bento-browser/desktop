@@ -36,6 +36,15 @@ const VALID: { [T in ActionType]: ActionOf<T> } = {
   'tabs/moveToNewWorkspace': { type: 'tabs/moveToNewWorkspace', ids: [1], name: 'Research' },
   'tab/openUrl': { type: 'tab/openUrl', url: 'https://example.com/a?b=c', active: true },
   'tab/reopenClosed': { type: 'tab/reopenClosed' },
+  'tabs/closeDuplicates': {
+    type: 'tabs/closeDuplicates',
+    operationId: '7b1e2c4a-9f3d-4e5a-8b6c-1d2e3f4a5b6c',
+    ids: [4, 5],
+  },
+  'tabs/undoCloseDuplicates': {
+    type: 'tabs/undoCloseDuplicates',
+    operationId: '7b1e2c4a-9f3d-4e5a-8b6c-1d2e3f4a5b6c',
+  },
   'tab/create': { type: 'tab/create', active: false, index: 4 },
   'tab/reload': { type: 'tab/reload', id: 12, bypassCache: false },
   'tab/unload': { type: 'tab/unload', id: 12 },

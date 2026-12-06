@@ -25,6 +25,7 @@ export const DEFAULT_FIXTURE: BentoSettings = {
   panelCornerRadiusPx: 12,
   panelSplitterSizePx: 14,
   bookmarksEnabled: true,
+  showTabsInOtherSpaces: false,
   autoBackupEnabled: true,
   autoBackupIntervalMinutes: 30,
   autoBackupMaxCount: 5,

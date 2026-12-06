@@ -14,8 +14,10 @@ import type {
   ExternalMergeErrorCode,
   ExternalMergeProgress,
   PinnedPanelEntry,
+  TabSnapshot,
   WireAction,
 } from '@shared/protocol';
+import { isDedupableUrl } from '@shared/tab-duplicates';
 import { splitWindowLocalSettings } from '@shared/windowLocalSettings';
 import { isEphemeralWorkspaceId } from '../workspaces/ephemeral';
 import { moveWorkspaceTabsToWindow } from '../tabs/AdoptedTab';
@@ -835,6 +837,142 @@ async function removeMarkedTabs(
       );
     }),
   );
+}
+
+/**
+ * The one "close duplicates" that can still be undone. A newer close replaces it and its undo
+ * consumes it. Firefox gives a closed tab a session entry but keeps no tab id in it, so the
+ * entries are found at undo time: those not in `before`, from the same window, with the closed
+ * addresses.
+ */
+let duplicateCloseUndo: {
+  operationId: string;
+  windowId: number;
+  /** Session ids of the closed entries that existed before this close. */
+  before: ReadonlySet<string>;
+  /** One entry per closed tab. */
+  urls: string[];
+  /** The address of the active tab the close took away, if it did. */
+  activeUrl?: string;
+} | null = null;
+
+type ClosedTab = browser.sessions.Session & {
+  tab: browser.tabs.Tab & { sessionId: string; url: string };
+};
+
+async function recentlyClosedTabs(): Promise<ClosedTab[]> {
+  const sessions = await browser.sessions.getRecentlyClosed();
+  return sessions.filter(
+    (session): session is ClosedTab =>
+      !session.window &&
+      typeof session.tab?.sessionId === 'string' &&
+      typeof session.tab.url === 'string',
+  );
+}
+
+/**
+ * Close the duplicates the sidebar named, as one sidebar batch close (`closeTabsFromSidebar`).
+ * A tab closes only when it is a regular tab of the sending window and another copy of its address
+ * stays open in its workspace, so a stale request never closes the last copy. When the active tab
+ * closes, a kept copy (pinned first) is selected first, so Firefox does not pick an unrelated one.
+ */
+async function closeDuplicateTabs(
+  ctx: HandlerContext,
+  operationId: string,
+  requestedIds: readonly number[],
+): Promise<void> {
+  const windowId = ctx.sourceWindowId;
+  if (typeof windowId !== 'number') return;
+  const isSidebarTab = (tab: TabSnapshot) =>
+    tab.windowId === windowId &&
+    tab.workspaceId !== undefined &&
+    isDedupableUrl(tab.url) &&
+    !ctx.tabs.isClosing(tab.id) &&
+    ctx.panels.findWorkspacesContainingTab(tab.id).length === 0;
+  const sidebarTabs = ctx.tabs.snapshot().filter(isSidebarTab);
+  const requested = new Set(uniqueTabIds(requestedIds));
+  const survivorOf = (tab: TabSnapshot) => {
+    const copies = sidebarTabs.filter(
+      (other) =>
+        !requested.has(other.id) && other.url === tab.url && other.workspaceId === tab.workspaceId,
+    );
+    return copies.find((copy) => copy.pinned) ?? copies[0];
+  };
+  const closing = sidebarTabs.filter((tab) => requested.has(tab.id) && survivorOf(tab));
+  if (closing.length === 0) return;
+
+  const active = closing.find((tab) => tab.active);
+  if (active) {
+    const survivor = survivorOf(active);
+    if (survivor) await activateNonPanelTab(ctx, survivor.id, 'tabs/closeDuplicates');
+  }
+  let before: ReadonlySet<string> | null = null;
+  try {
+    before = new Set((await recentlyClosedTabs()).map((session) => session.tab.sessionId));
+  } catch (err) {
+    console.warn('[bento-tools] tabs/closeDuplicates: reading closed tabs failed:', err);
+  }
+  duplicateCloseUndo = before && {
+    operationId,
+    windowId,
+    before,
+    urls: closing.map((tab) => tab.url ?? ''),
+    ...(active?.url ? { activeUrl: active.url } : {}),
+  };
+  await closeTabsFromSidebar(
+    ctx,
+    closing.map((tab) => tab.id),
+  );
+}
+
+/**
+ * Reopen what the latest "close duplicates" closed, through Firefox session restore as Cmd+Shift+T
+ * does: each tab returns to its window position, and the restore path gives it back the workspace
+ * and folder the close kept in its session values. Entries are restored newest first, the reverse
+ * of the close, so the positions Firefox recorded line up. Firefox selects each restored tab, so
+ * the tab the user was on is selected again afterwards, or the restored copy of the active tab
+ * the close took away.
+ */
+async function undoCloseDuplicateTabs(ctx: HandlerContext, operationId: string): Promise<void> {
+  const record = duplicateCloseUndo;
+  if (!record || record.operationId !== operationId || record.windowId !== ctx.sourceWindowId) {
+    return;
+  }
+  duplicateCloseUndo = null;
+  const remaining = new Map<string, number>();
+  for (const url of record.urls) remaining.set(url, (remaining.get(url) ?? 0) + 1);
+  // Newest first from Firefox; matched oldest first, so a later close of the same address by
+  // the user is the one left out.
+  const matched: ClosedTab[] = [];
+  for (const session of (await recentlyClosedTabs()).reverse()) {
+    const { sessionId, url, windowId } = session.tab;
+    const left = remaining.get(url) ?? 0;
+    if (left === 0 || windowId !== record.windowId || record.before.has(sessionId)) continue;
+    remaining.set(url, left - 1);
+    matched.push(session);
+  }
+  const selected = ctx.tabs
+    .snapshot()
+    .find((tab) => tab.windowId === record.windowId && tab.active)?.id;
+  let restoredActiveId: number | undefined;
+  for (const session of matched.reverse()) {
+    try {
+      const restored = await browser.sessions.restore(session.tab.sessionId);
+      if (record.activeUrl === session.tab.url && typeof restored.tab?.id === 'number') {
+        restoredActiveId = restored.tab.id;
+      }
+    } catch (err) {
+      console.warn('[bento-tools] tabs/undoCloseDuplicates: restore failed:', err);
+    }
+  }
+  if (restoredActiveId !== undefined) {
+    // The registry may not have seen the restored tab yet, so it is selected directly.
+    await browser.tabs
+      .update(restoredActiveId, { active: true })
+      .catch((err) => console.warn('[bento-tools] tabs/undoCloseDuplicates: select failed:', err));
+  } else if (selected !== undefined) {
+    await activateNonPanelTab(ctx, selected, 'tabs/undoCloseDuplicates');
+  }
 }
 
 /** Reveal only the restored tab, in the window that owns its hydrated workspace. */
@@ -1668,6 +1806,16 @@ export function handle(wireAction: WireAction, ctx: HandlerContext): void {
       browser.sessions
         .restore()
         .catch((err) => console.warn('[bento-tools] tab/reopenClosed failed:', err));
+      return;
+    case 'tabs/closeDuplicates':
+      void closeDuplicateTabs(ctx, action.operationId, action.ids).catch((err) =>
+        console.warn('[bento-tools] tabs/closeDuplicates failed:', err),
+      );
+      return;
+    case 'tabs/undoCloseDuplicates':
+      void undoCloseDuplicateTabs(ctx, action.operationId).catch((err) =>
+        console.warn('[bento-tools] tabs/undoCloseDuplicates failed:', err),
+      );
       return;
     case 'tab/create':
       // Same windowId + eager-assign rationale as tab/openUrl above.

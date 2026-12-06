@@ -1398,3 +1398,34 @@ describe('TabRegistry onTabCreated', () => {
     expect(order).toEqual(['hook:7', 'delta:7']);
   });
 });
+
+describe('TabRegistry last use', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('takes Firefox lastAccessed, then stamps both tabs of an activation in their active deltas', async () => {
+    const listeners = stubTabsBrowser([
+      makeTab({ id: 1, index: 0, active: true, lastAccessed: 100 }),
+      makeTab({ id: 2, index: 1, lastAccessed: 50 }),
+      makeTab({ id: 3, index: 2 }),
+    ]);
+    const tabs = new TabRegistry();
+    const deltas: TabDelta[] = [];
+    tabs.onDeltas((batch) => deltas.push(...batch));
+    await tabs.init();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    deltas.length = 0;
+    expect(tabs.snapshot().map((tab) => tab.lastAccessed)).toEqual([100, 50, undefined]);
+    vi.spyOn(Date, 'now').mockReturnValue(900);
+
+    listeners.activated?.({ tabId: 2, windowId: 1, previousTabId: 1 });
+
+    expect(tabs.snapshot().map((tab) => tab.lastAccessed)).toEqual([900, 900, undefined]);
+    expect(deltas).toEqual([
+      { kind: 'updated', id: 1, changes: { active: false, lastAccessed: 900 } },
+      { kind: 'updated', id: 2, changes: { active: true, lastAccessed: 900 } },
+      { kind: 'activated', id: 2, windowId: 1 },
+    ]);
+  });
+});

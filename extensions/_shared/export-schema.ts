@@ -148,6 +148,7 @@ const BOOLEAN_SETTING_KEYS = new Set<keyof BentoSettings>([
   'panelCycleWraparound',
   'panelShadowsEnabled',
   'bookmarksEnabled',
+  'showTabsInOtherSpaces',
   'autoBackupEnabled',
 ]);
 

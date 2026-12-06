@@ -51,6 +51,7 @@ function makeSettings(overrides: Partial<BentoSettings> = {}): SettingsStore {
     panelCornerRadiusPx: 8,
     panelSplitterSizePx: 14,
     bookmarksEnabled: true,
+    showTabsInOtherSpaces: false,
     autoBackupEnabled: true,
     autoBackupIntervalMinutes: 30,
     autoBackupMaxCount: 5,

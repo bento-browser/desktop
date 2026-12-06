@@ -50,6 +50,7 @@ export const DEFAULT_SETTINGS: Readonly<BentoSettings> = Object.freeze({
   panelCornerRadiusPx: 12,
   panelSplitterSizePx: 14,
   bookmarksEnabled: true,
+  showTabsInOtherSpaces: false,
   autoBackupEnabled: true,
   autoBackupIntervalMinutes: 30,
   autoBackupMaxCount: 5,

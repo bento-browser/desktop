@@ -211,6 +211,8 @@ const ACTION_FIELDS: { [T in ActionType]: Guards<Omit<ActionOf<T>, 'type'>> } = 
   'tabs/moveToNewWorkspace': { ids, name: optional(name) },
   'tab/openUrl': { url: navUrl(), active: optional(bool), focusExisting: optional(bool) },
   'tab/reopenClosed': {},
+  'tabs/closeDuplicates': { operationId: uuid, ids },
+  'tabs/undoCloseDuplicates': { operationId: uuid },
   'tab/create': { active: optional(bool), index: optional(nat) },
   'tab/reload': { id: nat, bypassCache },
   'tab/unload': { id: nat },

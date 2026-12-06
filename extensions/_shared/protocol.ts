@@ -51,6 +51,10 @@ export interface TabSnapshot {
    * mirrored separately through tabFolders/* events; membership rides tab
    * deltas so tab closure automatically drops the binding. */
   folderId?: string;
+  /** When the tab was last in use, in epoch ms: Firefox's value when tools first sees the tab, then
+   * the time it was last selected or deselected. Rides the `active` change of an activation, so it
+   * adds no delta of its own. Absent when Firefox gave none. */
+  lastAccessed?: number;
 }
 
 /** The fields an `updated` delta changes. `null` clears a field (`favIconUrl`, `url`, `customTitle`
@@ -276,6 +280,9 @@ export interface BentoSettings {
    * command palette hides "Open Bookmarks". Nothing stored is deleted: tools keeps serving the
    * bookmarks, so turning it back on brings everything back. */
   bookmarksEnabled: boolean;
+  /** Mark sidebar rows whose address is also open in another workspace. Off by default; the
+   * "also open in" list stays available on demand either way. */
+  showTabsInOtherSpaces: boolean;
   /** Automatic periodic backup of workspace state to storage.local. */
   autoBackupEnabled: boolean;
   /** Minutes between automatic backups. */
@@ -476,6 +483,17 @@ export type Action =
   /** Restore the most recently closed tab/window entry using Firefox's
    * SessionStore-backed WebExtension sessions API. */
   | { type: 'tab/reopenClosed' }
+  /** Close duplicate tabs as one action (`groupDuplicates` in `tab-duplicates.ts` picks them).
+   * Tools closes only those of `ids` that are regular tabs of the sending window and still leave
+   * another copy of their address open in their workspace. When the window's active tab is
+   * among them, a kept copy (a pinned one first) is activated before anything closes.
+   * `operationId` is a client UUID (`crypto.randomUUID()`) that `tabs/undoCloseDuplicates`
+   * names: only the latest close can be undone, and only once. */
+  | { type: 'tabs/closeDuplicates'; operationId: string; ids: number[] }
+  /** Reopen the tabs a `tabs/closeDuplicates` closed, through Firefox session restore (as
+   * Cmd+Shift+T does), in the window that sent it. Ignored when `operationId` is not the latest
+   * close, was already undone, or came from another window. */
+  | { type: 'tabs/undoCloseDuplicates'; operationId: string }
   /** Open a new tab at the user's configured new-tab page (about:newtab,
    * about:home, or whatever the pref points at). Uses
    * browser.tabs.create({active: true}) — no explicit URL — which avoids
