@@ -33,6 +33,8 @@ interface FirefoxOptions {
   holdRemove?: Promise<void>;
   /** The registry learns of a selection only after `tabs.update` resolves. */
   lateActivation?: boolean;
+  /** Runs when a window is raised. */
+  onFocus?: (windowId: number) => void;
 }
 
 type ClosedEntry = {
@@ -43,10 +45,11 @@ type ClosedEntry = {
 };
 
 /**
- * A small Firefox: the registry is `tabs`, kept in step as tabs close. `tabs.remove` closes the
- * plain tabs first, then the prompted ones, then the selected one (Tabbrowser.removeTabs), and
- * records a closed-tab entry carrying the tab's session values for each, keeping the newest
- * `maxClosed` per window. Restoring an entry gives its values to a new tab.
+ * A small Firefox: the registry is `tabs`, kept in step as tabs close. `tabs.remove` checks every
+ * id first, then closes the plain tabs, then the prompted ones, then the selected one
+ * (Tabbrowser.removeTabs), and records a closed-tab entry carrying the tab's session values for
+ * each, keeping the newest `maxClosed` per window. Restoring an entry gives its values to a new
+ * tab, which Firefox selects. `close` closes a tab as anything else would.
  */
 function createFirefox(tabs: TabSnapshot[], options: FirefoxOptions = {}) {
   const prompted = new Set(options.prompted ?? []);
@@ -56,6 +59,7 @@ function createFirefox(tabs: TabSnapshot[], options: FirefoxOptions = {}) {
   const closed: ClosedEntry[] = [];
   const order: string[] = [];
   const live = new Set(tabs.map(({ id }) => id));
+  const removedListeners = new Set<(id: number, info: { windowId: number }) => void>();
   let nextId = 1000;
   let nextSession = 1;
 
@@ -74,6 +78,7 @@ function createFirefox(tabs: TabSnapshot[], options: FirefoxOptions = {}) {
     });
     const inWindow = closed.filter((entry) => entry.windowId === gone.windowId);
     if (inWindow.length > maxClosed) closed.splice(closed.indexOf(inWindow[0]!), 1);
+    for (const listener of removedListeners) listener(id, { windowId: gone.windowId });
   };
   const valuesOf = (id: number) => {
     if (!live.has(id)) throw new Error(`Invalid tab ID: ${id}`);
@@ -105,6 +110,9 @@ function createFirefox(tabs: TabSnapshot[], options: FirefoxOptions = {}) {
         const id = nextId++;
         live.add(id);
         values.set(id, { ...entry!.values });
+        for (const candidate of tabs) {
+          if (candidate.windowId === entry!.windowId) candidate.active = false;
+        }
         order.push(`restore:${sessionId}->${id}`);
         return { lastModified: 0, tab: { id, windowId: entry!.windowId } };
       }),
@@ -127,6 +135,14 @@ function createFirefox(tabs: TabSnapshot[], options: FirefoxOptions = {}) {
         order.push(`create:${props.url}@${props.index}${props.discarded ? ':unloaded' : ''}`);
         return { id };
       }),
+      onRemoved: {
+        addListener: vi.fn((listener: (id: number, info: { windowId: number }) => void) =>
+          removedListeners.add(listener),
+        ),
+        removeListener: vi.fn((listener: (id: number, info: { windowId: number }) => void) =>
+          removedListeners.delete(listener),
+        ),
+      },
       remove: vi.fn(async (ids: number | number[]) => {
         const list = Array.isArray(ids) ? ids : [ids];
         order.push(`remove:${list.join(',')}`);
@@ -143,11 +159,12 @@ function createFirefox(tabs: TabSnapshot[], options: FirefoxOptions = {}) {
     windows: {
       update: vi.fn(async (id: number) => {
         order.push(`focus:${id}`);
+        options.onFocus?.(id);
         return { id };
       }),
     },
   });
-  return { order, closed, values };
+  return { order, closed, values, close };
 }
 
 function createContext(
@@ -156,7 +173,11 @@ function createContext(
     panelIds = [],
     privateIds = [],
     sourceWindowId = 1,
-  }: { panelIds?: number[]; privateIds?: number[]; sourceWindowId?: number } = {},
+  }: {
+    panelIds?: number[];
+    privateIds?: number[];
+    sourceWindowId?: HandlerContext['sourceWindowId'];
+  } = {},
 ) {
   const closing = new Set<number>();
   return {
@@ -395,6 +416,82 @@ describe('tabs/closeDuplicates', () => {
     expect(ctx.tabs.snapshot.mock.calls.length).toBeLessThanOrEqual(4);
   });
 
+  it('keeps a copy pinned while its removal waited to be retried', async () => {
+    const tabs = [tab(1, A), tab(2, A), tab(3, A)];
+    const ctx = createContext(tabs);
+    const { order } = createFirefox(tabs);
+    vi.mocked(browser.tabs.remove).mockImplementationOnce(async () => {
+      tabs[2]!.pinned = true;
+      throw new Error('busy');
+    });
+
+    closeDuplicates(ctx, [group(A, [2, 3], [1])]);
+
+    expect(await closedCount(ctx)).toBe(1);
+    expect(order.filter((step) => step.startsWith('remove'))).toEqual(['remove:2']);
+    expect(ctx.tabs.unmarkClosing).toHaveBeenCalledWith(3);
+  });
+
+  it('closes nothing when the kept copy closed while the removal waited to be retried', async () => {
+    const tabs = [tab(1, A), tab(2, A), tab(3, A)];
+    const ctx = createContext(tabs);
+    const firefox = createFirefox(tabs);
+    vi.mocked(browser.tabs.remove).mockImplementationOnce(async () => {
+      firefox.close(1);
+      throw new Error('busy');
+    });
+
+    closeDuplicates(ctx, [group(A, [2, 3], [1])]);
+
+    expect(await closedCount(ctx)).toBe(0);
+    expect(firefox.order.filter((step) => step.startsWith('remove'))).toEqual([]);
+    expect(ctx.tabs.unmarkClosing).toHaveBeenCalledWith(2);
+    expect(ctx.tabs.unmarkClosing).toHaveBeenCalledWith(3);
+  });
+
+  it('does not count a copy something else closed before the retry', async () => {
+    const tabs = [tab(1, A), tab(2, A), tab(3, A)];
+    const ctx = createContext(tabs);
+    const firefox = createFirefox(tabs);
+    vi.mocked(browser.tabs.remove).mockImplementationOnce(async () => {
+      firefox.close(3);
+      throw new Error('Invalid tab ID: 3');
+    });
+
+    closeDuplicates(ctx, [group(A, [2, 3], [1])]);
+
+    expect(await closedCount(ctx)).toBe(1);
+    expect(firefox.order.filter((step) => step.startsWith('remove'))).toEqual(['remove:2']);
+  });
+
+  it('runs a second close in the window only once the first finished', async () => {
+    let answer!: () => void;
+    const holdRemove = new Promise<void>((resolve) => (answer = resolve));
+    const tabs = [tab(1, A), tab(2, A), tab(3, A), tab(4, A)];
+    const ctx = createContext(tabs);
+    const firefox = createFirefox(tabs, { prompted: [3], holdRemove });
+
+    closeDuplicates(ctx, [group(A, [2, 3], [1])]);
+    await vi.waitFor(() => expect(firefox.order).toContain('closed:2'));
+    closeDuplicates(ctx, [group(A, [4], [1])], OTHER_OP);
+    await settle();
+    expect(firefox.order.filter((step) => step.startsWith('remove'))).toEqual(['remove:2,3']);
+    expect(firefox.values.get(4)?.['bento.duplicateClose']).toBeUndefined();
+
+    answer();
+    expect(await closedCount(ctx)).toBe(2);
+    expect(await closedCount(ctx, OTHER_OP)).toBe(1);
+    expect(firefox.order.filter((step) => step.startsWith('remove'))).toEqual([
+      'remove:2,3',
+      'remove:4',
+    ]);
+    expect(firefox.closed.map((entry) => entry.values['bento.duplicateClose'])).toEqual([
+      `${OP}:2`,
+      `${OP}:3`,
+      `${OTHER_OP}:4`,
+    ]);
+  });
+
   it('sends nothing for a close the window removal superseded', async () => {
     let answer!: () => void;
     const holdRemove = new Promise<void>((resolve) => (answer = resolve));
@@ -546,6 +643,100 @@ describe('tabs/undoCloseDuplicates', () => {
     expect(firefox.order).toEqual([]);
   });
 
+  it('restores none of an entry another close in the window could have made', async () => {
+    let answer!: () => void;
+    const holdRemove = new Promise<void>((resolve) => (answer = resolve));
+    const tabs = [tab(1, A), tab(2, A), tab(3, A), tab(6, A)];
+    const ctx = createContext(tabs);
+    const firefox = createFirefox(tabs, { prompted: [3], holdRemove });
+    closeDuplicates(ctx, [group(A, [2, 3], [1])]);
+    await vi.waitFor(() => expect(firefox.order).toContain('closed:2'));
+    // The user closes another copy while the prompt waits.
+    firefox.close(6);
+    answer();
+    expect(await closedCount(ctx)).toBe(2);
+    firefox.order.length = 0;
+
+    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
+
+    await vi.waitFor(() =>
+      expect(firefox.order.filter((step) => step.startsWith('create'))).toHaveLength(2),
+    );
+    expect(firefox.order.filter((step) => step.startsWith('restore'))).toEqual([]);
+    expect(firefox.closed).toHaveLength(3);
+  });
+
+  it('opens nothing for a closed tab the user already reopened', async () => {
+    const tabs = [tab(1, A), tab(2, A)];
+    const ctx = createContext(tabs);
+    const firefox = createFirefox(tabs);
+    closeDuplicates(ctx, [group(A, [2], [1])]);
+    expect(await closedCount(ctx)).toBe(1);
+    // Cmd+Shift+T.
+    const reopened = (await browser.sessions.restore('s1')).tab!.id!;
+    tabs.push(tab(reopened, A));
+    firefox.order.length = 0;
+
+    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
+
+    await vi.waitFor(() =>
+      expect(firefox.values.get(reopened)?.['bento.duplicateClose']).toBeUndefined(),
+    );
+    await settle();
+    expect(firefox.order.filter((step) => /^(restore|create)/.test(step))).toEqual([]);
+  });
+
+  it('leaves the user on their tab when they switch space while tabs are restored', async () => {
+    const tabs = [
+      tab(1, A, { pinned: true }),
+      tab(2, A, { active: true }),
+      tab(3, A),
+      tab(9, 'https://c.test/', { workspaceId: 'ws-2' }),
+    ];
+    const ctx = createContext(tabs);
+    const firefox = createFirefox(tabs);
+    closeDuplicates(ctx, [group(A, [2, 3], [1])]);
+    expect(await closedCount(ctx)).toBe(2);
+    firefox.order.length = 0;
+    const restore = vi.mocked(browser.sessions.restore);
+    const restoreEntry = restore.getMockImplementation()!;
+    restore.mockImplementationOnce(async (sessionId) => {
+      const restored = await restoreEntry(sessionId);
+      // The user switches to ws-2, where tab 9 is selected.
+      ctx.workspaces.getActiveId.mockReturnValue('ws-2');
+      for (const candidate of tabs) candidate.active = candidate.id === 9;
+      return restored;
+    });
+
+    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
+
+    await vi.waitFor(() => expect(firefox.order).toContain('activate:9'));
+    expect(firefox.order).toEqual(['restore:s2->1000', 'restore:s1->1001', 'activate:9']);
+  });
+
+  it('stops when the window closes while tabs are restored', async () => {
+    const tabs = [tab(1, A), tab(2, A), tab(3, A), tab(4, A)];
+    const ctx = createContext(tabs);
+    const firefox = createFirefox(tabs, { maxClosed: 2 });
+    closeDuplicates(ctx, [group(A, [2, 3, 4], [1])]);
+    expect(await closedCount(ctx)).toBe(3);
+    firefox.order.length = 0;
+    const restore = vi.mocked(browser.sessions.restore);
+    const restoreEntry = restore.getMockImplementation()!;
+    restore.mockImplementationOnce(async (sessionId) => {
+      const restored = await restoreEntry(sessionId);
+      forgetDuplicateCloses(1);
+      return restored;
+    });
+
+    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
+
+    await vi.waitFor(() => expect(firefox.order).toContain('restore:s3->1000'));
+    await settle();
+    await settle();
+    expect(firefox.order).toEqual(['restore:s3->1000']);
+  });
+
   it('forgets the record when its window is removed', async () => {
     const tabs = [tab(1, A), tab(2, A)];
     const ctx = createContext(tabs);
@@ -612,5 +803,35 @@ describe('going to a copy in another space', () => {
     handle({ type: 'tab/goToCopy', sourceId: 1, copyId: 7 }, asHandler(ctx));
 
     await vi.waitFor(() => expect(order).toEqual(['focus:2', 'activate:7']));
+  });
+
+  it('goes nowhere when the sending window is not known', async () => {
+    const tabs = spaces();
+    const ctx = createContext(tabs, { sourceWindowId: null });
+    const { order } = createFirefox(tabs);
+
+    handle({ type: 'tab/goToCopy', sourceId: 1, copyId: 7 }, asHandler(ctx));
+    await settle();
+
+    expect(order).toEqual([]);
+    expect(ctx.workspaces.activate).not.toHaveBeenCalled();
+  });
+
+  it('selects nothing when the copy navigated while its window was raised', async () => {
+    const tabs = [tab(1, A, { active: true }), tab(7, A, { workspaceId: 'ws-2', windowId: 2 })];
+    const ctx = createContext(tabs);
+    ctx.workspaces.activate.mockReturnValue('conflict');
+    ctx.workspaces.findOwningWindow.mockReturnValue(2 as never);
+    const { order } = createFirefox(tabs, {
+      onFocus: () => {
+        tabs[1]!.url = B;
+      },
+    });
+
+    handle({ type: 'tab/goToCopy', sourceId: 1, copyId: 7 }, asHandler(ctx));
+
+    await vi.waitFor(() => expect(order).toContain('focus:2'));
+    await settle();
+    expect(order).toEqual(['focus:2']);
   });
 });

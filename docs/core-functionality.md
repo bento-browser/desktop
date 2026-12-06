@@ -441,10 +441,13 @@ on page" prompt, or one that moved, changed address or was pinned since the revi
 open and is not counted, and no card appears when nothing closed. A copy closes only while a
 copy the review kept is still open, so an address never loses its last copy. Undo reopens
 every tab the close closed in its place, workspace and folder and selects the tab that was
-current (when the window still shows that workspace). Tabs Firefox no longer holds in its
-recently closed list (it keeps 25 per window) come back as new, unloaded tabs at the same
-address, without their back history. Undo covers only the latest close in each window, and it
-is lost if Bento's tools reload or the window closes.
+current (when the window still shows that workspace; otherwise the user stays on their tab in
+the workspace they are in). A closed tab the user already reopened is not opened again. Tabs
+Firefox no longer holds in its recently closed list (it keeps 25 per window), and all of them
+when another tab of the window closed during the close, come back as new, unloaded tabs at the
+same address, without their back history or container, in the window that shows their
+workspace. Undo covers only the latest close in each window, and it is lost if Bento's tools
+reload or the window closes; a second close or Undo waits for the one before it.
 With Show tabs open in other spaces on (Settings, Tab appearance; Off by default), a
 row whose address is also open in other regular workspaces shows each workspace's emoji
 or initial in its colour at the right, before the copy count: two at most, then "+N".

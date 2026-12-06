@@ -1547,51 +1547,74 @@ Renderer:
 
 Bridge:
 
+- Queue: tools runs a window's `tabs/closeDuplicates` and `tabs/undoCloseDuplicates` one at a
+  time (`queueDuplicateWork` in `protocol-handler.ts`): a request starts only when the
+  previous one in that window has fully finished, bindings included, so two closes or a close
+  and an undo never overwrite each other's bindings or record.
 - Close: the view sends `tabs/closeDuplicates` with a fresh `operationId`, the reviewed
   `workspaceId`, and per address (`closeGroups` in `reviewModel.ts`) the `url`, the `close` ids
-  and the `keep` ids. Tools (`closeDuplicateTabs` in `protocol-handler.ts`) judges the request
-  against the registry with `planDuplicateClose`: one registry read, then linear in the ids
-  named. A copy closes only if it still exists, is an unpinned sidebar tab of the sending
-  window in that workspace with exactly that URL and not closing, and a copy named in `keep`
-  still has that URL in that workspace, is not closing and is not itself named to close. It
-  judges again after each awaited step (selecting a kept copy, pinned first, when the active
-  tab closes; reading the closed-tab list; writing the bindings), skips a tab that became
-  selected meanwhile, marks every tab closing in one synchronous pass so the rows leave in one
-  frame, and after the marks are written puts back the copies whose keeper went meanwhile
-  (`restoreKeptTab`). Firefox then removes the rest with one `tabs.remove` (`removeMarkedTabs`,
-  which resolves with the ids that really closed).
+  and the `keep` ids. Tools (`closeDuplicateTabs`) plans against the registry with
+  `planDuplicateClose`: one registry read, then linear in the ids named. A copy closes only if
+  it still exists, is an unpinned sidebar tab of the sending window in that workspace with
+  exactly that URL and not closing, and a copy named in `keep` still has that URL in that
+  workspace, is not closing and is not itself named to close. When the selected tab is among
+  them, a kept copy (pinned first) is selected first. Tools writes the bindings, plans again
+  and marks every tab closing in that same synchronous pass, so the rows leave in one frame.
+- Removal (`removeDuplicates`): once the marks are written, every `tabs.remove` call, retries
+  included, is made in the same synchronous step as `decideDuplicateRemoval`, which reads the
+  registry once and keeps a copy only if it exists in the reviewed window with the reviewed
+  URL, is unpinned, unselected (or the copy the close moved the selection off), not a panel,
+  still marked closing, and a kept copy of its URL is in the reviewed window and workspace,
+  not closing and not being removed. The mark stands in for the workspace: marking drops the
+  tab's workspace from the registry, and the registry assigns none while the mark holds. A
+  refused copy gets its workspace and folder back (`restoreKeptTab`) after the call is made.
+  Firefox checks every id before closing any, so a rejected call closed nothing: tools waits,
+  decides again for the tabs still there and retries; a tab gone by then was closed by
+  something else and is not counted.
 - Result: `tabs.remove` returns after Firefox answered every beforeunload prompt; it closes
   prompted tabs after the others, and the selected tab last. A tab still alive was kept ("Stay
-  on page"): it gets its workspace and folder back and is not counted. Tools then stores the
-  undo record and sends `{ type: 'tabs/duplicatesClosed', operationId, windowId, count }` to
-  the sending window's audience. The sidebar (`applyCloseResult` in `state/duplicatesView.ts`)
-  takes only the answer to the close it is waiting for, shows "Closed N duplicate tabs" with N
-  from it and starts the card's time then; it shows nothing for zero. A newer close in the
-  window, or the window's removal, supersedes a pending one: its answer is never sent.
+  on page"): it gets its workspace and folder back and is not counted. `count` is the tabs
+  this close's own calls removed. Tools then stores the undo record (replacing the window's
+  previous one, whose bindings on reopened tabs it clears) and sends
+  `{ type: 'tabs/duplicatesClosed', operationId, windowId, count }` to the sending window's
+  audience. The sidebar (`applyCloseResult` in `state/duplicatesView.ts`) takes only the
+  answer to the close it is waiting for, shows "Closed N duplicate tabs" with N from it and
+  starts the card's time then; it shows nothing for zero. Every queued close answers; the
+  window's removal stops the running one and its answer is never sent.
 - `tabs/duplicatesClosed` is in the shell background's `WORKSPACE_BOUND_EVENTS`, so an
   unaddressed one never reaches a private window's documents.
 - Binding: before closing, tools writes the session value `bento.duplicateClose` =
   `<operationId>:<tabId>` on each copy. Firefox keeps session values in the closed-tab entry
   and gives them back to the tab it restores, so a restored tab names the closed tab it was,
-  whatever order Firefox closed or restores them in. The record keeps, per closed tab, its
-  URL, title, index, workspace and folder, the closed-tab entries that appeared in the window
-  during the close with a closed URL, the space the window showed and the tab that was
-  selected when the close started.
+  whatever order Firefox closed or restores them in. The extension API cannot read the value
+  from a closed-tab entry, only from a live tab, so the close attributes entries itself: it
+  reads the window's closed-tab list before its first `tabs.remove` and after the last, and
+  listens to `tabs.onRemoved` for the window in between. The new entries with a closed URL are
+  this close's only when no other tab of the window closed meanwhile; otherwise the record
+  holds no entries and Undo recreates every closed tab. The record also keeps, per closed tab,
+  its URL, title, index and folder, the reviewed workspace, the tab ids that existed when the
+  close started, and the tab that was selected when it started.
 - Undo: `tabs/undoCloseDuplicates` with that `operationId`, accepted once and only from the
-  window that closed. Tools restores the record's entries Firefox still lists, newest first
-  (each returns to its position, workspace and folder through the Cmd+Shift+T path), and reads
-  each restored tab's binding; a restored tab without this close's binding (a copy the user
-  closed in that window during the close) is closed again, and one whose binding cannot be
-  read stays and stands for a closed tab of its address. Every closed tab without a
-  restored copy (Firefox keeps `browser.sessionstore.max_tabs_undo` closed tabs per window,
-  25 by default, so a larger close loses its oldest entries) is recreated with `tabs.create`
-  at its URL and index, unloaded (`discarded: true`, with its title) when Firefox allows it
-  (not for `about:` pages), in its workspace and folder when they still exist. If the window
-  still shows the space it showed at the close, the reopened tab bound to the tab that was
-  selected is selected; otherwise, and when that tab did not close, the tab the user was on
-  when Undo was asked is selected again if its space is shown.
-- Purge: `windows.onRemoved` calls `forgetDuplicateCloses`, which drops the window's pending
-  and completed records, so a private window's addresses do not stay in background memory.
+  window that closed. Tools first reads the binding of every tab that appeared since the close
+  (in any window): a closed tab the user reopened already (Cmd+Shift+T) is left as it is and
+  loses its binding. It then restores the record's entries Firefox still lists, newest first
+  (each returns to its position, workspace and folder through the Cmd+Shift+T path), and maps
+  each restored tab by its binding, which it clears. Every closed tab still missing (Firefox
+  keeps `browser.sessionstore.max_tabs_undo` closed tabs per window, 25 by default, so a
+  larger close loses its oldest entries) is recreated with `tabs.create` in the window that
+  now shows its workspace (else the window it closed in, at its index), unloaded
+  (`discarded: true`, with its title) when Firefox allows it (not for `about:` pages), in its
+  workspace and folder when they still exist; an address the extension may not open is
+  skipped and the rest go on. If the window is removed meanwhile, the rest of the undo stops.
+- Selection after undo: Firefox selects each tab it restores. Before each restore tools notes
+  the tab the user is on, per workspace. Afterwards, if the window still shows the reviewed
+  workspace (read in the same step as the selection), the reopened copy of the tab that was
+  selected at the close is selected; otherwise the tab the user was last on in the workspace
+  the window shows now is selected again.
+- Purge: `windows.onRemoved` calls `forgetDuplicateCloses`, which drops the window's record
+  and stops its running close or undo, so a private window's addresses do not stay in
+  background memory. These handlers log fixed messages only, never a URL or an error text
+  that could hold one.
 - Entries: the command palette (another document) calls `requestDuplicatesReview`, and
   chrome's tab menu item sends `{ type: 'ui/reviewDuplicates', tabId }` through
   `dispatchShellAction`; both reach the sidebar as a `ui/*` action on the shell bus, which
@@ -1600,10 +1623,13 @@ Bridge:
   the view (at the tab's address when it is duplicated) and expands a collapsed or hidden
   sidebar. Also open in items are `also-open-in:<tab id>`. Chrome sends `tab/goToCopy` with
   the menu's tab as `sourceId` and that id as `copyId`, and so do the row marks and the
-  view's All spaces rows. Tools (`copyToGoTo`) goes there only when the source is a tab of the sending window,
-  the copy still has exactly its URL, and the copy is a regular sidebar tab (not a panel,
-  not closing) of a regular window; a private window's request is refused at the private
-  boundary. Then it acts as `tab/activate`.
+  view's All spaces rows. Tools (`goToCopy`) refuses a request without a known sending
+  window, and goes there only when the source is a tab of the sending window and the copy
+  passes `isCopyToGoTo`: exactly the source's URL, a regular sidebar tab (not a panel, not
+  closing) of a regular window, in a non-ephemeral workspace; a private window's request is
+  refused at the private boundary. Then it acts as `tab/activate`. When another window shows
+  the copy's workspace, that window is raised and the copy checked again, against the URL and
+  workspace it had, before it is selected.
 - Going to a tab (`goToTab`, behind `tab/activate` and `tab/goToCopy`): the window switches to
   the tab's workspace and selects it; when another window shows that workspace, that window is
   raised and the tab selected there.
@@ -1611,10 +1637,15 @@ Bridge:
   palette index), persisted by tools with the other settings.
 
 Limits: exact URL match only (no normalisation); blank and new-tab pages never count; a tab
-kept by a leave-page prompt is not closed and not counted; a closed tab Firefox no longer holds
-comes back as a new tab with no back history (and loaded, for an `about:` page); recreated
-tabs go back to their recorded index in position order, which is exact only while the other
-tabs of the window have not moved; an address longer than `MAX_URL_LENGTH` is left out of the
+kept by a leave-page prompt is not closed and not counted; once Firefox holds a copy behind a
+leave-page prompt inside the `tabs.remove` call, the user's answer decides, and a pin or a
+keeper change during that prompt is not seen; a closed tab Firefox no longer holds, or whose
+closed-tab entry the close could not attribute (another tab of the window closed during it),
+comes back as a new tab with no back history (and loaded, for an `about:` page), and without
+its container, since Bento has no container UI; recreated tabs go back to their recorded index
+in position order, which is exact only while the other tabs of the window have not moved, and
+go to the end of another window; a reopened tab that the user restores from a closed-tab entry
+after the record is gone keeps its stale binding, which no later operation matches; an address longer than `MAX_URL_LENGTH` is left out of the
 close; undo is held in tools memory, so a tools reload drops it; workspaces of closed windows
 are not in the mirror, so their copies are not seen.
 
@@ -2635,9 +2666,18 @@ Manual verification: [manual-regression-areas.md](manual-regression-areas.md#tab
   trailing column (the count on hover) uses `display: none`, so it never takes a click meant
   for an action.
 - Do not trust the review at removal time, and do not bind closed tabs to closed-tab entries by
-  URL or close order. Tools rechecks every copy and its keeper after each await, and binds
-  through the `bento.duplicateClose` session value: copies share a URL, and Firefox defers
-  prompted tabs and the selected tab, so close order differs from request order.
+  URL or close order. Tools decides each `tabs.remove` call, retries included, in the same
+  synchronous step as the call, and binds through the `bento.duplicateClose` session value:
+  copies share a URL, and Firefox defers prompted tabs and the selected tab, so close order
+  differs from request order. A check made before an await (restoring a refused copy, a retry
+  delay, a prompt) says nothing about the tab at removal.
+- Do not count a tab as removed because it is gone after a failed `tabs.remove`: something
+  else closed it. Count only tabs a resolved call removed.
+- Do not restore a closed-tab entry to find out whose it is. The binding is unreadable until
+  the tab is live, and an unrelated entry restored and closed again changes the user's
+  closed-tab history. Attribute entries at close time, or recreate.
+- Do not run two duplicate closes or undos of one window at once: they share the window's
+  record and the tabs' bindings. The window's queue runs them in turn.
 - Do not offer Undo before tools answers: the notice waits for `tabs/duplicatesClosed`, and
   tools sends it only once the record is stored.
 - Do not count copies with the review's grouping on every tab change in a row. Rows read
