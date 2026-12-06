@@ -2007,7 +2007,7 @@ token)` finds a live grant for that exact tab and token, deletes it, and
 - Last updated: 2026-12-07
 - Firefox 161.0 review (2026-12-07): read from source only; every member listed below resolves in
   the 161 tree (`node scripts/check-firefox-compat.mjs --engine engine`). The PlacesTransactions,
-  visits, charset, Mobile pref and container paths have not run in a built app yet. Run the checks
+  visits, charset and Mobile pref paths have not run in a built app yet. Run the checks
   below on the first build.
 - Files or patches:
   - `extensions/bento-tools/experiments/bento-places/api.js` and `schema.json`
@@ -2016,17 +2016,14 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     `undo`, `redo`, `getUndoState`, `fetchUrlMeta`, `getOpenOptions`, `getDefaultFolder`,
     `setDefaultFolder`, `getFavicons` and the `onChanged` event)
   - `extensions/bento-tools/manifest.json` (the `bentoPlaces` experiment; version bumped because
-    the experiment schema is cached by version; the `cookies` permission, which `tabs.create` needs
-    for a `cookieStoreId`)
+    the experiment schema is cached by version)
   - `extensions/bento-tools/src/places/` (the store that mirrors the tree; `global.d.ts` types the
-    API) and `src/messaging/protocol-handler.ts` (new window, private window and container tab
-    openers)
+    API) and `src/messaging/protocol-handler.ts` (new window and private window openers)
   - `scripts/firefox-compat-registry.mjs` (the `PlacesUtils`, `Bookmarks`, `PlacesTransactions`,
-    tagging, favicon, history, `PlacesEvent`, schema, pref and `ContextualIdentityService`
-    entries, and the `PlacesUtils.sys.mjs` and `ExtensionUtils.sys.mjs` module entries; those two
-    modules are also in the mount's compact probe list, while `PlacesTransactions.sys.mjs` and
-    `ContextualIdentityService.sys.mjs`, which the experiment loads lazily, are engine-only source
-    entries), the regenerated table below
+    tagging, favicon, history, `PlacesEvent`, schema and pref entries, and the
+    `PlacesUtils.sys.mjs` and `ExtensionUtils.sys.mjs` module entries; those two modules are also
+    in the mount's compact probe list, while `PlacesTransactions.sys.mjs`, which the experiment
+    loads lazily, is an engine-only source entry), the regenerated table below
   - No Firefox patch and no mount script change for the experiment itself (the Library title is
     under Bookmarks View Host).
 - Bento functionality: the Bookmarks manager (the view, the save popover and the toolbar) shows and
@@ -2037,7 +2034,7 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   Redo in the Library undo and redo the manager's edits and the other way round. The experiment
   supplies what the WebExtension `bookmarks` API cannot: tags, keywords, charsets, favicons as data
   URLs, visit counts, undoable edits, the default save folder, the Mobile Bookmarks pref, the
-  open-many prompt prefs, the containers, and the changes that API does not report. Structure
+  open-many prompt prefs, and the changes that API does not report. Structure
   changes (create, remove, move, title, url) are taken by bento-tools from `browser.bookmarks`,
   not from here.
 - Vanilla Firefox surface touched or depended on (all in the parent process; each is a registry
@@ -2105,11 +2102,7 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     those roots; any other value is a GUID that must exist, else the toolbar; Bento writes a GUID);
     `browser.bookmarks.showMobileBookmarks` (set by `PlacesSyncUtils`, observed), which shows
     Mobile Bookmarks; `browser.tabs.warnOnOpen` and `browser.tabs.maxOpenBeforeWarn`, the
-    Library's prompt before opening many tabs; `privacy.userContext.enabled`.
-  - Containers: `ContextualIdentityService.getPublicIdentities` and `getUserContextLabel`, read
-    only while containers are on. The WebExtension `contextualIdentities` permission would turn
-    containers on for good at startup, so it is not used; `tabs.create` with a `cookieStoreId`
-    needs the `cookies` permission (no host permissions come with it).
+    Library's prompt before opening many tabs.
   - `ExtensionError` from `ExtensionUtils.sys.mjs`: the only error an experiment method can throw
     whose message reaches the extension.
 - Why this cannot stay extension-only: in 161 `browser.bookmarks` has no tags, keyword,
@@ -2156,8 +2149,7 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     true })` still has the charset.
   - Visits: visit a bookmarked page and see its count and date change; clear history and see them
     drop.
-  - Opening: open a folder in a new window, a private window and a container tab (with containers
-    on); with more bookmarks than `browser.tabs.maxOpenBeforeWarn`, `prepareOpen` returns that
+  - Opening: open a folder in a new window and a private window; with more bookmarks than `browser.tabs.maxOpenBeforeWarn`, `prepareOpen` returns that
     number as `warnAbove`. A bookmarklet and a `place:` query are shown and editable but not
     opened.
   - Favicons: bookmark a page with an icon, a page with none and a `data:` page: the first row
@@ -5205,7 +5197,6 @@ below is generated; edit the registry, then run
 | `PlacesBookmarkAddition.{dateAdded,visitCount,lastVisitDate}` | source (engine only) | A new or restored bookmark's added time and its page's visits, sent with the bookmark-added payload. | `extensions/bento-tools/experiments/bento-places/api.js#event.lastVisitDate` | `dom/chrome-webidl/PlacesEvent.webidl:250` |
 | `browser.bookmarks.showMobileBookmarks` | source (engine only) | Sync sets it when the account has mobile bookmarks; Firefox then shows Mobile Bookmarks in the Library and sidebar. bento-places reads and observes it, and the manager shows the root while it is true or the root has children. | `extensions/bento-tools/experiments/bento-places/api.js#MOBILE_PREF` | `toolkit/components/places/PlacesSyncUtils.sys.mjs:28` |
 | `browser.tabs.{warnOnOpen,maxOpenBeforeWarn}` | source (engine only) | The prefs behind the Library's prompt before opening many bookmarks in tabs. bookmarks/prepareOpen answers them so the view asks first the same way. | `extensions/bento-tools/experiments/bento-places/api.js#WARN_ON_OPEN_PREF`, `extensions/bento-tools/experiments/bento-places/api.js#MAX_OPEN_PREF` | `browser/app/profile/firefox.js:1159` |
-| `ContextualIdentityService.{getPublicIdentities,getUserContextLabel}` | source (engine only) | The containers for Open in New Container Tab, read only while privacy.userContext.enabled is true: each identity's userContextId (the cookie store id is firefox-container-<id>), color and icon, and its localized name. The WebExtension contextualIdentities permission would turn containers on for good, so it is not used. | `extensions/bento-tools/experiments/bento-places/api.js#ContextualIdentityService.sys.mjs`, `extensions/bento-tools/experiments/bento-places/api.js#getPublicIdentities`, `extensions/bento-tools/experiments/bento-places/api.js#getUserContextLabel` | `toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs:827` |
 | `browser.bookmarks.defaultLocation` | source (engine only) | The pref behind PlacesUIUtils.defaultParentGuid, which the native star panel and the Library use as the default save folder. bento-places reads and writes it with the same meaning: empty is the toolbar; "toolbar", "menu" and "unfiled" name those roots; any other value is a GUID that must exist, else the toolbar. | `extensions/bento-tools/experiments/bento-places/api.js#DEFAULT_LOCATION_PREF` | `browser/components/places/PlacesUIUtils.sys.mjs:1903` |
 
 <!-- firefox-compat:end -->

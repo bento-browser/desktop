@@ -174,14 +174,6 @@ export function installFakePlaces(initial = { nodes: sampleTree(), tags: SAMPLE_
     getOpenOptions: vi.fn(async () => ({
       warnOnOpen: true,
       maxOpenBeforeWarn: 15,
-      containers: [
-        {
-          cookieStoreId: 'firefox-container-1',
-          name: 'Personal',
-          color: 'blue',
-          icon: 'fingerprint',
-        },
-      ],
     })),
     getDefaultFolder: vi.fn(async () => state.defaultFolder),
     setDefaultFolder: vi.fn(async (guid: string) => {

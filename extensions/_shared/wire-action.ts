@@ -145,8 +145,7 @@ const keywordOf =
     typeof v === 'string' && v.length > 0 && v.length <= max && v === v.trim().toLowerCase();
 const keyword = keywordOf(BOOKMARK_LIMITS.keyword);
 const placesNodeType = oneOf('bookmark', 'folder', 'separator');
-const openWhere = oneOf('panel', 'tab', 'window', 'privateWindow', 'containerTab');
-const cookieStoreId = text(BOOKMARK_LIMITS.cookieStoreId, false);
+const openWhere = oneOf('panel', 'tab', 'window', 'privateWindow');
 const sortKey = oneOf(
   'manual',
   'title',
@@ -163,8 +162,6 @@ const bookmarksSort = shape<BookmarksSort>({
 });
 /** Actions that name a folder or a list of bookmarks, never both or neither. */
 const FOLDER_OR_GUIDS = new Set(['bookmarks/openAll', 'bookmarks/prepareOpen']);
-/** Actions that open: a container tab names its container, nothing else does. */
-const OPEN_TARGETS = new Set(['bookmarks/open', 'bookmarks/openAll']);
 
 const ids = list(nat, MAX_TAB_IDS);
 const idStrings = list(id, MAX_ID_LIST);
@@ -326,14 +323,12 @@ const ACTION_FIELDS: { [T in ActionType]: Guards<Omit<ActionOf<T>, 'type'>> } = 
   'bookmarks/setDefaultFolder': { guid },
   'bookmarks/setViewMode': { mode: oneOf('grid', 'list') },
   'bookmarks/setSort': { sort: bookmarksSort },
-  // A container tab and only it names a container; parseWireAction checks that.
-  'bookmarks/open': { guid, where: openWhere, cookieStoreId: optional(cookieStoreId) },
+  'bookmarks/open': { guid, where: openWhere },
   // Exactly one of parentGuid and guids; parseWireAction checks that.
   'bookmarks/openAll': {
     parentGuid: optional(guid),
     guids: optional(guids(BOOKMARK_LIMITS.openAll)),
     where: openWhere,
-    cookieStoreId: optional(cookieStoreId),
   },
   'bookmarks/prepareOpen': {
     requestId: guid,
@@ -376,12 +371,6 @@ export function parseWireAction(message: unknown): ParsedWireAction | null {
   if (
     FOLDER_OR_GUIDS.has(type) &&
     (action.parentGuid === undefined) === (action.guids === undefined)
-  ) {
-    return null;
-  }
-  if (
-    OPEN_TARGETS.has(type) &&
-    (action.where === 'containerTab') === (action.cookieStoreId === undefined)
   ) {
     return null;
   }

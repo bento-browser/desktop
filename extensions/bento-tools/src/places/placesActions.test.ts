@@ -22,7 +22,7 @@ async function setup(sourceWindowId: number, nodes = sampleTree()) {
   const browserStub = (globalThis as unknown as { browser: Record<string, unknown> }).browser;
   browserStub.tabs = {
     ...(browserStub.tabs as object),
-    create: vi.fn(async (props: { url?: string; active: boolean; cookieStoreId?: string }) => {
+    create: vi.fn(async (props: { url?: string; active: boolean }) => {
       // The first tab takes longer to open than the rest, which would reorder concurrent opens.
       if (props.url?.includes('alpha')) await new Promise((resolve) => setTimeout(resolve, 20));
       created.active.push(props.active);
@@ -206,29 +206,6 @@ describe('a regular window', () => {
       [{ url: ['https://alpha.test/', 'https://beta.test/'], incognito: false }],
       [{ url: ['https://gamma.test/'], incognito: true }],
     ]);
-  });
-
-  it('opens a container tab in the window and its workspace', async () => {
-    const { ctx } = await setup(REGULAR_WINDOW);
-
-    handle(
-      {
-        type: 'bookmarks/open',
-        guid: GAMMA,
-        where: 'containerTab',
-        cookieStoreId: 'firefox-container-2',
-      },
-      ctx,
-    );
-
-    await vi.waitFor(() => expect(browser.tabs.update).toHaveBeenCalledTimes(1));
-    expect(browser.tabs.create).toHaveBeenCalledWith({
-      url: 'https://gamma.test/',
-      cookieStoreId: 'firefox-container-2',
-      active: false,
-      windowId: REGULAR_WINDOW,
-    });
-    expect(ctx.tabs.assignWorkspaceEagerly).toHaveBeenCalledWith(100, 'ws-1');
   });
 
   it('answers prepareOpen to the window that asked', async () => {

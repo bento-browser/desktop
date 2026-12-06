@@ -19,7 +19,6 @@
   ChromeUtils.defineESModuleGetters(lazy, {
     PlacesUtils: 'resource://gre/modules/PlacesUtils.sys.mjs',
     PlacesTransactions: 'resource://gre/modules/PlacesTransactions.sys.mjs',
-    ContextualIdentityService: 'resource://gre/modules/ContextualIdentityService.sys.mjs',
   });
 
   // These caps repeat BOOKMARK_LIMITS in extensions/_shared/protocol.ts (this file cannot import
@@ -42,7 +41,6 @@
   const MOBILE_PREF = 'browser.bookmarks.showMobileBookmarks';
   const WARN_ON_OPEN_PREF = 'browser.tabs.warnOnOpen';
   const MAX_OPEN_PREF = 'browser.tabs.maxOpenBeforeWarn';
-  const CONTAINERS_PREF = 'privacy.userContext.enabled';
   const RESTORE_TOPICS = new Map([
     ['bookmarks-restore-begin', 'begin'],
     ['bookmarks-restore-success', 'success'],
@@ -515,20 +513,6 @@
     return rows.map(visitOf);
   }
 
-  // --- Opening -----------------------------------------------------------------------------
-
-  // Firefox's public containers when containers are on, as WebExtension cookie store ids.
-  function containers() {
-    if (!readBoolPref(CONTAINERS_PREF, false)) return [];
-    const service = lazy.ContextualIdentityService;
-    return service.getPublicIdentities().map((identity) => ({
-      cookieStoreId: `firefox-container-${identity.userContextId}`,
-      name: service.getUserContextLabel(identity.userContextId),
-      color: identity.color ?? '',
-      icon: identity.icon ?? '',
-    }));
-  }
-
   // --- Favicons ----------------------------------------------------------------------------
 
   async function faviconFor(url, width) {
@@ -875,13 +859,11 @@
             return meta;
           },
 
-          // { warnOnOpen, maxOpenBeforeWarn, containers }: Firefox's open-many prompt prefs and
-          // its containers (empty while containers are off).
+          // { warnOnOpen, maxOpenBeforeWarn }: Firefox's open-many prompt prefs.
           async getOpenOptions() {
             return {
               warnOnOpen: readBoolPref(WARN_ON_OPEN_PREF, true),
               maxOpenBeforeWarn: readIntPref(MAX_OPEN_PREF, 15),
-              containers: containers(),
             };
           },
 

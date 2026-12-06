@@ -1,5 +1,4 @@
 import type {
-  BookmarkContainer,
   BookmarkFavicon,
   BookmarkVisit,
   PlacesKeyword,
@@ -118,7 +117,6 @@ declare global {
       getOpenOptions(): Promise<{
         warnOnOpen: boolean;
         maxOpenBeforeWarn: number;
-        containers: BookmarkContainer[];
       }>;
       /** The folder new saves go to: `browser.bookmarks.defaultLocation` as Firefox reads it. */
       getDefaultFolder(): Promise<string>;

@@ -21,12 +21,10 @@ export interface BookmarksActionContext {
   openTab: (url: string, active: boolean) => void;
   /** Opens URLs as the tabs of one new window, private or not. */
   openWindow: (urls: string[], incognito: boolean) => Promise<void>;
-  /** Opens a URL as a tab in a container of the asking window. */
-  openContainerTab: (url: string, cookieStoreId: string, active: boolean) => Promise<void>;
 }
 
 /** Where one open action's URLs go: panels and tabs one at a time in order, each panel in place
- * before the next; a window takes them all at once. The first tab or container tab takes focus. */
+ * before the next; a window takes them all at once. The first tab takes focus. */
 function sinkFor(target: BookmarksOpenTarget, ctx: BookmarksActionContext): UrlSink {
   switch (target.where) {
     case 'panel':
@@ -38,12 +36,6 @@ function sinkFor(target: BookmarksOpenTarget, ctx: BookmarksActionContext): UrlS
     case 'window':
     case 'privateWindow':
       return (urls) => ctx.openWindow(urls, target.where === 'privateWindow');
-    case 'containerTab':
-      return async (urls) => {
-        for (const [at, url] of urls.entries()) {
-          await ctx.openContainerTab(url, target.cookieStoreId, at === 0);
-        }
-      };
   }
 }
 

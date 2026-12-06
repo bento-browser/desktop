@@ -182,10 +182,6 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
     },
   };
   const transactions = fakeTransactions();
-  const identities = {
-    getPublicIdentities: vi.fn(() => [{ userContextId: 2, color: 'blue', icon: 'briefcase' }]),
-    getUserContextLabel: vi.fn(() => 'Work'),
-  };
   class FakeExtensionError extends Error {}
   const scope: Record<string, unknown> = {};
   const globals = {
@@ -195,7 +191,6 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
       defineESModuleGetters: (target: Record<string, unknown>) => {
         target.PlacesUtils = places;
         target.PlacesTransactions = transactions;
-        target.ContextualIdentityService = identities;
       },
     },
     ExtensionAPI: class {},
@@ -587,24 +582,13 @@ describe('reads', () => {
     expect(db.executeCached.mock.calls[1]![1]).toEqual({ urls: ['https://b.test/'] });
   });
 
-  it('answers the open prompt prefs and the containers only while containers are on', async () => {
+  it('answers the open prompt prefs', async () => {
     const { api, prefs } = setup();
 
-    expect(await api.getOpenOptions()).toEqual({
-      warnOnOpen: true,
-      maxOpenBeforeWarn: 15,
-      containers: [],
-    });
-    prefs.set('privacy.userContext.enabled', true);
+    expect(await api.getOpenOptions()).toEqual({ warnOnOpen: true, maxOpenBeforeWarn: 15 });
     prefs.set('browser.tabs.warnOnOpen', false);
     prefs.set('browser.tabs.maxOpenBeforeWarn', 40);
-    expect(await api.getOpenOptions()).toEqual({
-      warnOnOpen: false,
-      maxOpenBeforeWarn: 40,
-      containers: [
-        { cookieStoreId: 'firefox-container-2', name: 'Work', color: 'blue', icon: 'briefcase' },
-      ],
-    });
+    expect(await api.getOpenOptions()).toEqual({ warnOnOpen: false, maxOpenBeforeWarn: 40 });
   });
 
   it('answers the tags, keywords and charset a URL has now', async () => {

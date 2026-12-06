@@ -688,8 +688,7 @@ export type Action =
   | { type: 'bookmarks/setSort'; sort: BookmarksSort }
   /** Open a bookmark: `panel` as a new panel at the end of the sending window's active workspace
    * (the `panel/openAt` path), `tab` as a new active tab there, `window` and `privateWindow` in a
-   * new window, `containerTab` as a tab in the container `cookieStoreId` (from
-   * `bookmarks/openPrepared`). Bookmarks that are not `openable` are refused. */
+   * new window. Bookmarks that are not `openable` are refused. */
   | ({ type: 'bookmarks/open'; guid: string } & BookmarksOpenTarget)
   /** Open several bookmarks one after another, in order: the direct bookmark children of
    * `parentGuid`, or the listed `guids` (exactly one of the two is set). Folders, separators,
@@ -705,8 +704,8 @@ export type Action =
       guids: string[];
       parentGuid?: undefined;
     } & BookmarksOpenTarget)
-  /** Before an open: how many bookmarks `bookmarks/openAll` would open, when Firefox would ask
-   * first, and the containers. Answered with `bookmarks/openPrepared`. */
+  /** Before an open: how many bookmarks `bookmarks/openAll` would open, and when Firefox would
+   * ask first. Answered with `bookmarks/openPrepared`. */
   | {
       type: 'bookmarks/prepareOpen';
       requestId: string;
@@ -822,17 +821,8 @@ export interface BookmarksUndoState {
 }
 
 /** Where `bookmarks/open` and `bookmarks/openAll` open. */
-export type BookmarksOpenTarget =
-  | { where: 'panel' | 'tab' | 'window' | 'privateWindow'; cookieStoreId?: undefined }
-  | { where: 'containerTab'; cookieStoreId: string };
-
-/** A Firefox container (contextual identity). */
-export interface BookmarkContainer {
-  cookieStoreId: string;
-  name: string;
-  /** Firefox's container colour and icon names, such as "blue" and "fingerprint". */
-  color: string;
-  icon: string;
+export interface BookmarksOpenTarget {
+  where: 'panel' | 'tab' | 'window' | 'privateWindow';
 }
 
 /** The answer to `bookmarks/prepareOpen`. */
@@ -843,8 +833,6 @@ export interface BookmarksOpenPrepared {
   /** Firefox asks before opening more than this many (`browser.tabs.maxOpenBeforeWarn`); null
    * when it never asks (`browser.tabs.warnOnOpen` is false). */
   warnAbove: number | null;
-  /** Empty when containers are turned off. */
-  containers: BookmarkContainer[];
 }
 
 /** The GUIDs Places gave the nodes of a request (`bookmarks/create` and `bookmarks/saveTabs`), in
@@ -883,8 +871,6 @@ export const BOOKMARK_LIMITS = {
   /** Bookmarks one `bookmarks/openAll` opens, and GUIDs in its `guids` form. Firefox has no cap
    * but asks first (`BookmarksOpenPrepared.warnAbove`). */
   openAll: 500,
-  /** Characters of a container's cookieStoreId. */
-  cookieStoreId: 100,
 } as const;
 
 /** The whole Bookmarks manager state, read from Firefox's Places. */

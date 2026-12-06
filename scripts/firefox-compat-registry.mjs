@@ -197,7 +197,6 @@ const FF = {
   placesTransactions: 'toolkit/components/places/PlacesTransactions.sys.mjs',
   placesHistory: 'toolkit/components/places/History.sys.mjs',
   placesSyncUtils: 'toolkit/components/places/PlacesSyncUtils.sys.mjs',
-  contextualIdentity: 'toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs',
   firefoxPrefs: 'browser/app/profile/firefox.js',
 };
 
@@ -4291,23 +4290,6 @@ export const MEMBERS = [
       FF.firefoxPrefs,
       '^pref\\("browser\\.tabs\\.warnOnOpen", true\\);\\s+pref\\("browser\\.tabs\\.maxOpenBeforeWarn", 15\\);',
       1159,
-    ],
-  },
-  {
-    id: 'ContextualIdentityService.{getPublicIdentities,getUserContextLabel}',
-    kind: 'source',
-    how: 'calls',
-    probe: 'E',
-    sites: [
-      `${BENTO_PLACES}#ContextualIdentityService.sys.mjs`,
-      `${BENTO_PLACES}#getPublicIdentities`,
-      `${BENTO_PLACES}#getUserContextLabel`,
-    ],
-    use: "The containers for Open in New Container Tab, read only while privacy.userContext.enabled is true: each identity's userContextId (the cookie store id is firefox-container-<id>), color and icon, and its localized name. The WebExtension contextualIdentities permission would turn containers on for good, so it is not used.",
-    at: [
-      FF.contextualIdentity,
-      '^  getPublicIdentities\\(\\) \\{[\\s\\S]*?^  getUserContextLabel\\(userContextId\\) \\{[\\s\\S]*?^export var ContextualIdentityService = ',
-      827,
     ],
   },
   {

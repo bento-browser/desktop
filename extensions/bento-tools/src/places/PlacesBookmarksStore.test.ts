@@ -1088,7 +1088,7 @@ describe('opening', () => {
     expect(opened[1]).toEqual(['https://gamma.test/', 'https://alpha.test/']);
   });
 
-  it('answers prepareOpen with the count, the warning threshold and the containers', async () => {
+  it('answers prepareOpen with the count and the warning threshold', async () => {
     const { store, bentoPlaces } = await setup();
     const answers: BookmarksOpenPrepared[] = [];
 
@@ -1096,7 +1096,6 @@ describe('opening', () => {
     bentoPlaces.getOpenOptions.mockResolvedValueOnce({
       warnOnOpen: false,
       maxOpenBeforeWarn: 15,
-      containers: [],
     });
     await store.prepareOpen('request00002', { guids: [GAMMA] }, (p) => answers.push(p));
 
@@ -1105,16 +1104,8 @@ describe('opening', () => {
         requestId: 'request00001',
         count: 2,
         warnAbove: 15,
-        containers: [
-          {
-            cookieStoreId: 'firefox-container-1',
-            name: 'Personal',
-            color: 'blue',
-            icon: 'fingerprint',
-          },
-        ],
       },
-      { requestId: 'request00002', count: 1, warnAbove: null, containers: [] },
+      { requestId: 'request00002', count: 1, warnAbove: null },
     ]);
   });
 });

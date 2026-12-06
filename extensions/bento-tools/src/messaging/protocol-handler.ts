@@ -1418,19 +1418,6 @@ export function handle(wireAction: WireAction, ctx: HandlerContext): void {
       openWindow: async (urls, incognito) => {
         await browser.windows.create({ url: urls, incognito });
       },
-      // As tab/openUrl, in a container (tabs.create needs the cookies permission for that).
-      openContainerTab: async (url, cookieStoreId, active) => {
-        const created = await browser.tabs.create({
-          url,
-          cookieStoreId,
-          active: false,
-          ...(typeof ctx.sourceWindowId === 'number' ? { windowId: ctx.sourceWindowId } : {}),
-        });
-        if (typeof created.id !== 'number') return;
-        const wsId = ctx.workspaces.getActiveId(ctx.sourceWindowId);
-        if (wsId) ctx.tabs.assignWorkspaceEagerly(created.id, wsId);
-        if (active) await browser.tabs.update(created.id, { active: true });
-      },
     });
     return;
   }

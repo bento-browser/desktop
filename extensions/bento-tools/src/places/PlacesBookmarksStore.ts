@@ -465,7 +465,7 @@ export class PlacesBookmarksStore {
     });
   }
 
-  /** What an open of `source` would open, when Firefox would ask first, and the containers. */
+  /** What an open of `source` would open, and when Firefox would ask first. */
   prepareOpen(
     requestId: string,
     source: OpenSource,
@@ -478,7 +478,6 @@ export class PlacesBookmarksStore {
         requestId,
         count,
         warnAbove: options.warnOnOpen ? options.maxOpenBeforeWarn : null,
-        containers: options.containers,
       });
     });
   }

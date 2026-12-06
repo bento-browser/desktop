@@ -502,24 +502,11 @@ describe('parseWireAction: malformed messages', () => {
     expect(parse(withFields('bookmarks/move', { index: -1 }))).toBeNull();
     expect(parse(withFields('bookmarks/move', { index: undefined }))).toBeNull();
 
-    // open: a container tab names its container, and only it does.
+    // open: a panel, a tab, a new window or a new private window.
     expect(parse(withFields('bookmarks/open', { where: 'window' }))).not.toBeNull();
     expect(parse(withFields('bookmarks/open', { where: 'privateWindow' }))).not.toBeNull();
     expect(parse(withFields('bookmarks/open', { where: 'elsewhere' }))).toBeNull();
     expect(parse(withFields('bookmarks/open', { where: 'containerTab' }))).toBeNull();
-    expect(
-      parse(
-        withFields('bookmarks/open', {
-          where: 'containerTab',
-          cookieStoreId: 'firefox-container-1',
-        }),
-      ),
-    ).not.toBeNull();
-    expect(
-      parse(
-        withFields('bookmarks/openAll', { where: 'tab', cookieStoreId: 'firefox-container-1' }),
-      ),
-    ).toBeNull();
 
     // openAll and prepareOpen: a folder or a list of at most 500 GUIDs, exactly one of the two.
     const list = (guids: unknown) => ({ type: 'bookmarks/openAll', where: 'panel', guids });
