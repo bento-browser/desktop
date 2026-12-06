@@ -37,7 +37,7 @@ beforeEach(() => {
 const ctx = (tag: string | null = null): MenuContext => ({
   roots: ROOTS,
   choices: (moving) =>
-    folderChoices(mirror, ROOTS, moveExclusions(mirror, moving.map((node) => node.guid))),
+    folderChoices(mirror, ROOTS, false, moveExclusions(mirror, moving.map((node) => node.guid))),
   tag,
 });
 

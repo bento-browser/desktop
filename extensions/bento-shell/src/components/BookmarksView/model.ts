@@ -5,7 +5,13 @@
 
 import { BOOKMARK_LIMITS, type PlacesNode, type PlacesTag } from '@shared/protocol';
 
-import { childrenOf, pathOf, urlKey, type BookmarksData } from '../../state/bookmarks';
+import {
+  childrenOf,
+  pathOf,
+  showsMobileRoot,
+  urlKey,
+  type BookmarksData,
+} from '../../state/bookmarks';
 import type { ContentItem, Location, Roots, SortMode } from './types';
 
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
@@ -78,12 +84,13 @@ export interface TreeRow {
   root: boolean;
 }
 
-/** The visible rows of the folder tree: the four roots (Mobile Bookmarks only when it has
- * items), and the folders of each root that is open. */
+/** The visible rows of the folder tree: the four roots (Mobile Bookmarks only when
+ * `showsMobileRoot`), and the folders of each root that is open. */
 export function treeRows(
   data: BookmarksData,
   roots: Roots,
   expanded: ReadonlySet<string>,
+  showMobileRoot: boolean,
 ): TreeRow[] {
   const rows: TreeRow[] = [];
   const visit = (node: PlacesNode, depth: number, root: boolean) => {
@@ -103,7 +110,7 @@ export function treeRows(
   for (const guid of topRootGuids(roots)) {
     const node = data.nodes.get(guid);
     if (!node) continue;
-    if (guid === roots.mobile && countOf(data, guid) === 0) continue;
+    if (guid === roots.mobile && !showsMobileRoot(data, { roots, showMobileRoot })) continue;
     visit(node, 0, true);
   }
   return rows;
@@ -122,10 +129,12 @@ export interface FolderChoice {
 }
 
 /** Every folder a node can be moved into, as an indented outline. Folders in `exclude` and
- * everything below them are left out (a folder cannot go into itself). */
+ * everything below them are left out (a folder cannot go into itself), and Mobile Bookmarks
+ * unless `showsMobileRoot`. */
 export function folderChoices(
   data: BookmarksData,
   roots: Roots,
+  showMobileRoot: boolean,
   exclude: ReadonlySet<string> = new Set(),
 ): FolderChoice[] {
   const choices: FolderChoice[] = [];
@@ -139,7 +148,7 @@ export function folderChoices(
   for (const guid of topRootGuids(roots)) {
     const node = data.nodes.get(guid);
     if (!node) continue;
-    if (guid === roots.mobile && countOf(data, guid) === 0) continue;
+    if (guid === roots.mobile && !showsMobileRoot(data, { roots, showMobileRoot })) continue;
     visit(node, 0);
   }
   return choices;

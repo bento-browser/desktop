@@ -324,6 +324,7 @@ const MUX_GRADIENT_RESIDUAL = {
   'toggle-button': 'Welcome and the Bookmarks view (its Grid and List toggle), a selected standalone toggle under the pointer',
   tabs: 'WorkspaceIconPicker only, the tabs__motion-edge overflow buttons under the pointer',
   'color-swatch': 'two-tone swatches take fixed theme metadata colours, which do not depend on the mode',
+  'tag-group': 'Bookmarks view tag filter and tag field only; their tags are never selectable, so the selected tag gradient never paints',
 };
 
 test('every Mux gradient tint on a component the shell renders is carried or recorded', () => {

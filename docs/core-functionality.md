@@ -837,7 +837,8 @@ Bento's Bookmarks manager is an opt-in, more visual way to work with Firefox's o
 reads and writes the same bookmarks as Firefox's Library, star panel, bookmarks toolbar and Firefox
 Sync: the Bookmarks Toolbar, Bookmarks Menu, Other Bookmarks and Mobile Bookmarks folders, folders
 inside them at any depth, separators, tags and keywords. Nothing is copied or imported; a change made
-in Bento shows in the Library at once, and the other way round.
+in Bento shows in the Library at once, and the other way round. Changes made in the view go on
+Firefox's own undo history, so Undo and Redo in the Library also undo and redo them.
 
 Turn it on in Settings (Workspaces, "Bookmarks manager", Off by default, saved for the whole profile
 and included in backups). On, the command palette gains "Open Bookmarks", Cmd/Ctrl+Shift+O opens the
@@ -857,14 +858,17 @@ view does not open over a page prompt or dialog, and closes when one appears.
 The view has three regions:
 
 - **Folders and tags.** The left column is the folder tree, starting at the four Firefox folders
-  (Mobile Bookmarks appears once it holds something), expanding in place with a count per folder;
-  the view reopens on the folder last shown while the window stays open (after a restart it opens
-  on the Bookmarks Toolbar). Below it, every tag with how many bookmarks carry it;
-  selecting a tag lists those bookmarks. The column's menu sorts the current folder by name for
-  good, shows the open tabs drawer, and opens Firefox's Library for import, export and backups.
+  (Mobile Bookmarks appears once it holds something or Firefox Sync shows it), expanding in place
+  with a count per folder; the view reopens on the folder last shown while the window stays open
+  (after a restart it opens on the Bookmarks Toolbar). Below it, every tag with how many bookmarks
+  carry it. Each tag has a colour, shown as a dot. A chosen tag filters the view and can be removed
+  from the header; a search while it is on looks only at that tag's bookmarks. The column's menu
+  sorts the current folder by name for good, the way Firefox's Sort By Name does, shows the open
+  tabs drawer, and opens Firefox's Library for import, export and backups.
 - **Contents.** The selected folder's bookmarks, folders and separators in Firefox's order, as a
   grid of tiles (favicon, title, site, tags) or a list (favicon, title, address, tags, date added);
-  the Grid and List toggle in the header is remembered. The header also shows the folder's path
+  the Grid and List toggle in the header is remembered. Folders in the grid preview their first
+  four bookmarks' icons. The header also shows the folder's path
   (each part navigates), its item count, a search field that finds bookmarks by title, address or
   tag in every folder and lists them with their folder path, a Sort menu that orders the view by
   name or date added without changing Firefox's order, and New (Bookmark, Folder, Separator).
@@ -875,7 +879,8 @@ The view has three regions:
   Copy URL, Edit tags, Move to and Delete; for a folder, Open all in panels, New bookmark, New
   folder, New separator, Sort by name, Rename, Move to and Delete (the four Firefox folders cannot
   be renamed, moved or deleted). Deleting removes at once and offers Undo for a few seconds; Undo
-  puts the items back where they were, with their tags and keywords. Firefox's saved searches
+  puts the items back where they were, with their tags and keywords, as long as nothing else has
+  been changed since. Firefox's saved searches
   (`place:` bookmarks) are shown dimmed and can only be moved or deleted.
 - **Details.** The right pane edits the selection: Name and Address (Enter or leaving the field
   saves), Tags (type to add, with suggestions from your existing tags; tags belong to the address,
@@ -884,7 +889,7 @@ The view has three regions:
   Open in panel, Open in tab, Copy URL and Delete. A folder shows its name and counts with Sort by
   name, Open all in panels and Delete; several items show their count with Move to, Add tag, Open
   all in panels and Delete. In a window narrower than about 1,100 px the pane hides behind an Info
-  button.
+  button, and selecting several items shows a bar with Open, Move, Tag and Delete.
 
 The header's "Open tabs" toggle opens a drawer with this window's tabs and panels in the active
 workspace, except Firefox's own pages. A tab dragged into the contents is bookmarked where it is

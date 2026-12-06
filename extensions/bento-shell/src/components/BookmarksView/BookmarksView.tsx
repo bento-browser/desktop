@@ -229,7 +229,10 @@ function ReadyView({
     for (const tab of openTabs) if (tab.favIconUrl) icons.set(tab.url, tab.favIconUrl);
     return icons;
   }, [openTabs]);
-  const rows = useMemo(() => treeRows(data, roots, expanded), [data, roots, expanded]);
+  const rows = useMemo(
+    () => treeRows(data, roots, expanded, snapshot.showMobileRoot),
+    [data, roots, expanded, snapshot.showMobileRoot],
+  );
   // Search results are always a list (Content.tsx); only grid tiles preview a folder.
   const shownLayout = searching ? 'list' : layout;
   const previews = useMemo(() => {
@@ -618,6 +621,7 @@ function ReadyView({
         folderChoices(
           data,
           roots,
+          snapshot.showMobileRoot,
           moveExclusions(
             data,
             moving.map((node) => node.guid),

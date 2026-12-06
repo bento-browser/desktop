@@ -75,7 +75,12 @@ function moveEntries(
   { mirror, roots, handlers }: Pick<InspectorProps, 'mirror' | 'roots' | 'handlers'>,
 ): MenuEntry[] {
   const guids = nodes.map((node) => node.guid);
-  return folderChoices(mirror, roots, moveExclusions(mirror, guids)).map(
+  return folderChoices(
+    mirror,
+    roots,
+    mirror.snapshot?.showMobileRoot ?? false,
+    moveExclusions(mirror, guids),
+  ).map(
     (choice): MenuEntry => ({
       type: 'action',
       id: `move:${choice.guid}`,

@@ -89,7 +89,7 @@ failure. No transaction takes a GUID: Places chooses it.
 | `undo(expectId \| null)`, `redo()` | Undo or redo the top step; resolve to whether one ran. With `expectId`, undo only while that step is on top. |
 | `getUndoState()` | `{ canUndo, canRedo, undoId }`. History entries keep their identity while they move between the undo and redo sides, so a `WeakMap` numbers them and `undoId` names the top undo step. |
 | `fetchUrlMeta(url)` | `{ tags, keywords, charset? }` the URL has now. Tools asks for it after a bookmark's URL changed. |
-| `getOpenOptions()` | `{ warnOnOpen, maxOpenBeforeWarn, containers }`: `browser.tabs.warnOnOpen` and `browser.tabs.maxOpenBeforeWarn`, and the public containers (`ContextualIdentityService`) while `privacy.userContext.enabled` is on, as `{ cookieStoreId: 'firefox-container-<id>', name, color, icon }`. |
+| `getOpenOptions()` | `{ warnOnOpen, maxOpenBeforeWarn }`: `browser.tabs.warnOnOpen` and `browser.tabs.maxOpenBeforeWarn`. |
 | `getDefaultFolder()`, `setDefaultFolder(guid)` | Reads and writes `browser.bookmarks.defaultLocation` with the meaning of `PlacesUIUtils.defaultParentGuid`: empty is the toolbar, `toolbar`, `menu` and `unfiled` name those roots, any other value is a GUID that must exist, else the toolbar. Bento writes a GUID, never the mobile root, the root or the tags root, and only a folder. |
 | `getFavicons(urls, width)` | `getFaviconForPage` per URL, as `{ url, dataUrl \| null }` in order. At most 64 URLs, width 16 or 32; a data URL over 128 KB is dropped. |
 | `onChanged` | What `browser.bookmarks` does not report, in the order Places reported it (a queue, because some payloads wait for a lookup): `tags`, `keyword` (every keyword of the URL, read again on `bookmark-keyword-changed`), `added`, `favicon`, `time`, `visit`, `visitsChanged`, `mobile`, `restore` and `resync`. `added` follows `bookmark-added`: the item's `dateAdded` and `lastModified` (`Bookmarks.fetch`; an undo restores an old one), and for a bookmark its URL's keywords, the page charset and the event's `visitCount` and `lastVisitDate`; Sync's tags on that event also go out as a `tags` change. No `added` lookups are made between the restore topics. `visit` is sent for every `page-visited`; `page-removed` and `history-cleared` send `visitsChanged` (with and without a URL). `bookmark-guid-changed` (Sync deduplication) sends one `resync` per batch. Tag entries (`isTagging`) are skipped. The Places listeners, the restore observers and the Mobile pref observer exist only while a context listens. |
@@ -174,8 +174,8 @@ private-window check; `FaviconCache.ts` and `urls.ts` are small helpers.
 | `setDefaultFolder` | Writes the pref, re-reads it, sends it in the next delta. |
 | `setViewMode`, `setSort` | Updates the value, sends it in the next delta and writes both to `storage.local`. |
 | `saveTabs` | Resolves tab ids with `browser.tabs.get`; closed tabs, private tabs and URLs that are not http, https, file or about are skipped, and a repeated tab id counts once. One `createBookmarks` places the saved tabs from `index` on. |
-| `open`, `openAll` | Only `openable` bookmarks open. `openAll` takes either a `parentGuid` (its direct bookmark children) or a `guids` list (exactly one of the two, checked by `parseWireAction`), at most 500, in that order. `where` is `panel` (one after another, so the panels keep their order), `tab` (the first active), `window` or `privateWindow` (all in one new window through `browser.windows.create`; the window gets its workspace when its shell says hello) or `containerTab` with a `cookieStoreId` (`tabs.create`, which needs the `cookies` permission, then assigned to the active workspace like `tab/openUrl`). |
-| `prepareOpen` | Answers the window that asked with `bookmarks/openPrepared`: how many `openAll` would open, `warnAbove` (`browser.tabs.maxOpenBeforeWarn` while `browser.tabs.warnOnOpen` is on, else `null`) and the containers. The UI confirms above `warnAbove` the way the Library does. |
+| `open`, `openAll` | Only `openable` bookmarks open. `openAll` takes either a `parentGuid` (its direct bookmark children) or a `guids` list (exactly one of the two, checked by `parseWireAction`), at most 500, in that order. `where` is `panel` (one after another, so the panels keep their order), `tab` (the first active), `window` or `privateWindow` (all in one new window through `browser.windows.create`; the window gets its workspace when its shell says hello). Bento has no container UI, so there is no container target. |
+| `prepareOpen` | Answers the window that asked with `bookmarks/openPrepared`: how many `openAll` would open and `warnAbove` (`browser.tabs.maxOpenBeforeWarn` while `browser.tabs.warnOnOpen` is on, else `null`). No view control sends it yet; a confirm above `warnAbove` would match the Library. |
 | `favicons/request` | [Favicons](#favicons). |
 
 ### Deltas and bursts
@@ -233,7 +233,7 @@ runs, and repeated in the experiment: title 4,096, URL 65,536, tag 100 character
 bookmark, keyword 100 (a `previous` keyword up to 1,000, since Firefox can hold longer), 5,000
 GUIDs in `move` and `remove` and URLs in `tag` and `untag` (one action is one undo step, so the cap
 is high), 64 URLs in `favicons/request`, 500 tabs in `saveTabs`, 500 GUIDs in `openAll` and
-`prepareOpen`, 100 characters of `cookieStoreId`. A tag is trimmed, 1 to 100 characters, with no
+`prepareOpen`. A tag is trimmed, 1 to 100 characters, with no
 comma; a keyword is trimmed and lowercased. `create` and `update` accept any address Places takes
 (any string that parses as a URL: bookmarklets, `place:`, `data:`, `ftp:`); `setTags`, `tag`,
 `untag`, `setKeyword` and `favicons/request` accept any URL text up to the cap. Opening is limited
@@ -281,13 +281,15 @@ bind `send` to the fake in `state/__fixtures__/bookmarks.ts` (`useFakeBookmarks`
 
 | File | Role |
 | --- | --- |
-| `Header.tsx` | Back to browser, breadcrumb and count, search, Grid and List toggle, Sort and New menus, the Info toggle (narrow window only). |
+| `Header.tsx` | Back to browser, breadcrumb and count (or the tag filter), search, Grid and List toggle, Sort and New menus, the Info toggle (narrow window only). |
 | `FolderTree.tsx`, `treeNav.ts` | The folder tree and the tag list as one outline with a single tab stop; `treeNav.ts` is the pure key model. |
 | `Content.tsx`, `NodeItem.tsx`, `Favicon.tsx` | The listbox of tiles or rows. A node is a `div role="option"`; the listbox holds the focus and names the cursor with `aria-activedescendant`. |
 | `Inspector.tsx`, `Fields.tsx`, `CreateBookmark.tsx` | The details pane: one bookmark, one folder, a selection, a tag, or the new-bookmark form. `CommitField` and `TagsField` are its two field kinds. |
-| `TabsDrawer.tsx`, `useDrawerPresence.ts` | The open tabs drawer and the mounting that lets it play its exit. |
+| `TabsDrawer.tsx`, `SelectionBar.tsx`, `usePresence.ts` | The open tabs drawer, the selection bar (narrow window), and the mounting that lets each play its exit. |
+| `Tags.tsx`, `tagHue.ts` | A tag's dot, the inline tags of a tile or row, the header's tag filter; the hue a tag name hashes to. |
+| `folderIcon.ts` | The glyph of each of the four roots, and of every other folder. |
 | `FailedView.tsx`, `LoadFailed.tsx` | The notice for a failed load. |
-| `model.ts` | Pure: tree rows, folder choices, location fallback, content order, search, breadcrumb, tags, `parseBookmarkUrl`, favicon fallback, dates. |
+| `model.ts` | Pure: tree rows, folder choices, folder tile previews, location fallback, content order, search, breadcrumb, tags, `parseBookmarkUrl`, favicon fallback, dates. |
 | `selection.ts` | Pure: click, Shift range, Cmd toggle, arrows (Up and Down by tile position). |
 | `drop.ts` | Pure: drop slot from measured boxes (`contentDrop`), `indexForSlot`, `isMoveNoop`, `dropMoves` (a drop above the wire's GUID cap as several moves). |
 | `undo.ts` | Pure: the subtree a delete takes (`captureForRestore`), the nodes an undo puts back on top (`restoredTops`), the toast words. |
@@ -303,18 +305,24 @@ bind `send` to the fake in `state/__fixtures__/bookmarks.ts` (`useFakeBookmarks`
 
 - **Header.** "Back to browser" at the left (below the narrow breakpoint only the chevron shows; its
   `aria-label` and `title` stay "Back to browser"), the breadcrumb of the shown place (each crumb
-  navigates) with its count ("N items", separators not counted, or "N results"), the search field
+  navigates) with its count ("N items", separators not counted, or "N results"), or in a tag the
+  tag filter (the tag as a removable Mux `TagGroup` tag and its count; removing it goes back to the
+  last folder), the search field
   (Cmd/Ctrl+F focuses and selects it), the Grid and List toggle (sends `bookmarks/setViewMode`), the
   Sort menu and the New menu (Bookmark, Folder, Separator).
-- **Left column.** The four roots in Firefox's order (Mobile Bookmarks only while it holds an item),
-  folders expandable in place with a count each, then the tag list with counts. Selecting a tag
-  shows a virtual folder, "Tag: name", of every bookmark with it. A folder row and a tag row are
+- **Left column.** The four roots in Firefox's order, each with its own glyph (Mobile Bookmarks
+  only while it holds an item or `snapshot.showMobileRoot` is set, `showsMobileRoot`), folders
+  expandable in place with a count each, then the tag list with counts, each tag with its hue dot.
+  Selecting a tag shows every bookmark with it, and the header shows the tag filter. A folder row and a tag row are
   one outline. The footer "..." menu has Sort folder by name, Show open tabs and Import and
   backup... ([Library hand-off](#entry-points-and-the-library-hand-off)).
 - **Content.** The shown folder's children in Places order, folders and separators included: tiles
-  (32 px icon, title, host or "N items", tags) or rows (Name, Address, Tags, Added). A separator is a
-  hairline. A `place:` bookmark is dimmed and read-only. An empty folder says "Empty folder" with New
-  bookmark and Show open tabs.
+  (icon, title, host or "N items", at most two tags then "+N") or rows (Name, Address, Tags, Added).
+  A folder tile's icon is a 2 by 2 mosaic of its first four bookmarks' favicons (`folderPreview`;
+  queries left out), or the folder glyph when it holds none. Tags show as a hue dot and a name
+  (`tagHue`). A separator is a hairline. A `place:` bookmark is dimmed and read-only. An empty
+  folder says "Empty folder" with New bookmark and Show open tabs; an empty tag says "No bookmarks
+  with this tag".
 - **Inspector.** One bookmark: Name, Address, Tags, Keyword, Folder with Move..., Added and Modified,
   Open in panel, Open in tab, Copy URL and Delete. A line says "Tags apply to every bookmark of
   this URL" when the URL has several. A folder: Name (not for a root), counts, Sort by name, Open all
@@ -323,7 +331,8 @@ bind `send` to the fake in `state/__fixtures__/bookmarks.ts` (`useFakeBookmarks`
   selected: the shown folder's details. `CommitField` changes nothing until Enter or blur, Esc puts
   the text back, and a value the caller refuses (an address Bento cannot save, an empty folder name)
   goes back marked invalid. The fields show what the mirror holds, so a refused change leaves the
-  old text. `TagsField` sends `bookmarks/setTags` on every change.
+  old text. `TagsField` shows the tags as a removable Mux `TagGroup` and sends `bookmarks/setTags`
+  on every change. A root has no Name field.
 - **New bookmark form.** New > Bookmark replaces the inspector with Name, Address and Tags and the
   folder it goes in. Save sends one `bookmarks/create` with the tags and is enabled once
   `parseBookmarkUrl` accepts the address (no scheme means https; http, https, file, about,
@@ -334,6 +343,9 @@ bind `send` to the fake in `state/__fixtures__/bookmarks.ts` (`useFakeBookmarks`
   the tabs and panels of this window's active workspace with a Save here button each and "Save all
   here" for the shown folder; both are disabled when the content cannot take a bookmark (a tag or a
   search).
+- **Selection bar.** In a narrow window, where the inspector is closed over the content, a
+  selection of several nodes shows a bar at the foot of the content: the count, Open, Move..., Tag
+  (focuses the inspector's tag field), Delete and Clear selection.
 
 ### State
 
@@ -380,7 +392,9 @@ A non-empty query replaces the content with results from all four roots, as rows
 column: folders by title, bookmarks by title, address or tag, case-insensitive substring match,
 ranked title prefix, title, address, tag, and in tree order within a rank. The search text is
 deferred (`useDeferredValue`), a search cannot reorder or take a drop into its list, and a move onto
-a tree row still works. Enter or the Down key in the search field moves into the results.
+a tree row still works. Enter or the Down key in the search field moves into the results. With the
+tag filter on, only bookmarks with that tag are searched; no results there offers Search all folders
+(drops the filter, keeps the query) and Clear search.
 
 ### Favicon requests
 
@@ -388,7 +402,7 @@ a tree row still works. Enter or the Down key in the search field moves into the
 look-ahead) and sends `bookmarks/favicons/request` in batches of at most 50, 60 ms after the first
 unknown URL, once per URL per document. A URL the mirror already answered for (an icon or `null`) is
 not asked again. A bookmark Firefox has no icon for shows the icon of an open tab of the same page
-when there is one, else a globe; a folder shows a folder glyph. `place:` bookmarks request nothing.
+when there is one, else a globe. A folder tile's mosaic cells are watched like bookmarks. `place:` bookmarks request nothing.
 
 ### Undo
 
@@ -650,7 +664,7 @@ question. It is `EditPopover`, with the save logic in `saveFlow.ts` and the fiel
   disappears (removed in the Library) closes the popover.
 - **Name.** A `TextField` that commits on Enter or blur (`nameCommit.ts` keeps one change in flight).
 - **Folder.** A Mux `SelectNative` of every folder in tree order, indented (the Bookmarks Toolbar,
-  Bookmarks Menu and Other Bookmarks, and Mobile Bookmarks only when it holds something). Choosing one
+  Bookmarks Menu and Other Bookmarks, and Mobile Bookmarks only when `showsMobileRoot`). Choosing one
   sends `bookmarks/move` (appended) and `bookmarks/setDefaultFolder`, so the next save, and Firefox's
   own star panel, use that folder; Mobile Bookmarks is not a default. The field shows the choice until
   the mirror catches up.
@@ -799,10 +813,12 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
     Internal pages (`about:`) are not listed. With a tag selected, both buttons are disabled.
 16. **Bento window**: type text in the search field. Results come from every folder with their folder
     path, title prefixes first. Esc clears the search; Esc again closes the view. Open a bookmark
-    from a result (Enter, then Enter).
+    from a result (Enter, then Enter). Select a tag, then search: only that tag's bookmarks match;
+    with no match, Search all folders drops the tag and keeps the text.
 17. **Bento window**: resize the window below 1,100 px. The inspector is gone and an Info toggle
     shows; the drawer, when open, overlays the content. Esc closes the inspector or drawer first,
-    then the view. Back to browser shows only its chevron.
+    then the view. Back to browser shows only its chevron. Shift-click a range: the selection bar
+    slides up with Open, Move..., Tag and Delete; Clear selection slides it out.
 18. **Bento window**: keyboard only. Tab into the tree and use the arrow keys, Left and Right to
     close and open folders. Tab into the content: arrows (grid and list), Home, End, Shift+arrows,
     Cmd+A, Enter, Cmd+Enter, F2, Delete, Backspace on nothing selected. Shift+F10 opens the menu
@@ -939,10 +955,6 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
   (`isSavableUrl`), and chrome opens the popover for http, https and file
   (`isBentoSavableUrlSpec`). `create` and `update` accept any URL Places takes, bookmarklets
   included, but `open` never follows one that is not `openable`.
-- Opening in a container needs the `cookies` permission (`tabs.create` refuses a `cookieStoreId`
-  without it). The `contextualIdentities` permission would list containers too, but it turns
-  containers on for good when the add-on starts, so the experiment reads them from
-  `ContextualIdentityService` only while they are on.
 - A private window must not receive `bookmarks/*` events. They are in `WORKSPACE_BOUND_EVENTS` and sent
   to the regular audience; a new event type needs both.
 
@@ -986,7 +998,8 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
   dark, and tint any solid neutral.
 - A selected Mux `ToggleButton` under the pointer tints with a gradient over an unregistered custom
   property, so it does not cross-fade with the theme; it is recorded in `MUX_GRADIENT_RESIDUAL` in
-  `scripts/mount-fade-css.test.mjs`.
+  `scripts/mount-fade-css.test.mjs`. So is a selected `TagGroup` tag's, which never paints because
+  no tag in the view is selectable; making one selectable needs a carrier.
 - A transition a view rule writes on its own (the tree chevron, a drawer row's save button, the reorder
   settle) replaces the document-wide colour fade, so it needs a `[data-bento-mode-fade]` twin in
   `theme/document-base.css` that appends `var(--bento-mode-fade-colours)`.

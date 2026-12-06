@@ -298,6 +298,15 @@ export function childrenOf(state: BookmarksData, guid: string): PlacesNode[] {
   return guids ? stable(childrenCache, guids, resolve(state.nodes, guids)) : NO_NODES;
 }
 
+/** Firefox lists Mobile Bookmarks while it holds anything, and always once Sync has set
+ * `browser.bookmarks.showMobileBookmarks` (`snapshot.showMobileRoot`). */
+export function showsMobileRoot(
+  data: BookmarksData,
+  { roots, showMobileRoot }: Pick<BookmarksSnapshot, 'roots' | 'showMobileRoot'>,
+): boolean {
+  return showMobileRoot || (data.children.get(roots.mobile)?.length ?? 0) > 0;
+}
+
 const pathCache = new WeakMap<ReadonlyMap<string, PlacesNode>, Map<string, PlacesNode[]>>();
 
 /** The folders from the top root (Bookmarks Toolbar, Menu, Other or Mobile) down to the node, the

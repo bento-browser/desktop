@@ -207,7 +207,11 @@ function EditForm({
   onRemove,
   onOpenBookmarks,
 }: EditFormProps) {
-  const folders = useMemo(() => folderOptions(data, snapshot.roots), [data, snapshot.roots]);
+  const { roots, showMobileRoot } = snapshot;
+  const folders = useMemo(
+    () => folderOptions(data, { roots, showMobileRoot }),
+    [data, roots, showMobileRoot],
+  );
   const folderTitle = data.nodes.get(fields.folder.guid)?.title || UNTITLED_FOLDER;
   const sharedUrl = bookmarksForUrl(data, node.url).length > 1;
   const suggestions = tagSuggestions(snapshot.tags, fields.tags.list, fields.tags.typed);

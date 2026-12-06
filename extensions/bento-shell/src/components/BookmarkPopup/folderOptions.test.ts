@@ -6,7 +6,7 @@ import { folderLabel, folderOptions } from './folderOptions';
 
 const options = (snapshot = SAMPLE_SNAPSHOT) => {
   useBookmarksStore.getState().apply(snapshot);
-  return folderOptions(useBookmarksStore.getState(), snapshot.roots);
+  return folderOptions(useBookmarksStore.getState(), snapshot);
 };
 
 beforeEach(() => useBookmarksStore.getState().apply(EMPTY_SNAPSHOT));
@@ -36,6 +36,10 @@ describe('the folders of the tree', () => {
     expect(options(withoutMobileItems).map((option) => option.title)).not.toContain(
       'Mobile Bookmarks',
     );
+    // Sync's show-mobile flag lists it anyway.
+    expect(
+      options({ ...withoutMobileItems, showMobileRoot: true }).map((option) => option.title),
+    ).toContain('Mobile Bookmarks');
     expect(options(EMPTY_SNAPSHOT).map((option) => option.title)).toEqual([
       'Bookmarks Toolbar',
       'Bookmarks Menu',

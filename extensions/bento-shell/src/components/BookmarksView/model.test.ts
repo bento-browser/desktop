@@ -34,14 +34,14 @@ const titles = (items: { node: { title: string } }[]) => items.map((item) => ite
 
 describe('the folder tree', () => {
   it('lists the four roots with their direct item counts, and opens the folders that are expanded', () => {
-    const closed = treeRows(mirror, ROOTS, new Set());
+    const closed = treeRows(mirror, ROOTS, new Set(), false);
     expect(closed.map((row) => [row.title, row.count, row.depth])).toEqual([
       ['Bookmarks Toolbar', 4, 0],
       ['Bookmarks Menu', 3, 0],
       ['Other Bookmarks', 4, 0],
       ['Mobile Bookmarks', 2, 0],
     ]);
-    const open = treeRows(mirror, ROOTS, new Set([ROOTS.toolbar, byTitle('Bento').guid]));
+    const open = treeRows(mirror, ROOTS, new Set([ROOTS.toolbar, byTitle('Bento').guid]), false);
     expect(open.map((row) => row.title)).toEqual([
       'Bookmarks Toolbar',
       'Bento',
@@ -69,7 +69,11 @@ describe('the folder tree', () => {
       ...mirror,
       children: new Map(mirror.children).set(ROOTS.mobile, []),
     };
-    expect(treeRows(emptyMobile, ROOTS, new Set()).map((row) => row.title)).not.toContain(
+    expect(treeRows(emptyMobile, ROOTS, new Set(), false).map((row) => row.title)).not.toContain(
+      'Mobile Bookmarks',
+    );
+    // Sync's show-mobile flag lists it anyway.
+    expect(treeRows(emptyMobile, ROOTS, new Set(), true).map((row) => row.title)).toContain(
       'Mobile Bookmarks',
     );
   });
@@ -176,11 +180,11 @@ describe('a folder tile preview', () => {
 
 describe('moving', () => {
   it('offers every folder as an outline and leaves out a moved folder and what is in it', () => {
-    const all = folderChoices(mirror, ROOTS);
+    const all = folderChoices(mirror, ROOTS, false);
     expect(all[0]).toEqual({ guid: ROOTS.toolbar, title: 'Bookmarks Toolbar', depth: 0 });
     expect(all.find((choice) => choice.title === 'Design')).toMatchObject({ depth: 2 });
     const bento = byTitle('Bento').guid;
-    const some = folderChoices(mirror, ROOTS, moveExclusions(mirror, [bento]));
+    const some = folderChoices(mirror, ROOTS, false, moveExclusions(mirror, [bento]));
     expect(some.map((choice) => choice.title)).not.toContain('Bento');
     expect(some.map((choice) => choice.title)).not.toContain('Design');
     expect(some.map((choice) => choice.title)).toContain('Climbing');

@@ -3,7 +3,7 @@
 
 import type { BookmarksSnapshot } from '@shared/protocol';
 
-import { childrenOf, type BookmarksData } from '../../state/bookmarks';
+import { childrenOf, showsMobileRoot, type BookmarksData } from '../../state/bookmarks';
 
 export interface FolderOption {
   guid: string;
@@ -18,13 +18,14 @@ export const UNTITLED_FOLDER = 'Untitled folder';
 
 /**
  * Every folder under the Bookmarks Toolbar, Bookmarks Menu and Other Bookmarks, and under Mobile
- * Bookmarks when it holds anything (Firefox hides it while it is empty). A folder holding
+ * Bookmarks when Firefox lists it (`showsMobileRoot`). A folder holding
  * thousands of subfolders is listed whole: the field is a native select.
  */
 export function folderOptions(
   data: BookmarksData,
-  roots: BookmarksSnapshot['roots'],
+  snapshot: Pick<BookmarksSnapshot, 'roots' | 'showMobileRoot'>,
 ): FolderOption[] {
+  const { roots } = snapshot;
   const options: FolderOption[] = [];
   const walk = (guid: string, depth: number) => {
     const folder = data.nodes.get(guid);
@@ -35,7 +36,7 @@ export function folderOptions(
   walk(roots.toolbar, 0);
   walk(roots.menu, 0);
   walk(roots.unfiled, 0);
-  if (childrenOf(data, roots.mobile).length > 0) walk(roots.mobile, 0);
+  if (showsMobileRoot(data, snapshot)) walk(roots.mobile, 0);
   return options;
 }
 
