@@ -60,7 +60,11 @@ const SITES = {
   },
 } satisfies Record<string, Pick<TabSnapshot, 'url' | 'title' | 'favIconUrl'>>;
 
-export type DuplicatesFixture = 'default' | 'edge' | 'long-title' | 'empty';
+export type DuplicatesFixture = 'default' | 'edge' | 'long-title' | 'empty' | 'non-web-cap';
+
+/** A local file the 'non-web-cap' variant opens 30 times: past the one-close cap on pages that
+ * are not websites, so 4 of its copies stay open. */
+const NOTES_FILE = 'file:///Users/me/Documents/notes.txt';
 
 function designTabs(variant: DuplicatesFixture): TabSnapshot[] {
   const tab = (id: number, site: keyof typeof SITES, extra: Partial<TabSnapshot> = {}) =>
@@ -81,6 +85,18 @@ function designTabs(variant: DuplicatesFixture): TabSnapshot[] {
         }
       : {};
   const edge = variant === 'edge';
+  const files =
+    variant === 'non-web-cap'
+      ? Array.from({ length: 30 }, (_, i) =>
+          makeTab({
+            id: 100 + i,
+            index: 100 + i,
+            workspaceId: DUPLICATES_WORKSPACE_ID,
+            url: NOTES_FILE,
+            title: 'notes.txt',
+          }),
+        )
+      : [];
   return [
     tab(1, 'figma', { pinned: true, ...longTitle }),
     tab(2, 'linear', { pinned: true }),
@@ -95,6 +111,7 @@ function designTabs(variant: DuplicatesFixture): TabSnapshot[] {
     tab(11, 'mdn', { discarded: true }),
     tab(12, 'pr', { lastAccessed: 20 }),
     tab(13, 'inter'),
+    ...files,
   ];
 }
 

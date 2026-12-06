@@ -442,7 +442,8 @@ open and is not counted, and no card appears when nothing closed. A copy closes 
 copy the review kept is still open, so an address never loses its last copy. One close never
 closes more than 25 copies of pages other than web (`http` and `https`) addresses, such as
 `file:` pages: only Firefox's recently closed list (25 tabs per window) can bring those back,
-so the rest stay open and are not counted. Undo reopens every tab the close closed in its
+so the rest stay open and are not counted. The button's N already leaves them out, and a line
+above it says how many stay open and why. Undo reopens every tab the close closed in its
 place, workspace and folder, unloaded again if it was unloaded, and selects the tab that was
 current (when the window still shows that workspace; otherwise the user stays on their tab in
 the workspace they are in). A closed tab the user already reopened is not opened again. Web

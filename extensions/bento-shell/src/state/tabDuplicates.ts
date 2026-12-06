@@ -105,7 +105,8 @@ export function closeCount(groups: readonly DuplicateGroup[]): number {
 }
 
 /** How many tabs closing one sidebar's duplicates would close by default: the "N duplicates"
- * figure, the close button's default count and the gate of the menu and palette entries. The
+ * figure and the gate of the menu and palette entries (the view's button counts with the
+ * non-web cap, `closeTally`). The
  * sidebar is the workspace's sidebar tabs in `windowId` (any window when it is not a number).
  * An address open only as pinned copies closes nothing, since pinned copies always stay. */
 export function duplicateCloseCount(

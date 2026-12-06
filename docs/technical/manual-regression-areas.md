@@ -435,7 +435,8 @@ in a folder, one asleep) and the current tab open twice:
    Stay on page: the card counts one tab fewer, and that copy keeps its folder.
    Open one address 30 times, close its duplicates, Undo: all 29 come back (the oldest four
    unloaded, at their places), and the tab you were on is selected. Open one `file://` page 36
-   times and close its duplicates: "Closed 25 duplicate tabs", ten copies stay open, and Undo
+   times and review its duplicates: the button reads "Close 25 duplicates" with "10 stay
+   open" above it; close them: "Closed 25 duplicate tabs", ten copies stay open, and Undo
    brings all 25 back. Unload a copy (tab menu), close and Undo: it comes back unloaded. Close duplicates in a
    private window, close the window before Undo, and check nothing reopens elsewhere.
 5. Turn on Show tabs open in other spaces with the same address in two other workspaces:

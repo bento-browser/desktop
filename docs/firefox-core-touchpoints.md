@@ -2044,15 +2044,18 @@ token)` finds a live grant for that exact tab and token, deletes it, and
 - Status: Active
 - Last updated: 2026-12-07
 - Files or patches: none in Firefox. `extensions/bento-tools/src/messaging/protocol-handler.ts`
-  (`closeReviewedDuplicates`, `removeAndAttributeDuplicates`, `withinUndoLimit`,
-  `canRecreateClosedDuplicate`, `undoCloseDuplicateTabs`, `newestClosedFirst`).
+  (`closeReviewedDuplicates`, `removeAndAttributeDuplicates`, `undoCloseDuplicateTabs`,
+  `newestClosedFirst`) and `extensions/_shared/tab-duplicates.ts` (`withinUndoLimit`,
+  `canRecreateClosedDuplicate`, `NON_WEB_CLOSE_LIMIT`, which the duplicates view's button also
+  counts by).
 - Bento functionality: closing a workspace's duplicate tabs, and one Undo that brings back
   every tab it closed.
 - Vanilla Firefox surface touched or depended on: public WebExtension APIs whose behavior the
   undo guarantee rests on. `tabs.create` refuses `file:` and other non-web addresses, so those
   tabs come back only from SessionStore's closed-tab entries; the window keeps
   `browser.sessionstore.max_tabs_undo` of them (25), which Bento assumes equals
-  `sessions.MAX_SESSION_RESULTS` (25) when it caps how many such tabs one close may close.
+  `sessions.MAX_SESSION_RESULTS` (25, hard-coded as `NON_WEB_CLOSE_LIMIT`) when it caps how
+  many such tabs one close may close.
   `Tabbrowser.removeTabs` (behind `tabs.remove`) closes tabs with a `beforeunload` listener and
   the selected tab after the others, so Bento closes the web copies in one awaited call and the
   others in a second one to make theirs the newest entries. `sessions.getRecentlyClosed` sorts

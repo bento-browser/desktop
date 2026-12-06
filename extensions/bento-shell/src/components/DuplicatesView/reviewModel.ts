@@ -5,7 +5,7 @@
 
 import { MAX_URL_LENGTH } from '@shared/export-schema';
 import type { DuplicateCloseGroup, TabSnapshot, Workspace } from '@shared/protocol';
-import type { DuplicateGroup } from '@shared/tab-duplicates';
+import { NON_WEB_CLOSE_LIMIT, withinUndoLimit, type DuplicateGroup } from '@shared/tab-duplicates';
 import type { DuplicateChoices, DuplicatesScope } from '../../state/duplicatesView';
 
 /** The ids to keep for the rules: each chosen copy that still shows the address it was chosen
@@ -55,8 +55,23 @@ export function closeGroups(groups: readonly DuplicateGroup[]): DuplicateCloseGr
   );
 }
 
+/**
+ * What the button really closes: tools closes at most `NON_WEB_CLOSE_LIMIT` copies that are not
+ * web pages in one action (`withinUndoLimit`), and the rest stay open.
+ */
+export function closeTally(groups: readonly DuplicateGroup[]): {
+  closes: number;
+  staysOpen: number;
+} {
+  const sent = closeGroups(groups).flatMap((group) => group.close.map(() => ({ url: group.url })));
+  const closes = withinUndoLimit(sent).length;
+  return { closes, staysOpen: sent.length - closes };
+}
+
 export const duplicatesLabel = (n: number) => `${n} ${n === 1 ? 'duplicate' : 'duplicates'}`;
 export const closeButtonLabel = (n: number) => `Close ${duplicatesLabel(n)}`;
+export const staysOpenLabel = (n: number) =>
+  `${n} ${n === 1 ? 'stays' : 'stay'} open: Undo can bring back only ${NON_WEB_CLOSE_LIMIT} pages that are not websites`;
 export const noticeLabel = (n: number) => `Closed ${n} duplicate ${n === 1 ? 'tab' : 'tabs'}`;
 
 /** Where a copy lives, since the copies share a title. */

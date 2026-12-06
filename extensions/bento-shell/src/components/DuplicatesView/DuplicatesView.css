@@ -256,6 +256,14 @@
     padding: var(--muxui-reference-dimension-space-3xs);
   }
 
+  /* Above the button when the non-web cap leaves copies open (closeTally). */
+  .bento-duplicates__limit {
+    display: block;
+    margin: 0;
+    padding-inline: var(--muxui-reference-dimension-space-2xs);
+    padding-block-end: var(--muxui-reference-dimension-space-3xs);
+  }
+
   .muxui-button.bento-duplicates__close {
     width: 100%;
     height: var(--bento-tab-row-height);

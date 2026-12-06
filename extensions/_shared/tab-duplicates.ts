@@ -18,6 +18,32 @@ export function isDedupableUrl(url: string | undefined): url is string {
   return typeof url === 'string' && url.length > 0 && !NEVER_DUPLICATE_URLS.has(url);
 }
 
+/**
+ * How many copies undo cannot recreate one close may close: the closed-tab entries the extension
+ * can count on Firefox holding per window (`sessions.MAX_SESSION_RESULTS`, 25, the default of
+ * `browser.sessionstore.max_tabs_undo`).
+ */
+export const NON_WEB_CLOSE_LIMIT = 25;
+
+/**
+ * Whether undo can open `url` again as a new tab once Firefox no longer holds its closed-tab
+ * entry. `tabs.create` refuses what an extension may not load (`file:`, `data:`, `chrome:`,
+ * privileged `about:` pages, other extensions' pages), so only web addresses count. The close
+ * orders and caps by this, and recreation opens nothing else.
+ */
+export function canRecreateClosedDuplicate(url: string): boolean {
+  return url.startsWith('https://') || url.startsWith('http://');
+}
+
+/**
+ * `closing` without the copies undo could not bring back: past the first `NON_WEB_CLOSE_LIMIT`
+ * that it cannot recreate. Tools closes only these; the duplicates view counts them.
+ */
+export function withinUndoLimit<T extends { url?: string }>(closing: readonly T[]): T[] {
+  let room = NON_WEB_CLOSE_LIMIT;
+  return closing.filter((tab) => canRecreateClosedDuplicate(tab.url ?? '') || room-- > 0);
+}
+
 /** The tab fields the duplicate rules read. */
 export type DuplicateCandidate = Pick<
   TabSnapshot,

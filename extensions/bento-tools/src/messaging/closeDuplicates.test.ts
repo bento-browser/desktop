@@ -91,7 +91,6 @@ function createFirefox(tabs: TabSnapshot[], options: FirefoxOptions = {}) {
 
   vi.stubGlobal('browser', {
     sessions: {
-      MAX_SESSION_RESULTS: 25,
       getTabValue: vi.fn(async (id: number, key: string) => valuesOf(id)[key]),
       setTabValue: vi.fn(async (id: number, key: string, value: string) => {
         valuesOf(id)[key] = value;

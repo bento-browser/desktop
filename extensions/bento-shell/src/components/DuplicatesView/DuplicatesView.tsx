@@ -17,7 +17,7 @@ import { useDuplicatesViewStore, type DuplicatesScope } from '../../state/duplic
 import { usePanelsStore } from '../../state/panels';
 import { useSidebarCardsStore } from '../../state/sidebarCards';
 import { useWorkspaceFolders } from '../../state/tabFolders';
-import { closeCount, copiesInOtherSpaces, useDuplicateGroups } from '../../state/tabDuplicates';
+import { copiesInOtherSpaces, useDuplicateGroups } from '../../state/tabDuplicates';
 import { useTabsStore, useWorkspaceTabIds } from '../../state/tabs';
 import { useWorkspacesStore } from '../../state/workspaces';
 import { BentoIcon } from '../primitives';
@@ -29,7 +29,9 @@ import {
   chooseCopy,
   closeButtonLabel,
   closeGroups,
+  closeTally,
   keepIdsFor,
+  staysOpenLabel,
   type ReviewGroup,
   type ReviewRow,
 } from './reviewModel';
@@ -241,7 +243,7 @@ export function DuplicatesView({ workspaceId, windowId }: DuplicatesViewProps) {
       folderName: (id) => folderNames.get(id),
     });
   }, [byId, folders, groups, panels, scope, tabIds, windowId, workspaceId, workspaces]);
-  const count = closeCount(groups);
+  const { closes, staysOpen } = closeTally(groups);
 
   const close = () => useDuplicatesViewStore.getState().closeView();
   const choose = (group: ReviewGroup, tab: TabSnapshot) => {
@@ -353,14 +355,19 @@ export function DuplicatesView({ workspaceId, windowId }: DuplicatesViewProps) {
         )}
       </div>
       <div className="bento-duplicates__bar">
+        {staysOpen > 0 && (
+          <Text variant="body" size="xs" color="muted" className="bento-duplicates__limit">
+            {staysOpenLabel(staysOpen)}
+          </Text>
+        )}
         <Button
           variant="primary"
           size="sm"
           className="bento-duplicates__close"
-          disabled={count === 0}
+          disabled={closes === 0}
           onActivate={closeDuplicates}
         >
-          {closeButtonLabel(count)}
+          {closeButtonLabel(closes)}
         </Button>
       </div>
     </div>

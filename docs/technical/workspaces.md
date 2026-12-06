@@ -1511,8 +1511,7 @@ everything in `extensions/bento-shell/src/state/tabDuplicates.ts`:
 - `duplicateCopies` / `useTabDuplicateCopies`: a row's copy count, from one index per tabs and
   panels state (`sidebarTabIndex`), so a row re-renders only when its number changes.
 - `duplicateCloseCount` / `useDuplicateCloseCount`: how many tabs closing one sidebar's
-  duplicates closes by default. It is the quiet line's N, the close button's default count,
-  and the gate of the tab menu's Review duplicates; the palette applies the same rule to its
+  duplicates closes by default. It is the quiet line's N and the gate of the tab menu's Review duplicates; the palette applies the same rule to its
   own tab list (`group.close.length > 0`). An address open only as pinned copies closes
   nothing, so it shows a count on its rows but no line and no entry.
 - `copiesInOtherSpaces`: per address, the tab to go to in each other workspace: a copy in
@@ -1545,6 +1544,10 @@ Renderer:
   document. `TabList` renders the view in the pane's place, expanded layout only, and
   closes it when the sidebar goes to the rail or the window shows another workspace; the
   workspace change also clears the notice, whose Undo would bring back another space's tabs.
+- The close button's N is `closeTally` in `reviewModel.ts`: the copies `closeGroups` sends,
+  through the shared `withinUndoLimit`, so it counts what tools will really close. When that
+  cap leaves copies open, a muted line above the button (`staysOpenLabel`) says how many and
+  why. The quiet line still counts every duplicate.
 - Back keeps the list's place: `TabList` passes the pane a `scrollMemory` ref that the pane
   updates on scroll and on mount. A pane mounting for the same workspace starts at that
   offset (`initialOffset` plus `scrollTop`) and skips the first active-row scroll.
@@ -1575,12 +1578,15 @@ Bridge:
   Firefox checks every id before closing any, so a rejected call closed nothing: tools waits,
   decides again for the tabs still there and retries; a tab gone by then was closed by
   something else and is not counted.
-- Undo limit and order (`canRecreateClosedDuplicate`, `withinUndoLimit`): undo can recreate
+- Undo limit and order (`canRecreateClosedDuplicate`, `withinUndoLimit` and
+  `NON_WEB_CLOSE_LIMIT`, in `@shared/tab-duplicates` so the view counts by the same rule):
+  undo can recreate
   only web addresses (`http:`, `https:`), since `tabs.create` refuses `file:`, `data:`,
   `chrome:`, privileged `about:` pages and other extensions' pages; every other closed copy
   comes back only from Firefox's closed-tab entries, of which a window keeps 25
   (`browser.sessionstore.max_tabs_undo`). The first plan therefore keeps at most
-  `sessions.MAX_SESSION_RESULTS` (25) of those copies, in plan order; the rest are never bound
+  `NON_WEB_CLOSE_LIMIT` (25, Firefox's `sessions.MAX_SESSION_RESULTS`) of those copies, in plan
+  order; the rest are never bound
   or marked, stay open and are not counted. Removal runs in two awaited phases, each through
   `removeAndAttributeDuplicates`: the web copies first, then the others, so the others' entries
   are the newest and none of them is pushed out by this close. One `tabs.remove` cannot order
@@ -2699,7 +2705,8 @@ Manual verification: [manual-regression-areas.md](manual-regression-areas.md#tab
   version closed 35 `file:` copies in one call: Firefox kept the newest 25 entries, `tabs.create`
   refused the other ten, and Undo dropped them while the notice said 35 (2026-12-07). Close web
   copies first and the others last, in separate awaited calls, and cap the others at
-  `sessions.MAX_SESSION_RESULTS`.
+  `NON_WEB_CLOSE_LIMIT`. The view's button counts with the same `withinUndoLimit`
+  (`closeTally`); it read "Close 35 duplicates" while tools closed 25 (2026-12-07).
 - Do not restore closed-tab entries in the order `sessions.getRecentlyClosed` lists them.
   SessionStore inserts a closed tab after the entries with an equal `closedAt`
   (`#saveClosedTabData`), so tabs closed in the same millisecond are listed oldest first, and

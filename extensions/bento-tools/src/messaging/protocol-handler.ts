@@ -18,7 +18,11 @@ import type {
   TabSnapshot,
   WireAction,
 } from '@shared/protocol';
-import { isDedupableUrl } from '@shared/tab-duplicates';
+import {
+  canRecreateClosedDuplicate,
+  isDedupableUrl,
+  withinUndoLimit,
+} from '@shared/tab-duplicates';
 import { splitWindowLocalSettings } from '@shared/windowLocalSettings';
 import { isEphemeralWorkspaceId } from '../workspaces/ephemeral';
 import { moveWorkspaceTabsToWindow } from '../tabs/AdoptedTab';
@@ -877,27 +881,6 @@ interface ClosedDuplicate {
   discarded?: true;
 }
 
-/**
- * Whether undo can open `url` again as a new tab once Firefox no longer holds its closed-tab
- * entry. `tabs.create` refuses what an extension may not load (`file:`, `data:`, `chrome:`,
- * privileged `about:` pages, other extensions' pages), so only web addresses count. The close
- * orders and caps by this, and recreation opens nothing else.
- */
-function canRecreateClosedDuplicate(url: string): boolean {
-  return url.startsWith('https://') || url.startsWith('http://');
-}
-
-/**
- * `closing` without the copies undo could not bring back: those it cannot recreate past the
- * closed-tab entries the extension can count on Firefox holding (`MAX_SESSION_RESULTS`; Firefox
- * keeps `browser.sessionstore.max_tabs_undo`, 25 by default, per window). They stay open and are
- * not counted. Their entries are the newest because they close last (`closeReviewedDuplicates`).
- */
-function withinUndoLimit(closing: readonly TabSnapshot[]): TabSnapshot[] {
-  let room = browser.sessions.MAX_SESSION_RESULTS;
-  return closing.filter((tab) => canRecreateClosedDuplicate(tab.url ?? '') || room-- > 0);
-}
-
 /** A completed "close duplicates" that Undo can still reverse. */
 interface DuplicateCloseRecord {
   operationId: string;
@@ -1229,7 +1212,9 @@ async function closeReviewedDuplicates(
   groups: readonly DuplicateCloseGroup[],
 ): Promise<DuplicateCloseRecord | null> {
   const reviewed = reviewedDuplicates(groups);
-  // Only tabs bound below can close, so capping this first plan caps the close.
+  // Only tabs bound below can close, so capping this first plan caps the close. The copies past
+  // the cap stay open and are not counted; the others' entries are the newest because they close
+  // last (below).
   const planned = planDuplicateClose(ctx, windowId, workspaceId, reviewed, () => true);
   const first = { ...planned, closing: withinUndoLimit(planned.closing) };
   if (first.closing.length === 0) return null;

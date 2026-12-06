@@ -81,6 +81,9 @@ OpenedAtAddress.storyName = 'Opened at an address';
 export const LongTitle = () => <Seeded variant="long-title" />;
 LongTitle.storyName = 'Long title';
 
+export const NonWebCap = () => <Seeded variant="non-web-cap" />;
+NonWebCap.storyName = 'More local pages than one close takes';
+
 export const Empty = () => <Seeded variant="empty" />;
 Empty.storyName = 'No duplicates';
 

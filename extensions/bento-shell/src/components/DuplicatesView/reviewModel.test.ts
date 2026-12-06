@@ -12,9 +12,11 @@ import {
   chooseCopy,
   closeButtonLabel,
   closeGroups,
+  closeTally,
   copyPlace,
   keepIdsFor,
   noticeLabel,
+  staysOpenLabel,
 } from './reviewModel';
 
 const A = 'https://a.example/';
@@ -92,6 +94,22 @@ describe('duplicates review counts', () => {
     expect(closeButtonLabel(3)).toBe('Close 3 duplicates');
     expect(noticeLabel(1)).toBe('Closed 1 duplicate tab');
     expect(noticeLabel(4)).toBe('Closed 4 duplicate tabs');
+  });
+
+  it('counts on the button only the non-web copies one close takes, and the rest as staying open', () => {
+    const file = 'file:///Users/me/notes.txt';
+    const tabs = [
+      ...Array.from({ length: 36 }, (_, i) => makeTab({ id: 100 + i, url: file })),
+      ...Array.from({ length: 4 }, (_, i) => makeTab({ id: 200 + i, url: A })),
+    ];
+    const groups = grouped(tabs);
+    expect(closeCount(groups)).toBe(38);
+    expect(closeTally(groups)).toEqual({ closes: 28, staysOpen: 10 });
+    expect(closeTally(grouped(tabs.slice(10)))).toEqual({ closes: 28, staysOpen: 0 });
+    expect(staysOpenLabel(1)).toBe(
+      '1 stays open: Undo can bring back only 25 pages that are not websites',
+    );
+    expect(staysOpenLabel(10)).toMatch(/^10 stay open: /);
   });
 
   it('closes by default as many tabs as the quiet line counts, pinned and folder copies included', () => {
