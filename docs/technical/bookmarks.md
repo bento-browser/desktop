@@ -489,7 +489,7 @@ After Enter or Esc on a rename, the focus returns to the content listbox.
 
 ## Entry points and the Library hand-off
 
-- **Open.** The command palette's "Open Bookmarks" Navigation command (`CommandPalette.tsx`, id
+- **Open.** The command palette's "Open Bookmarks" command in the Commands group (`CommandPalette.tsx`, id
   `nav:bookmarks`) calls `openBookmarksView()`; it is hidden in a private window and while the
   manager is off. `Cmd/Ctrl+Shift+O` is Firefox's Show All Bookmarks key, retargeted by chrome to
   toggle the view ([overlay-documents.md](overlay-documents.md#bookmarks-view)). The toolbar's
