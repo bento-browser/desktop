@@ -17,8 +17,9 @@ const NO_SPACES: readonly Workspace[] = [];
 /**
  * The row's right edge: a mark per other space with this address (when the
  * `showTabsInOtherSpaces` setting is on), then the number of copies in this space. Renders
- * nothing when there is neither. On a hovered row the count gives way to the actions and the
- * marks stay, left of them; the rail hides it (TabRow.css).
+ * nothing when there is neither. On a hovered row all of it gives way to the actions, so nothing
+ * moves under the pointer; the active row, whose Close always shows, keeps it left of Close, and
+ * the rail hides it (TabRow.css).
  */
 export function TabRowTrailing({ id }: { id: number }) {
   const copies = useTabDuplicateCopies(id);
@@ -70,42 +71,27 @@ function Trailing({
   return (
     // Only the marks keep clicks from the row; the count, the gaps and "+N" act as the row does.
     <span className="bento-tab-row__trailing">
-      {shown.map((space) => (
-        // A click on a mark goes to the other copy and must not reach the row (activate, select,
-        // rename, close, drag), like the audio control.
+      {spaces.length > 0 && (
         <span
-          key={space.id}
-          className="bento-tab-row__space"
-          title={`Also open in ${space.name}`}
-          draggable={false}
-          onClick={(e) => e.stopPropagation()}
-          onDoubleClick={(e) => e.stopPropagation()}
-          onMouseDown={(e) => e.stopPropagation()}
-          onAuxClick={(e) => e.stopPropagation()}
-          onDragStart={(e) => e.stopPropagation()}
+          className="bento-tab-row__spaces"
+          title={`Also open in ${spaces.map((space) => space.name).join(', ')}`}
         >
-          <IconButton
-            variant="ghost"
-            size="sm"
-            className="bento-tab-row__space-button"
-            aria-label={`Also open in ${space.name}`}
-            onActivate={() => goToCopy(id, space.id)}
-          >
-            <WorkspaceMark workspace={space} />
-          </IconButton>
-        </span>
-      ))}
-      {more > 0 && (
-        <span className="bento-tab-row__space-more" title={`Also open in ${moreNames}`}>
-          <Text
-            className="bento-tab-row__trailing-text"
-            variant="body"
-            size="xs"
-            aria-hidden="true"
-          >
-            +{more}
-          </Text>
-          <span className="bento-tab-row__sr-only">Also open in {moreNames}</span>
+          {shown.map((space) => (
+            <SpaceMark key={space.id} tabId={id} space={space} />
+          ))}
+          {more > 0 && (
+            <span className="bento-tab-row__space-more">
+              <Text
+                className="bento-tab-row__trailing-text"
+                variant="body"
+                size="xs"
+                aria-hidden="true"
+              >
+                +{more}
+              </Text>
+              <span className="bento-tab-row__sr-only">Also open in {moreNames}</span>
+            </span>
+          )}
         </span>
       )}
       {/* An empty count keeps the marks in one column with the rows that have a count. */}
@@ -124,6 +110,32 @@ function Trailing({
           </>
         )}
       </span>
+    </span>
+  );
+}
+
+function SpaceMark({ tabId, space }: { tabId: number; space: Workspace }) {
+  return (
+    // A click on a mark goes to the other copy and must not reach the row (activate, select,
+    // rename, close, drag), like the audio control.
+    <span
+      className="bento-tab-row__space"
+      draggable={false}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onAuxClick={(e) => e.stopPropagation()}
+      onDragStart={(e) => e.stopPropagation()}
+    >
+      <IconButton
+        variant="ghost"
+        size="sm"
+        className="bento-tab-row__space-button"
+        aria-label={`Also open in ${space.name}`}
+        onActivate={() => goToCopy(tabId, space.id)}
+      >
+        <WorkspaceMark workspace={space} />
+      </IconButton>
     </span>
   );
 }

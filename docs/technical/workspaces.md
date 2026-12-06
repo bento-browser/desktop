@@ -1525,13 +1525,17 @@ Renderer:
 - `components/TabRow/TabRowTrailing.tsx` renders the row's right edge (marks, "+N" after
   `MAX_SPACE_MARKS`, the count) as a third grid column the title truncates before. It
   subscribes to other workspaces only while the setting is on. The marks are Mux
-  `IconButton`s around the shared `components/WorkspaceMark` square; each mark's wrapper
+  `IconButton`s around the shared `components/WorkspaceMark` square, each with its own
+  accessible name ("Also open in Work"), inside `.bento-tab-row__spaces`, whose native `title`
+  names every other workspace ("Also open in Work, Personal"). Each mark's wrapper
   stops click, mousedown, auxclick, double-click and dragstart, so a mark never activates,
   selects, renames, closes or drags the row. The count, "+N" and the gaps stop nothing:
-  a click, middle-click or drag there acts on the row. TabRow.css: on hover the count gives way to the
-  actions, marks stay and the row reserves the buttons' width at its end; a count-only row
-  drops the column on hover and keeps the title mask; `.bento-tab-row__actions` takes no
-  pointer events itself (only its buttons do), since its inset reaches over the marks.
+  a click, middle-click or drag there acts on the row. TabRow.css: a hovered row that is not
+  the active one drops the whole trailing column (`display: none`) and keeps the title mask,
+  so the actions take the marks' place and nothing moves under the pointer; the active row,
+  whose Close is always shown and never moves, keeps marks and count left of it and reserves
+  the button's width at its end; `.bento-tab-row__actions` takes no pointer events itself
+  (only its buttons do), since its inset reaches over the active row's marks.
 - `components/DuplicatesView/` holds the view (`DuplicatesView.tsx`, the pure model in
   `reviewModel.ts`), the quiet line (`DuplicatesLine.tsx`, drawn by `TabListPane` one row slot
   after the last row, inside the virtualizer's `paddingEnd`) and the notice
@@ -1571,6 +1575,17 @@ Bridge:
   Firefox checks every id before closing any, so a rejected call closed nothing: tools waits,
   decides again for the tabs still there and retries; a tab gone by then was closed by
   something else and is not counted.
+- Undo limit and order (`canRecreateClosedDuplicate`, `withinUndoLimit`): undo can recreate
+  only web addresses (`http:`, `https:`), since `tabs.create` refuses `file:`, `data:`,
+  `chrome:`, privileged `about:` pages and other extensions' pages; every other closed copy
+  comes back only from Firefox's closed-tab entries, of which a window keeps 25
+  (`browser.sessionstore.max_tabs_undo`). The first plan therefore keeps at most
+  `sessions.MAX_SESSION_RESULTS` (25) of those copies, in plan order; the rest are never bound
+  or marked, stay open and are not counted. Removal runs in two awaited phases, each through
+  `removeAndAttributeDuplicates`: the web copies first, then the others, so the others' entries
+  are the newest and none of them is pushed out by this close. One `tabs.remove` cannot order
+  them, because Firefox closes tabs with a `beforeunload` listener and the selected tab after
+  the rest.
 - Result: `tabs.remove` returns after Firefox answered every beforeunload prompt; it closes
   prompted tabs after the others, and the selected tab last. A tab still alive was kept ("Stay
   on page"): it gets its workspace and folder back and is not counted. `count` is the tabs
@@ -1587,13 +1602,14 @@ Bridge:
   `<operationId>:<tabId>` on each copy. Firefox keeps session values in the closed-tab entry
   and gives them back to the tab it restores, so a restored tab names the closed tab it was,
   whatever order Firefox closed or restores them in. The extension API cannot read the value
-  from a closed-tab entry, only from a live tab, so the close attributes entries itself: it
-  reads the window's closed-tab list before its first `tabs.remove` and after the last, and
-  listens to `tabs.onRemoved` for the window in between. The new entries with a closed URL are
-  this close's only when no other tab of the window closed meanwhile; otherwise the record
-  holds no entries and Undo recreates every closed tab. The record also keeps, per closed tab,
-  its URL, title, index and folder, the reviewed workspace, the tab ids that existed when the
-  close started, and the tab that was selected when it started.
+  from a closed-tab entry, only from a live tab, so the close attributes entries itself, per
+  removal phase: it reads the window's closed-tab list before the phase's first `tabs.remove`
+  and after its last, and listens to `tabs.onRemoved` for the window in between. The new
+  entries with a closed URL are the phase's only when no other tab of the window closed
+  meanwhile; otherwise that phase contributes no entries, and Undo recreates its web copies
+  and cannot bring back the others. The record also keeps, per closed tab, its URL, title,
+  index, folder and whether it was unloaded, the reviewed workspace, the tab ids that existed
+  when the close started, and the tab that was selected when it started.
 - Undo: `tabs/undoCloseDuplicates` with that `operationId`, accepted once and only from the
   window that closed. Tools first reads the binding of every tab that appeared since the close
   (in any window): a closed tab the user reopened already (Cmd+Shift+T) is left as it is and
@@ -1601,16 +1617,22 @@ Bridge:
   (each returns to its position, workspace and folder through the Cmd+Shift+T path), and maps
   each restored tab by its binding, which it clears. Every closed tab still missing (Firefox
   keeps `browser.sessionstore.max_tabs_undo` closed tabs per window, 25 by default, so a
-  larger close loses its oldest entries) is recreated with `tabs.create` in the window that
-  now shows its workspace (else the window it closed in, at its index), unloaded
-  (`discarded: true`, with its title) when Firefox allows it (not for `about:` pages), in its
-  workspace and folder when they still exist; an address the extension may not open is
-  skipped and the rest go on. If the window is removed meanwhile, the rest of the undo stops.
+  larger close loses its oldest entries, which are web copies) is recreated with `tabs.create`
+  in the window that now shows its workspace (else the window it closed in, at its index),
+  unloaded (`discarded: true`, with its title), in its workspace and folder when they still
+  exist. Only a web address is recreated (`canRecreateClosedDuplicate`, the same test the
+  close orders and caps by); another one still missing (its entries could not be attributed)
+  logs "a closed tab could not be reopened" and the rest go on. If the window is removed
+  meanwhile, the rest of the undo stops.
 - Selection after undo: Firefox selects each tab it restores. Before each restore tools notes
   the tab the user is on, per workspace. Afterwards, if the window still shows the reviewed
   workspace (read in the same step as the selection), the reopened copy of the tab that was
   selected at the close is selected; otherwise the tab the user was last on in the workspace
   the window shows now is selected again.
+- Unloaded again (`unloadRestoredSleepers`): Firefox loads each tab it restores, since it
+  selects it. Once the selection is final, each restored tab that was unloaded at the close is
+  unloaded again with `tabs.discard`, except the tab Firefox now shows as selected
+  (`tabs.query` in the window). Recreated tabs open unloaded already.
 - Purge: `windows.onRemoved` calls `forgetDuplicateCloses`, which drops the window's record
   and stops its running close or undo, so a private window's addresses do not stay in
   background memory. These handlers log fixed messages only, never a URL or an error text
@@ -1639,10 +1661,12 @@ Bridge:
 Limits: exact URL match only (no normalisation); blank and new-tab pages never count; a tab
 kept by a leave-page prompt is not closed and not counted; once Firefox holds a copy behind a
 leave-page prompt inside the `tabs.remove` call, the user's answer decides, and a pin or a
-keeper change during that prompt is not seen; a closed tab Firefox no longer holds, or whose
-closed-tab entry the close could not attribute (another tab of the window closed during it),
-comes back as a new tab with no back history (and loaded, for an `about:` page), and without
-its container, since Bento has no container UI; recreated tabs go back to their recorded index
+keeper change during that prompt is not seen; a closed web page Firefox no longer holds, or
+whose closed-tab entry the close could not attribute (another tab of the window closed during
+its removal phase), comes back as a new tab with no back history and without its container,
+since Bento has no container UI, while a non-web page in that case does not come back; tabs
+the user closes in the window between the close and Undo push this close's entries out of
+Firefox's 25, so a close at the cap can then lose its oldest non-web pages; recreated tabs go back to their recorded index
 in position order, which is exact only while the other tabs of the window have not moved, and
 go to the end of another window; a reopened tab that the user restores from a closed-tab entry
 after the record is gone keeps its stale binding, which no later operation matches; an address longer than `MAX_URL_LENGTH` is left out of the
@@ -2659,12 +2683,24 @@ Manual verification: [manual-regression-areas.md](manual-regression-areas.md#tab
   wait on `startupRestored` until `bootReady` has hydrated the tabs, dropped the
   parked lists and restored the panels; keep the release after the global
   workspace's panel restore.
-- Do not let a duplicate row's trailing marks hide under the hover actions, and do not give
-  `.bento-tab-row__actions` pointer events of its own. The marks stay clickable while the
-  row is hovered (the row reserves the buttons' width at its end); the actions' padding
-  inset reaches over them, so only the buttons inside take the pointer. A hidden part of the
-  trailing column (the count on hover) uses `display: none`, so it never takes a click meant
-  for an action.
+- Do not keep a duplicate row's trailing marks visible beside the hover actions on a row that
+  is not the active one. They did (2026-12-07), sliding 44px left as the row reserved the
+  buttons' width on hover, so a click aimed at a mark's resting place landed on Convert to
+  panel and turned the tab into a panel. On such rows the whole trailing column gives way with
+  `display: none`, so nothing moves under the pointer and no hidden part takes a click meant
+  for an action. Only the active row, whose Close is always shown and never moves, keeps its
+  marks clickable. Do not give `.bento-tab-row__actions` pointer events of its own: its
+  padding inset reaches over the active row's marks, so only the buttons inside take the
+  pointer.
+- Do not close a duplicate that undo cannot recreate (`file:` and other non-web pages) in the
+  same `tabs.remove` call as web copies, nor more than 25 of them in one close. The first
+  version closed 35 `file:` copies in one call: Firefox kept the newest 25 entries, `tabs.create`
+  refused the other ten, and Undo dropped them while the notice said 35 (2026-12-07). Close web
+  copies first and the others last, in separate awaited calls, and cap the others at
+  `sessions.MAX_SESSION_RESULTS`.
+- Do not trust a restored duplicate to stay unloaded: Firefox selects, and so loads, each tab
+  `sessions.restore` brings back. Unload the ones that were unloaded once the selection is
+  final, never the selected one.
 - Do not trust the review at removal time, and do not bind closed tabs to closed-tab entries by
   URL or close order. Tools decides each `tabs.remove` call, retries included, in the same
   synchronous step as the call, and binds through the `bento.duplicateClose` session value:

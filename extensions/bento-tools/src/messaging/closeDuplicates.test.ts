@@ -89,6 +89,7 @@ function createFirefox(tabs: TabSnapshot[], options: FirefoxOptions = {}) {
 
   vi.stubGlobal('browser', {
     sessions: {
+      MAX_SESSION_RESULTS: 25,
       getTabValue: vi.fn(async (id: number, key: string) => valuesOf(id)[key]),
       setTabValue: vi.fn(async (id: number, key: string, value: string) => {
         valuesOf(id)[key] = value;
@@ -130,10 +131,18 @@ function createFirefox(tabs: TabSnapshot[], options: FirefoxOptions = {}) {
         return { id };
       }),
       create: vi.fn(async (props: { url: string; index: number; discarded?: boolean }) => {
+        // An extension may not open file: pages.
+        if (props.url.startsWith('file:')) throw new Error(`Illegal URL: ${props.url}`);
         const id = nextId++;
         live.add(id);
         order.push(`create:${props.url}@${props.index}${props.discarded ? ':unloaded' : ''}`);
         return { id };
+      }),
+      query: vi.fn(async ({ active }: { windowId: number; active: boolean }) =>
+        tabs.filter((candidate) => candidate.active === active).map(({ id }) => ({ id })),
+      ),
+      discard: vi.fn(async (id: number) => {
+        order.push(`discard:${id}`);
       }),
       onRemoved: {
         addListener: vi.fn((listener: (id: number, info: { windowId: number }) => void) =>
@@ -416,6 +425,45 @@ describe('tabs/closeDuplicates', () => {
     expect(ctx.tabs.snapshot.mock.calls.length).toBeLessThanOrEqual(4);
   });
 
+  it('closes the copies undo cannot recreate last, after a prompted one', async () => {
+    const F = 'file:///pages/f.html';
+    const tabs = [tab(1, A), tab(2, A), tab(3, A), tab(4, F), tab(5, F), tab(6, F)];
+    const ctx = createContext(tabs);
+    const { order } = createFirefox(tabs, { prompted: [3] });
+
+    closeDuplicates(ctx, [group(F, [5, 6], [4]), group(A, [2, 3], [1])]);
+
+    expect(await closedCount(ctx)).toBe(4);
+    expect(order.filter((step) => /^(remove|closed)/.test(step))).toEqual([
+      'remove:2,3',
+      'closed:2',
+      'closed:3',
+      'remove:5,6',
+      'closed:5',
+      'closed:6',
+    ]);
+  });
+
+  it('leaves open, and does not count, the copies past what Firefox keeps for undo', async () => {
+    const F = 'file:///pages/f.html';
+    const tabs = [tab(1, F), tab(2, A), tab(3, A)];
+    for (let id = 10; id < 40; id++) tabs.push(tab(id, F));
+    const ctx = createContext(tabs);
+    const { order } = createFirefox(tabs);
+
+    const fileCopies = tabs.filter(({ id, url }) => id !== 1 && url === F).map(({ id }) => id);
+    closeDuplicates(ctx, [group(F, fileCopies, [1]), group(A, [3], [2])]);
+
+    // 25 of the 30 file copies close, plus the web copy, which undo can always recreate.
+    expect(await closedCount(ctx)).toBe(26);
+    expect(order.filter((step) => step.startsWith('remove'))).toEqual([
+      'remove:3',
+      `remove:${fileCopies.slice(0, 25).join(',')}`,
+    ]);
+    expect(tabs.map(({ id }) => id)).toEqual([1, 2, 35, 36, 37, 38, 39]);
+    expect(ctx.tabs.markClosing).not.toHaveBeenCalledWith(35, expect.anything());
+  });
+
   it('keeps a copy pinned while its removal waited to be retried', async () => {
     const tabs = [tab(1, A), tab(2, A), tab(3, A)];
     const ctx = createContext(tabs);
@@ -569,6 +617,72 @@ describe('tabs/undoCloseDuplicates', () => {
     expect(ctx.tabs.assignWorkspaceEagerly).toHaveBeenCalledTimes(5);
     expect(ctx.tabs.assignFolderEagerly).toHaveBeenCalledTimes(5);
     expect(ctx.tabs.assignFolderEagerly).toHaveBeenCalledWith(expect.any(Number), 'f-1');
+  });
+
+  it('brings back all 35 tabs of a close that mixes web and file pages', async () => {
+    const F = 'file:///pages/f.html';
+    const tabs = [tab(1, A), tab(2, F)];
+    for (let id = 10; id < 20; id++) tabs.push(tab(id, A));
+    for (let id = 20; id < 45; id++) tabs.push(tab(id, F));
+    const ctx = createContext(tabs);
+    const firefox = createFirefox(tabs);
+    const warn = vi.spyOn(console, 'warn');
+    const copies = (url: string, keep: number) =>
+      tabs.filter((t) => t.url === url && t.id !== keep).map(({ id }) => id);
+    closeDuplicates(ctx, [group(F, copies(F, 2), [2]), group(A, copies(A, 1), [1])]);
+    expect(await closedCount(ctx)).toBe(35);
+    firefox.order.length = 0;
+
+    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
+
+    // Every file page comes back from Firefox's entries, the ten web pages are recreated.
+    await vi.waitFor(() =>
+      expect(firefox.order.filter((step) => step.startsWith('create'))).toHaveLength(10),
+    );
+    expect(firefox.order.filter((step) => step.startsWith('restore'))).toHaveLength(25);
+    expect(firefox.order.filter((step) => step.startsWith('create'))).toEqual(
+      Array.from({ length: 10 }, (_, at) => `create:${A}@${10 + at}:unloaded`),
+    );
+    expect(warn).not.toHaveBeenCalledWith(
+      '[bento-tools] tabs/undoCloseDuplicates: a closed tab could not be reopened',
+    );
+  });
+
+  it('unloads again a restored tab that was unloaded, but not the selected one', async () => {
+    const tabs = [tab(1, A, { active: true }), tab(2, A), tab(3, A, { discarded: true })];
+    const ctx = createContext(tabs);
+    const firefox = createFirefox(tabs);
+    closeDuplicates(ctx, [group(A, [2, 3], [1])]);
+    expect(await closedCount(ctx)).toBe(2);
+    firefox.order.length = 0;
+
+    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
+
+    // Tab 3 closed last, so it is restored first, as 1000; tab 1 is selected again.
+    await vi.waitFor(() => expect(firefox.order.at(-1)).toBe('discard:1000'));
+    expect(firefox.order).toEqual([
+      'restore:s2->1000',
+      'restore:s1->1001',
+      'activate:1',
+      'discard:1000',
+    ]);
+  });
+
+  it('keeps the selected tab loaded though it was unloaded at the close', async () => {
+    const tabs = [tab(1, A, { active: true }), tab(2, A, { discarded: true })];
+    const ctx = createContext(tabs);
+    const firefox = createFirefox(tabs);
+    closeDuplicates(ctx, [group(A, [2], [1])]);
+    expect(await closedCount(ctx)).toBe(1);
+    // Firefox ends with the restored tab selected (the user's tab could not be selected again).
+    vi.mocked(browser.tabs.query).mockResolvedValue([{ id: 1000 } as browser.tabs.Tab]);
+    firefox.order.length = 0;
+
+    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
+
+    await vi.waitFor(() => expect(browser.tabs.query).toHaveBeenCalled());
+    await settle();
+    expect(browser.tabs.discard).not.toHaveBeenCalled();
   });
 
   it('selects the reopened copy of the tab the user was on, though Firefox closed it last', async () => {

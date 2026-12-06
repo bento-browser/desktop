@@ -383,46 +383,36 @@
 
   /* Trailing marks (TabRowTrailing): other-space marks, then the copy count, in a third column
      the title truncates before. Expanded sidebar only: the rail hides them below.
-     - On a hovered row the count gives way to the actions. On the active row it stays, left
-       of the always-visible Close.
-     - Marks stay visible and clickable while the actions show: the row reserves the buttons'
-       width at its end, the marks sit left of them, and the title ends in an ellipsis instead of
-       the actions mask. --bento-tab-row-action-count is 1 on the active row, 2 on the others.
-     - A hovered row with only a count drops the trailing column (display, so the hidden count
-       never takes a click) and goes back to the two columns and the title mask above. */
+     - A hovered row that is not the active one drops the whole trailing column (display, so a
+       hidden part never takes a click) and goes back to the two columns and the title mask
+       above: the actions take the place of the marks and count, and nothing slides under the
+       pointer toward a mark's old place.
+     - The active row keeps them, left of its always-visible Close, so its marks stay
+       clickable: the row reserves the button's width at its end (--bento-tab-row-action-count
+       is 1 there) and the title ends in an ellipsis instead of the actions mask. */
   html:not([data-bento-collapsed='true']) .bento-tab-row:has(> .bento-tab-row__trailing) {
     grid-template-columns: var(--bento-tab-row-favicon-column) minmax(0, 1fr) auto;
     padding-inline-end: var(--muxui-reference-dimension-space-2xs);
   }
 
-  html:not([data-bento-collapsed='true']) .bento-tab-row--active:has(> .bento-tab-row__trailing),
-  html:not([data-bento-collapsed='true'])
-    .bento-tab-row:hover:has(> .bento-tab-row__trailing > .bento-tab-row__space) {
+  html:not([data-bento-collapsed='true']) .bento-tab-row--active:has(> .bento-tab-row__trailing) {
     padding-inline-end: calc(
       var(--bento-tab-row-action-count) * var(--bento-tab-row-action-size) +
         var(--muxui-reference-dimension-space-4xs)
     );
   }
 
-  .bento-tab-row--active:has(> .bento-tab-row__trailing) > .muxui-text,
-  .bento-tab-row:hover:has(> .bento-tab-row__trailing > .bento-tab-row__space) > .muxui-text {
+  .bento-tab-row--active:has(> .bento-tab-row__trailing) > .muxui-text {
     mask-image: none;
   }
 
-  .bento-tab-row:not(.bento-tab-row--active):hover > .bento-tab-row__trailing > .bento-tab-row__count {
-    display: none;
-  }
-
   html:not([data-bento-collapsed='true'])
-    .bento-tab-row:not(.bento-tab-row--active):hover:has(
-      > .bento-tab-row__trailing:not(:has(> .bento-tab-row__space))
-    ) {
+    .bento-tab-row:not(.bento-tab-row--active):hover:has(> .bento-tab-row__trailing) {
     grid-template-columns: var(--bento-tab-row-favicon-column) minmax(0, 1fr);
     padding-inline-end: 0;
   }
 
-  .bento-tab-row:not(.bento-tab-row--active):hover
-    > .bento-tab-row__trailing:not(:has(> .bento-tab-row__space)) {
+  .bento-tab-row:not(.bento-tab-row--active):hover > .bento-tab-row__trailing {
     display: none;
   }
 
@@ -431,6 +421,12 @@
     align-items: center;
     gap: var(--muxui-reference-dimension-space-4xs);
     justify-self: end;
+  }
+
+  .bento-tab-row__spaces {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--muxui-reference-dimension-space-4xs);
   }
 
   .bento-tab-row__space,

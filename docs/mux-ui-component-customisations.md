@@ -207,10 +207,11 @@ favicon column is `--bento-tab-row-favicon-column` in every variant. The count i
 `Text` `xs` in the folder count's colour (`--muxui-semantic-color-neutral-50`, the active
 row's `color-60-fg`), in a slot at least `--bento-tab-row-count-min-width` wide so marks line
 up across rows with and without a count. Parts that give way on hover use `display: none`,
-never opacity, so a hidden part takes no click. Content that must stay while the actions
-show (the marks) makes the row reserve the buttons' width at its end (`action-count x
-action-size` plus `space-4xs`, the active row's rule too) and drops the title mask for a
-plain ellipsis. Each mark is a Mux `sm` ghost `IconButton` shrunk to the favicon
+never opacity, so a hidden part takes no click: a hovered row that is not the active one
+drops the whole column, marks included, so nothing moves under the pointer. The active row
+keeps it left of its always-shown Close, reserves the button's width at its end
+(`action-count x action-size` plus `space-4xs`) and drops the title mask for a plain
+ellipsis. The marks sit in `.bento-tab-row__spaces`, which carries the native `title`. Each mark is a Mux `sm` ghost `IconButton` shrunk to the favicon
 (`.bento-tab-row__space-button`: `--bento-favicon-size` width, height and minimums, no
 padding, the `xs` radius) around the Bento `WorkspaceMark`; after a Mux upgrade that changes
 IconButton sizing, recheck that the mark stays 16px and centred.

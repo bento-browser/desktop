@@ -415,8 +415,8 @@ export const StatesIconsOff = () => <TabStates icons={false} />;
 StatesIconsOff.storyName = 'Tab states (custom icons Off)';
 
 // Duplicate marks: copies of an address in this space (the count) and in other spaces (the marks,
-// with the "Show tabs open in other spaces" setting On). Hover a row: the count gives way to the
-// actions, the marks stay left of them.
+// with the "Show tabs open in other spaces" setting On). Hover a row: marks and count give way to
+// the actions. The active row keeps both left of Close, and its marks stay clickable.
 const DUP_SPACES = [
   makeWorkspace({ id: 'w-design', name: 'Design', themeId: 'standard-harbour', createdAt: 1 }),
   makeWorkspace({ id: 'w-work', name: 'Work', themeId: 'standard-amber-grove', createdAt: 2 }),
@@ -519,6 +519,11 @@ export const DuplicateMarksOverflow = () => (
   <DuplicateRows rows={[{ id: 48 }, { id: 47 }, { id: 44 }, { id: 40 }]} />
 );
 DuplicateMarksOverflow.storyName = 'Duplicates: more than two spaces (+N)';
+
+export const DuplicateMarksActiveRow = () => (
+  <DuplicateRows rows={[{ id: 48, active: true }, { id: 47 }, { id: 45 }]} />
+);
+DuplicateMarksActiveRow.storyName = 'Duplicates: marks on the active row';
 
 export const DuplicateLongTitleMarks = () => (
   <DuplicateRows rows={[{ id: 44 }, { id: 46, active: true }, { id: 48 }, { id: 42 }]} />

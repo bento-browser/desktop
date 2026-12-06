@@ -2039,6 +2039,35 @@ token)` finds a live grant for that exact tab and token, deletes it, and
 - Rollback or migration notes: send every placement to `showChromeMenu` again (the Mux menu
   then ignores `icon`).
 
+### Duplicate Close And Undo (tabs and sessions APIs)
+
+- Status: Active
+- Last updated: 2026-12-07
+- Files or patches: none in Firefox. `extensions/bento-tools/src/messaging/protocol-handler.ts`
+  (`closeReviewedDuplicates`, `removeAndAttributeDuplicates`, `withinUndoLimit`,
+  `canRecreateClosedDuplicate`, `undoCloseDuplicateTabs`).
+- Bento functionality: closing a workspace's duplicate tabs, and one Undo that brings back
+  every tab it closed.
+- Vanilla Firefox surface touched or depended on: public WebExtension APIs whose behavior the
+  undo guarantee rests on. `tabs.create` refuses `file:` and other non-web addresses, so those
+  tabs come back only from SessionStore's closed-tab entries; the window keeps
+  `browser.sessionstore.max_tabs_undo` of them (25), which Bento assumes equals
+  `sessions.MAX_SESSION_RESULTS` (25) when it caps how many such tabs one close may close.
+  `Tabbrowser.removeTabs` (behind `tabs.remove`) closes tabs with a `beforeunload` listener and
+  the selected tab after the others, so Bento closes the web copies in one awaited call and the
+  others in a second one to make theirs the newest entries. `sessions.getRecentlyClosed` sorts
+  by `closedAt`, newest first, and session values set with `sessions.setTabValue` travel in the
+  closed-tab entry to the restored tab.
+- Why this cannot stay extension-only: it is extension-only; logged because a Firefox change to
+  any of the behaviors above silently breaks the undo guarantee.
+- Firefox update risk: low. A different `max_tabs_undo` default or a Bento pref below 25 would
+  let a close drop tabs Undo cannot bring back.
+- Regression checks for future updates: open one `file://` page 36 times in a workspace
+  (35 duplicates), close its duplicates and Undo: the notice counts 25, ten copies stay open,
+  and all 25 return.
+  Repeat with an `https` address 30 times: 29 close and all return.
+- Rollback or migration notes: none.
+
 ### Search Engine Icons (bento-privacy Experiment)
 
 - Status: Active

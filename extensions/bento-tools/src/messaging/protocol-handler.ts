@@ -873,6 +873,29 @@ interface ClosedDuplicate {
   title?: string;
   index: number;
   folderId?: string;
+  /** It was unloaded: undo unloads it again unless it ends up selected. */
+  discarded?: true;
+}
+
+/**
+ * Whether undo can open `url` again as a new tab once Firefox no longer holds its closed-tab
+ * entry. `tabs.create` refuses what an extension may not load (`file:`, `data:`, `chrome:`,
+ * privileged `about:` pages, other extensions' pages), so only web addresses count. The close
+ * orders and caps by this, and recreation opens nothing else.
+ */
+function canRecreateClosedDuplicate(url: string): boolean {
+  return url.startsWith('https://') || url.startsWith('http://');
+}
+
+/**
+ * `closing` without the copies undo could not bring back: those it cannot recreate past the
+ * closed-tab entries the extension can count on Firefox holding (`MAX_SESSION_RESULTS`; Firefox
+ * keeps `browser.sessionstore.max_tabs_undo`, 25 by default, per window). They stay open and are
+ * not counted. Their entries are the newest because they close last (`closeReviewedDuplicates`).
+ */
+function withinUndoLimit(closing: readonly TabSnapshot[]): TabSnapshot[] {
+  let room = browser.sessions.MAX_SESSION_RESULTS;
+  return closing.filter((tab) => canRecreateClosedDuplicate(tab.url ?? '') || room-- > 0);
 }
 
 /** A completed "close duplicates" that Undo can still reverse. */
@@ -1206,7 +1229,9 @@ async function closeReviewedDuplicates(
   groups: readonly DuplicateCloseGroup[],
 ): Promise<DuplicateCloseRecord | null> {
   const reviewed = reviewedDuplicates(groups);
-  const first = planDuplicateClose(ctx, windowId, workspaceId, reviewed, () => true);
+  // Only tabs bound below can close, so capping this first plan caps the close.
+  const planned = planDuplicateClose(ctx, windowId, workspaceId, reviewed, () => true);
+  const first = { ...planned, closing: withinUndoLimit(planned.closing) };
   if (first.closing.length === 0) return null;
   const active = first.closing.find((tab) => tab.active);
   // The selected tab closes only once a kept copy took the selection.
@@ -1245,6 +1270,7 @@ async function closeReviewedDuplicates(
       ...(tab.title ? { title: tab.title } : {}),
       index: tab.index,
       ...(tab.folderId ? { folderId: tab.folderId } : {}),
+      ...(tab.discarded ? { discarded: true as const } : {}),
     };
     const close = beginSidebarClose(ctx, tab.id, false, tab);
     return {
@@ -1259,45 +1285,33 @@ async function closeReviewedDuplicates(
   await Promise.all(unbinding);
   if (entries.length === 0) return null;
 
-  // Tabs of this window that close while this close runs, by anything: when one is not this
-  // close's, its closed-tab entry cannot be told from this close's entries.
-  const closedHere = new Set<number>();
-  const onRemoved = (tabId: number, info: { windowId: number }) => {
-    if (info.windowId === windowId) closedHere.add(tabId);
-  };
-  browser.tabs.onRemoved.addListener(onRemoved);
+  // Two removals, each awaited to its end: first the copies undo could recreate, then the ones
+  // only Firefox's closed-tab entries can bring back, so theirs are the newest entries. One call
+  // cannot order them: Firefox closes prompted tabs and the selected tab after the others.
+  const removals = entries.map(({ removal }) => removal);
+  const phases = [
+    removals.filter(({ closed }) => canRecreateClosedDuplicate(closed.url)),
+    removals.filter(({ closed }) => !canRecreateClosedDuplicate(closed.url)),
+  ].filter((phase) => phase.length > 0);
+  const scope = { windowId, workspaceId, movedOffId };
+  const removed = new Set<number>();
+  const sessionIds = new Set<string>();
   const endBatch = ctx.tabs.beginBatchRemoval([...closingIds]);
-  let removed: Set<number>;
-  let before: ClosedTab[] | null;
-  let after: ClosedTab[] | null = null;
   try {
     await Promise.all(entries.map(({ marked }) => marked));
-    before = await closedTabsOfWindow(windowId);
-    removed = await removeDuplicates(
-      ctx,
-      state,
-      entries.map(({ removal }) => removal),
-      { windowId, workspaceId, movedOffId },
-    );
-    if (removed.size > 0 && before && !state.gone) after = await closedTabsOfWindow(windowId);
+    for (const phase of phases) {
+      if (state.gone) break;
+      const result = await removeAndAttributeDuplicates(ctx, state, phase, scope);
+      result.removed.forEach((id) => removed.add(id));
+      result.sessionIds.forEach((id) => sessionIds.add(id));
+    }
   } finally {
-    browser.tabs.onRemoved.removeListener(onRemoved);
     endBatch();
   }
   if (removed.size === 0 || state.gone) return null;
 
-  const closed = entries.flatMap(({ removal }) =>
+  const closed = removals.flatMap((removal) =>
     removed.has(removal.closed.tabId) ? [removal.closed] : [],
-  );
-  const urls = new Set(closed.map((tab) => tab.url));
-  const foreign = [...closedHere].some((id) => !removed.has(id));
-  const known = new Set(before?.map(({ tab }) => tab.sessionId));
-  const sessionIds = new Set(
-    foreign || !after
-      ? []
-      : after
-          .filter(({ tab }) => !known.has(tab.sessionId) && urls.has(tab.url))
-          .map(({ tab }) => tab.sessionId),
   );
   const activeTabId = active && removed.has(active.id) ? active.id : undefined;
   return {
@@ -1308,6 +1322,49 @@ async function closeReviewedDuplicates(
     sessionIds,
     knownTabIds: first.tabIds,
     ...(activeTabId !== undefined ? { activeTabId } : {}),
+  };
+}
+
+/**
+ * `removeDuplicates`, plus the closed-tab entries Firefox made for the copies it removed: the
+ * window's new entries with a removed copy's address, read before and after. Tabs of the window
+ * that close meanwhile by anything else are watched: when one does, its entry cannot be told
+ * from this close's, and none are attributed.
+ */
+async function removeAndAttributeDuplicates(
+  ctx: HandlerContext,
+  state: DuplicateWindow,
+  removals: readonly DuplicateRemoval[],
+  scope: DuplicateScope,
+): Promise<{ removed: Set<number>; sessionIds: Set<string> }> {
+  const closedHere = new Set<number>();
+  const onRemoved = (tabId: number, info: { windowId: number }) => {
+    if (info.windowId === scope.windowId) closedHere.add(tabId);
+  };
+  browser.tabs.onRemoved.addListener(onRemoved);
+  let removed: Set<number>;
+  let before: ClosedTab[] | null;
+  let after: ClosedTab[] | null = null;
+  try {
+    before = await closedTabsOfWindow(scope.windowId);
+    removed = await removeDuplicates(ctx, state, removals, scope);
+    if (removed.size > 0 && before && !state.gone) after = await closedTabsOfWindow(scope.windowId);
+  } finally {
+    browser.tabs.onRemoved.removeListener(onRemoved);
+  }
+  const foreign = [...closedHere].some((id) => !removed.has(id));
+  if (foreign || !before || !after) return { removed, sessionIds: new Set() };
+  const urls = new Set(
+    removals.flatMap(({ closed }) => (removed.has(closed.tabId) ? [closed.url] : [])),
+  );
+  const known = new Set(before.map(({ tab }) => tab.sessionId));
+  return {
+    removed,
+    sessionIds: new Set(
+      after
+        .filter(({ tab }) => !known.has(tab.sessionId) && urls.has(tab.url))
+        .map(({ tab }) => tab.sessionId),
+    ),
   };
 }
 
@@ -1360,11 +1417,11 @@ async function takeLiveBindings(
 }
 
 /**
- * Open a closed duplicate Firefox no longer holds an entry for, as a new tab at its address in
- * the window that now shows its space (else the window it closed in), at its position when that
- * is the same window, in its space and folder: unloaded when Firefox allows it (not for about:
- * pages), else loading. It has no back history and no container. An address the extension may
- * not open is skipped. A space or folder that is gone is left out.
+ * Open a closed duplicate Firefox no longer holds an entry for, as a new unloaded tab at its
+ * address in the window that now shows its space (else the window it closed in), at its position
+ * when that is the same window, in its space and folder. It has no back history and no container.
+ * Only a web address is opened (`canRecreateClosedDuplicate`); the close made sure the others
+ * have entries. A space or folder that is gone is left out.
  */
 async function recreateClosedDuplicate(
   ctx: HandlerContext,
@@ -1372,29 +1429,26 @@ async function recreateClosedDuplicate(
   sourceWindowId: number,
   tab: ClosedDuplicate,
 ): Promise<number | undefined> {
+  const lost = () => {
+    console.warn('[bento-tools] tabs/undoCloseDuplicates: a closed tab could not be reopened');
+    return undefined;
+  };
+  if (!canRecreateClosedDuplicate(tab.url)) return lost();
   const owner = record.private ? null : ctx.workspaces.findOwningWindow(record.workspaceId);
   const windowId = owner ?? sourceWindowId;
-  const where = {
-    url: tab.url,
-    windowId,
-    ...(windowId === sourceWindowId ? { index: tab.index } : {}),
-    active: false,
-  };
   let created: browser.tabs.Tab;
   try {
     created = await browser.tabs.create({
-      ...where,
+      url: tab.url,
+      windowId,
+      ...(windowId === sourceWindowId ? { index: tab.index } : {}),
+      active: false,
       discarded: true,
       ...(tab.title ? { title: tab.title } : {}),
     });
   } catch {
-    try {
-      created = await browser.tabs.create(where);
-    } catch {
-      // The address is not one the extension may open (or the window went away).
-      console.warn('[bento-tools] tabs/undoCloseDuplicates: a closed tab could not be reopened');
-      return undefined;
-    }
+    // The window went away.
+    return lost();
   }
   const id = created.id;
   if (typeof id !== 'number') return undefined;
@@ -1419,6 +1473,7 @@ async function recreateClosedDuplicate(
  * Firefox selects each tab it restores. Afterwards, if the window still shows the reviewed space,
  * the reopened copy of the tab the user was on at the close is selected; else the tab the user was
  * last seen on in the space the window shows now (sampled before each restore) is selected again.
+ * Last, each restored tab that was unloaded at the close is unloaded again, unless it is selected.
  */
 async function undoCloseDuplicateTabs(
   ctx: HandlerContext,
@@ -1434,6 +1489,8 @@ async function undoCloseDuplicateTabs(
   const reopened = await takeLiveBindings(ctx, record);
   /** Tabs this undo opened, which Firefox selects: never taken for the user's own selection. */
   const opened = new Set<number>();
+  /** The tabs among them that Firefox restored from closed-tab entries (loaded once selected). */
+  const restored = new Set<number>();
   /** Space → the tab the user was last seen on in it. */
   const userTabs = new Map<string, number>();
   const sampleUserTab = () => {
@@ -1461,6 +1518,7 @@ async function undoCloseDuplicateTabs(
     }
     if (typeof restoredId !== 'number') continue;
     opened.add(restoredId);
+    restored.add(restoredId);
     const binding = await duplicateCloseBinding(restoredId, operationId);
     await clearDuplicateCloseBinding(restoredId);
     // Unreadable (Firefox restores session values with the tab, so not expected): the entry is
@@ -1492,20 +1550,53 @@ async function undoCloseDuplicateTabs(
   const shown = ctx.workspaces.getActiveId(windowId);
   const restoredActive =
     record.activeTabId === undefined ? undefined : reopened.get(record.activeTabId);
+  const stay = shown ? userTabs.get(shown) : undefined;
   if (restoredActive !== undefined && shown === record.workspaceId) {
     // The registry may not have seen the reopened tab yet, so it is selected directly.
     await browser.tabs
       .update(restoredActive, { active: true })
       .catch(() => console.warn('[bento-tools] tabs/undoCloseDuplicates: select failed'));
-    return;
-  }
-  const stay = shown ? userTabs.get(shown) : undefined;
-  if (
+  } else if (
     stay !== undefined &&
     ctx.tabs.snapshot().some((t) => t.id === stay && t.workspaceId === shown)
   ) {
     await activateNonPanelTab(ctx, stay, 'tabs/undoCloseDuplicates');
   }
+  if (state.gone) return;
+  await unloadRestoredSleepers(record, reopened, restored, windowId);
+}
+
+/**
+ * Unload again the restored tabs that were unloaded when they closed: Firefox loaded each one as
+ * it selected it. The tab selected now stays loaded (Firefox never unloads it). Recreated tabs
+ * open unloaded already.
+ */
+async function unloadRestoredSleepers(
+  record: DuplicateCloseRecord,
+  reopened: ReadonlyMap<number, number>,
+  restored: ReadonlySet<number>,
+  windowId: number,
+): Promise<void> {
+  const sleepers = record.closed.flatMap(({ tabId, discarded }) => {
+    const id = reopened.get(tabId);
+    return discarded && id !== undefined && restored.has(id) ? [id] : [];
+  });
+  if (sleepers.length === 0) return;
+  let selected: number | undefined;
+  try {
+    selected = (await browser.tabs.query({ windowId, active: true }))[0]?.id;
+  } catch {
+    return;
+  }
+  await Promise.all(
+    sleepers
+      .filter((id) => id !== selected)
+      .map((id) =>
+        browser.tabs
+          .discard(id)
+          .catch(() => console.warn('[bento-tools] tabs/undoCloseDuplicates: unload failed')),
+      ),
+  );
 }
 
 /** Reveal only the restored tab, in the window that owns its hydrated workspace. */

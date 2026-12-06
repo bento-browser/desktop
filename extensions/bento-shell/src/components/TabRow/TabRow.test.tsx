@@ -204,6 +204,17 @@ describe('duplicate marks', () => {
     expect(markup).toContain('>2</span>');
   });
 
+  it('titles the marks as one group naming every space, not each mark', () => {
+    state.showSpaces = true;
+    state.spaces = ['Work', 'Personal', 'Research'].map((name) => space(`w-${name}`, name));
+    const markup = trailing(render())!;
+    expect(markup).toContain(
+      '<span class="bento-tab-row__spaces" title="Also open in Work, Personal, Research">',
+    );
+    const group = markup.slice(0, markup.indexOf('bento-tab-row__count'));
+    expect(group.match(/title="/g)).toHaveLength(1);
+  });
+
   it('leaves the count to the row and keeps drags only off the marks', () => {
     state.copies = 2;
     state.showSpaces = true;

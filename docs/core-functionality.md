@@ -439,21 +439,26 @@ after a few seconds unless the pointer or focus is on it, or at once when the wi
 shows another workspace. N counts only the tabs that really closed: a tab kept by its "Stay
 on page" prompt, or one that moved, changed address or was pinned since the review, stays
 open and is not counted, and no card appears when nothing closed. A copy closes only while a
-copy the review kept is still open, so an address never loses its last copy. Undo reopens
-every tab the close closed in its place, workspace and folder and selects the tab that was
+copy the review kept is still open, so an address never loses its last copy. One close never
+closes more than 25 copies of pages other than web (`http` and `https`) addresses, such as
+`file:` pages: only Firefox's recently closed list (25 tabs per window) can bring those back,
+so the rest stay open and are not counted. Undo reopens every tab the close closed in its
+place, workspace and folder, unloaded again if it was unloaded, and selects the tab that was
 current (when the window still shows that workspace; otherwise the user stays on their tab in
-the workspace they are in). A closed tab the user already reopened is not opened again. Tabs
-Firefox no longer holds in its recently closed list (it keeps 25 per window), and all of them
-when another tab of the window closed during the close, come back as new, unloaded tabs at the
-same address, without their back history or container, in the window that shows their
-workspace. Undo covers only the latest close in each window, and it is lost if Bento's tools
-reload or the window closes; a second close or Undo waits for the one before it.
+the workspace they are in). A closed tab the user already reopened is not opened again. Web
+pages Firefox no longer holds in its recently closed list, and all of them when another tab of
+the window closed during the close, come back as new, unloaded tabs at the same address,
+without their back history or container, in the window that shows their workspace. Undo
+covers only the latest close in each window, and it is lost if Bento's tools reload or the
+window closes; a second close or Undo waits for the one before it.
 With Show tabs open in other spaces on (Settings, Tab appearance; Off by default), a
 row whose address is also open in other regular workspaces shows each workspace's emoji
 or initial in its colour at the right, before the copy count: two at most, then "+N".
-The marks stay visible and clickable while the row is hovered, to the left of its
-buttons. Clicking one goes to that workspace's copy without selecting the row. Whatever
-the switch, the tab menu's Also open in lists the same workspaces. Going to a copy
+On a hovered row the marks give way to the row's buttons, like the count. The current tab keeps
+them beside Close: pointing at them there names every such workspace, and clicking one goes to
+that workspace's copy without selecting the row. Whatever the switch, the tab menu's
+Also open in and the duplicates view's All spaces list the same workspaces and go to their
+copies from any row. Going to a copy
 switches the window to that workspace and selects the copy, a copy in this window
 first; when another window shows that workspace, Bento brings that window forward and
 selects the copy there, as Switch to tab does. Bento goes only to a copy that still has the

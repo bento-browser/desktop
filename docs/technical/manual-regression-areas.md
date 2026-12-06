@@ -434,11 +434,15 @@ in a folder, one asleep) and the current tab open twice:
    With a copy whose page asks before leaving (a form with typed text), close and choose
    Stay on page: the card counts one tab fewer, and that copy keeps its folder.
    Open one address 30 times, close its duplicates, Undo: all 29 come back (the oldest four
-   unloaded, at their places), and the tab you were on is selected. Close duplicates in a
+   unloaded, at their places), and the tab you were on is selected. Open one `file://` page 36
+   times and close its duplicates: "Closed 25 duplicate tabs", ten copies stay open, and Undo
+   brings all 25 back. Unload a copy (tab menu), close and Undo: it comes back unloaded. Close duplicates in a
    private window, close the window before Undo, and check nothing reopens elsewhere.
 5. Turn on Show tabs open in other spaces with the same address in two other workspaces:
-   the marks appear left of the count, stay clickable while the row is hovered, and a click
-   switches to that workspace's copy without activating the clicked row. Also open in lists
+   the marks appear left of the count; hovering a row that is not the current tab shows only
+   its buttons, nothing sliding under the pointer; on the current tab the marks stay, pointing
+   at them names both workspaces, and a click switches to that workspace's copy without
+   activating the clicked row. Also open in lists
    the same workspaces with the setting off. With that workspace shown in another window, the
    click brings that window forward with the copy selected. Open Also open in, navigate the
    listed copy to another address in its workspace, then choose the item: nothing happens.
