@@ -1,6 +1,6 @@
 'use strict';
 
-/* globals ChromeUtils, Ci, Components, Cr, ExtensionAPI, IOUtils, PathUtils, Services */
+/* globals ChromeUtils, Ci, Components, Cr, ExtensionAPI, IOUtils, PathUtils, Services, XPCOMUtils */
 
 (function (global) {
   const { AppConstants } = ChromeUtils.importESModule(
@@ -10,6 +10,9 @@
     'resource://gre/modules/ExtensionUtils.sys.mjs',
   );
   const { NetUtil } = ChromeUtils.importESModule('resource://gre/modules/NetUtil.sys.mjs');
+  // The ext-*.js sandbox has no web globals of its own (ExtensionCommon's _createExtGlobal).
+  const web = {};
+  XPCOMUtils.defineLazyGlobalGetters(web, ['TextDecoder']);
   const NS_ERROR_FILE_ACCESS_DENIED = Cr.NS_ERROR_FILE_ACCESS_DENIED;
   const NS_ERROR_FILE_NOT_FOUND = Cr.NS_ERROR_FILE_NOT_FOUND;
 
@@ -182,7 +185,7 @@
 
   async function readText(path) {
     const bytes = await readBytes(path);
-    return new TextDecoder().decode(bytes);
+    return new web.TextDecoder().decode(bytes);
   }
 
   async function readJson(path) {
@@ -834,8 +837,8 @@
 
   // Mirrors inferImageContentType in experiments/bento-privacy/api.js (experiments cannot share a
   // file), without its content-type fallback: only bytes that look like one of these images count.
-  // The ext-*.js sandbox has no web globals of its own (atob, TextDecoder); bento-privacy imports
-  // some into the shared scope, but only once it has loaded, so this file decodes by hand.
+  // The ext-*.js sandbox has no atob; bento-privacy imports some web globals into the shared
+  // scope, but only once it has loaded, so this file decodes by hand.
   function sniffIconType(bytes) {
     if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e) {
       return 'image/png';
