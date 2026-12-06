@@ -282,11 +282,14 @@ Welcome toggle group pitfalls (`welcome.css`; options and theme swatches are Mux
 `ToggleButtonGroup`s):
 
 - Mux paints an unselected button's hover fill with one sliding layer,
-  `.muxui-toggle-button-group__hover`, that its script sizes to the button but that
-  takes no radius from it: it is square. Round it on the owning group like the
-  selected fill (`.muxui-toggle-button-group__motion-indicator`): control radius on
-  `.bento-welcome__options`, pill radius on `.bento-welcome__swatch-row`, or hovering
-  shows sharp corners behind a rounded option and a square box behind a round swatch.
+  `.muxui-toggle-button-group__hover`, and turns the button's own hover fill
+  transparent while the group carries `data-muxui-toggle-hover-ready`. It has no public
+  prop to turn the layer off. Welcome has no sliding hover: `display: none` on the layer
+  in `.bento-welcome__options` and `.bento-welcome__swatch-row`, and an unselected,
+  enabled `.bento-welcome__option` sets its own `:hover` fill back to
+  `--bento-hover-overlay` (Mux's 8% mix), which fades on the button's `interaction`
+  transition. Hiding the layer without that rule leaves options with no hover fill.
+  Swatches need no fill: their hover is an outline ring.
 - Mux shows a hovered selected button by changing
   `--muxui-toggle-button-group-motion-fill` on the group (`:has()` a hovered selected
   button). Bento's own fill on `.bento-welcome__options` sits in a later layer and
@@ -297,22 +300,18 @@ Welcome toggle group pitfalls (`welcome.css`; options and theme swatches are Mux
   both ways. Do not use `surface-pressed`: in dark it resolves to a light reference
   neutral and the option description falls to about 3.5:1. Do not raise the light
   overlays past 14%: the muted description is at 4.5:1 there.
-- The selected fill is translucent, so what sits under it shows. Mux's hover layer
-  (z-index 0) lands on a hovered selected option too; without the `:has()` rule that
-  fades it out there (`opacity: 0 !important`, its opacity is inline), it adds a second
-  tint. A brief overlap remains while the layer travels and fades under the selected
-  option. On a click the hovered option becomes selected before the fill slides to it,
-  so its hover tint fades while the fill is on the way: in Chromium the far edge dipped
-  to the bare surface for about 6 frames (light 231 to 246, dark 52 to 37) before the
-  fill reached it. Gating the rule on Mux's `data-muxui-toggle-motion-trailing` (set
-  during the slide, not in the Mux README) was measured and rejected: it removed the
-  dip but stacked the layer under the arrived fill for about 11 frames (light 207
-  against 220, dark 87 against 75), a darker flash past the 14% contrast ceiling. The
-  selected button's own text, which the opaque fill covered, now shows under it, so
-  Mux's label copies (`__motion-foreground`) are hidden in these groups or the text
-  paints twice. Bento's emphasis outline on the selected option was removed with the
-  opaque fill: it had never shown, and visible it would jump to a clicked option
-  while the fill still slides.
+- The selected fill is translucent, so the selected button's own text, which an opaque
+  fill covered, shows under it. Mux's label copies (`__motion-foreground`) are hidden in
+  these groups or the text paints twice. Bento's emphasis outline on the selected option
+  was removed with the opaque fill: it had never shown, and visible it would jump to a
+  clicked option while the fill still slides.
+- On a click the hovered option becomes selected before the fill slides to it, so the
+  option's own hover rule (unselected only) stops matching at once. While the fill
+  travels, Mux's `[data-muxui-toggle-motion-trailing]` rule sets a hovered button's
+  `transition: none` and transparent fill, so the clicked option drops to the bare
+  surface until the fill arrives. Inferred from Mux's CSS, not measured. With the
+  earlier sliding layer, which faded out instead, the far edge dipped for about 6
+  frames in Chromium.
 
 ## Import handoff
 

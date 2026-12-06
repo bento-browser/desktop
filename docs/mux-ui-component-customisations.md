@@ -652,20 +652,21 @@ once. Bento sets the grid, the item content layout (preview, icon, label, tag,
 description), and two things on Mux's sliding selected fill: the group's
 `--muxui-toggle-button-group-motion-fill` is a translucent neutral overlay,
 `--bento-selected-overlay`, so each item's own `Text` colours stay readable over it, and
-the fill's corner radius matches the tile's. Mux's sliding hover layer for unselected
-items (`.muxui-toggle-button-group__hover`) has no radius, so it gets the same control
-radius. Because the group's fill override also masks Mux's selected-hover fill, a `:has()`
+the fill's corner radius matches the tile's. There is no sliding hover: Mux's hover
+layer for unselected items (`.muxui-toggle-button-group__hover`, no public prop turns it
+off) is `display: none` in every Welcome group, and an unselected, enabled item paints
+its own hover fill, `--bento-hover-overlay`, over the transparent one Mux gives it while
+the layer is on. That fill fades on Mux's `interaction` pair, and the item's outline
+(`neutral-22`, `neutral-28` on hover) and text keep Mux's toggle button colours.
+Because the group's fill override also masks Mux's selected-hover fill, a `:has()`
 rule on the group sets the fill to `--bento-selected-overlay-hover` while the selected
 item is hovered. Both tokens (`bento-tokens.css`) mix `--muxui-semantic-surface-strong`
-with `transparent` like Mux's hover layer (8%), so hover, selected and selected-hover read
+with `transparent` like Mux's toggle hover fill (8%), so hover, selected and selected-hover read
 as one ramp: 11% and 14% in light, where muted item text would drop below 4.5:1 past 14%,
 and 14% and 20% in dark (item text measured at 4.5:1 or more on Default and Blueprint,
 light and dark). The fill fades between them with a `background-color` transition on the
-`state` pair, the hover layer's fade (Mux's standalone `ToggleButton` uses `interaction`);
-only the colour transitions, so the scripted slide is unaffected, and a
-`prefers-reduced-motion` rule removes it. The hover layer also lands on a hovered selected
-item and would show through the translucent fill, so a `:has()` rule fades it out there
-(`opacity: 0 !important`, since Mux sets its opacity inline). Mux's label copies
+`state` pair; only the colour transitions, so the scripted slide is unaffected, and a
+`prefers-reduced-motion` rule removes it. Mux's label copies
 (`__motion-foreground`) are hidden: the fill is translucent and the label colours do not
 change under it, so the real labels already show and the copies would paint the text twice.
 The selected item has no outline; the fill alone marks it. Mux clones the selected item into its motion layer, so the
@@ -701,9 +702,8 @@ colours. Bento declares the group's `--muxui-toggle-button-group-motion-fill` as
 transparent and clears the group border and clipping and the button fill, border and
 hover background (the Bento layer outranks the Mux layer), so a swatch is just its
 colour; the selected one gets a 2px outline ring in `--muxui-semantic-content-default`
-and a hovered one `--muxui-semantic-border-strong`. Mux's sliding hover layer
-(`.muxui-toggle-button-group__hover`) behind a hovered swatch takes the pill radius, so
-it is round like the swatch. A swatch carries `data-theme-swatch`, and
+and a hovered one `--muxui-semantic-border-strong`. Mux's sliding hover layer is hidden
+here as on the options, so the ring is the only hover. A swatch carries `data-theme-swatch`, and
 the wrapper reads that from hover and focus to preview a theme without selecting it.
 
 The preview above the swatches (`ThemePreview`) is one low-fidelity themed window made
@@ -770,14 +770,16 @@ Motion roles below)
 ([first-run-import.md](technical/first-run-import.md#import-handoff)).
 
 Import source tiles (`.bento-welcome__source`) are Mux `Button`s, `variant="ghost"`
-(actions, not choices, so not a toggle group), with no border and the Welcome
-options' states: the class sets `--muxui-button-background-hover` to
-`--bento-hover-overlay` (the options' hover layer mix) and
+(actions, not choices, so not a toggle group), with the Welcome options' outline and
+states. The class sets `--muxui-button-border` to `--muxui-semantic-color-neutral-22`,
+and `neutral-28` on `:hover` and `[data-muxui-state-hovered]` (not disabled), the
+colours of Mux's toggle button outline; the Button's outline is already 1px at a -1px
+offset like the toggle button's. It sets `--muxui-button-background-hover` to
+`--bento-hover-overlay` (an option's hover fill) and
 `--muxui-button-background-pressed` to `--bento-selected-overlay` (an option's
-selected fill), which win over the variant's values because Bento's layer sits above
-`muxui`. The fill fades on the `state` pair like the options' hover layer; the class
-redeclares Mux's four-property `transition` list to do it, keeping outline, colour and
-shadow on `interaction`. The focus ring and corners stay Mux's. The
+selected fill). These win over the variant's values because Bento's layer sits above
+`muxui`. Everything fades on Mux's own `interaction` transition, like an option's
+hover. The focus ring and corners stay Mux's. The
 body is three spans (logo or glyph, name and sub-label, chevron) laid out as a grid
 on `> .muxui-button__label`, with `padding-block: 0` and a `--bento-welcome-source-*`
 height; `Row` and `Column` are not used inside it because they render divs, which
