@@ -576,6 +576,8 @@ replaces it.
 `Cmd/Ctrl+T`, the New menu's `New tab`, a collapsed or hidden sidebar, and any
 other path that would focus the browser's own address field open the centered
 address/search overlay instead of showing Firefox's native suggestion dropdown.
+The new-tab overlay (`Cmd/Ctrl+T` and `New tab`) appears at once, with no fade,
+and fades out when it closes.
 The sidebar address row uses the tab row text size on a neutral surface and keeps
 its neutral border when clicked or focused. The fixed creation/search row sits
 directly below the address field with the same resting gap used above the

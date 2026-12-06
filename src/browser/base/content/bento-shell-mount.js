@@ -3782,7 +3782,18 @@
       ? document.getElementById(pending.focusPreservingFrameId)
       : null;
     host.style.pointerEvents = 'auto';
-    host.style.opacity = '1';
+    if (pending.mode === 'newTab' && !pending.placement) {
+      // The centered new-tab palette (Cmd+T, the New tab menu items) appears at once: the
+      // host's opacity is committed with no transition, which then comes back, so the close
+      // still fades and hideOverlayHostAfterFade still measures it. Nothing waits on the fade-in.
+      const transition = host.style.transition;
+      host.style.transition = 'none';
+      host.style.opacity = '1';
+      void host.getBoundingClientRect();
+      host.style.transition = transition;
+    } else {
+      host.style.opacity = '1';
+    }
     // The row's border fades out as the anchored palette's fades in.
     if (pending.placement) setAddrbarOverSidebarRow(true);
     if (focusPreservingFrame) focusPreservingFrame.focus();

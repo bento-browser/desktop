@@ -123,7 +123,9 @@ the sidebar push and the Search peek use). `afterMotion` then removes the clip,
 the attribute and `will-change`. The clip values are literal pixels computed in
 script, never `var()`, because MotionScore grades a variable inside a compositor
 value as C-tier. The popup does not fade in the document: chrome's host fade
-(`ADDRBAR_HOST_TRANSITION`, `modal`) is the open and the close, there is no
+(`ADDRBAR_HOST_TRANSITION`, `modal`) is the open and the close (except the centered
+new-tab open, which chrome reveals with no fade; see
+[palettes-and-address-bar.md](palettes-and-address-bar.md#instant-new-tab-open)), there is no
 reverse grow, and the anchored popup forces `opacity: 1 !important` so Mux's
 one-time entry fade cannot hide the start frame of the first open. Reduced
 motion (`prefers-reduced-motion`) skips the hook
@@ -908,6 +910,8 @@ root attribute, so a manager toggle re-measures).
   from the host's computed transition; do not put a duration back in script, and a
   reopen during the fade must keep the host (`prepareAddrbarHostForOpen` cancels the
   pending hide).
+  The centered new-tab open is revealed with `transition: none` and the host's transition
+  is put back in the same step; never leave `none` on the host, or the close loses its fade.
 - Keep the address popup and search-engine picker popover on `var(--neutral-5)`
   surfaces so the palette reads as a traditional neutral command palette in
   light and dark modes.

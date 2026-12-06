@@ -823,6 +823,45 @@ feature. Manual check: with the pref false, `Cmd/Ctrl+T` shows no clipboard row
 for a copied URL and the pasteboard is not read; with the pref true, the row
 appears.
 
+### Instant new-tab open
+
+The centered new-tab palette appears at once, with no fade or scale. It is the open
+with `mode: 'newTab'` and no placement, reached from `Cmd/Ctrl+T`
+(`attachAddrbarKeybinding` → `requestAddrbarOpen('newTab')`, which never asks the
+sidebar row), the "New tab" item of the sidebar New menu and of the tab-list context
+menu (`handleSidebarContextMenuTitle`, item `new-tab`), and the `BENTO_OPEN_ADDRBAR`
+title whose payload is missing or does not decode. Every other open keeps its motion:
+the centered current-tab opens (`Cmd/Ctrl+L` or `Cmd/Ctrl+E` with no sidebar row on
+screen, the native-urlbar fallback) fade in on chrome's host fade, and the anchored
+opens grow ([address-entry.md](address-entry.md#open-request-cmdl-and-cmde)). The
+command palette's "New tab" command and the context menu's "New tab below" create
+a tab directly (`tab/create`) and open no palette.
+
+- Chrome: `revealPendingAddrbar` sets the host's `opacity: 1` with an inline
+  `transition: none`, commits it with a layout read, and puts the host's previous
+  transition (`ADDRBAR_HOST_TRANSITION`) back. The opacity is already 1 when the
+  transition returns, so nothing starts. Nothing waits on the fade-in.
+- Shell: `AddressBar.tsx` adds `bento-address-bar__popup--instant` to the dialog for
+  the same open (`mode === 'newTab' && !placement`), and `AddressBar.css` holds the
+  Mux popup at `opacity: 1 !important` with `transition: none`. Mux's modal entry
+  runs only on the first open of the document (the popup stays mounted) and writes
+  the popup's opacity inline from script, so only `!important` overrides it; its
+  scale and offset never show on the centered popup, whose transform Bento replaces.
+  The backdrop is transparent with no transition in every mode, and the results fade
+  belongs to the anchored grow.
+- The close is unchanged: `hideAddrbar` sets opacity 0 and the host fades out on
+  `ADDRBAR_HOST_TRANSITION`.
+
+Pitfall: do not leave `transition: none` on the host after an instant reveal.
+`hideAddrbar` fades on the host's inline transition and `hideOverlayHostAfterFade`
+measures it (`afterMotion` with an opacity filter), so with `none` the close would
+end in one step with no fade.
+
+Manual check: `Cmd/Ctrl+T` shows the palette in the first frame, with no fade, on the
+first open after launch and on later ones; Esc fades it out; `Cmd/Ctrl+L` with the
+sidebar expanded still grows from the address row, and with the sidebar collapsed
+still fades in.
+
 The overlay uses the same shell-to-tools port as the rest of Bento. Query
 actions use `addrbar/query`; `addrbar/results` echoes both query and opaque
 request id. The store accepts only the latest registered pair. Empty queries

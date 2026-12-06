@@ -70,6 +70,17 @@ html[data-bento-address-bar='true'] #root {
   transform: translateX(-50%);
 }
 
+/* The centered new-tab palette (Cmd+T) appears at once, as chrome shows its host with no fade
+ * (revealPendingAddrbar). Mux's one-time entry writes the popup's opacity inline from script on
+ * the first open, so only `!important` keeps it at 1; the popup's scale and offset never show
+ * here, since the transform above replaces Mux's. The backdrop is transparent with no transition
+ * in every mode, and the results fade belongs to the anchored grow only. */
+.muxui-command-palette__backdrop.bento-address-bar__backdrop
+  .muxui-command-palette__popup:has(.bento-address-bar__popup--instant) {
+  opacity: 1 !important;
+  transition: none;
+}
+
 /* The anchored popup's box, defined once for the popup and its shadow: chrome's placement size
  * (inline custom properties on the backdrop), capped by the room left in the window. Chrome places
  * the popup once, at open, and does not place it again when the window changes under it, so a

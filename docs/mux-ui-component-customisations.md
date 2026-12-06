@@ -371,7 +371,11 @@ below the placement's height that the shadow is sized from) with a width and hei
 `--bento-address-bar-anchor-margin` at the right and bottom, equal to chrome's
 `ADDRBAR_ANCHOR_MARGIN_PX`), and no `box-shadow` of its own, because the grow's `clip-path`
 would cut it; a `bento-address-bar__shadow` sibling draws the elevation and scales from the
-row's box with the clip, both from the popup's measured size. Its radius is not overridden: it keeps Mux's `shape-overlay-radius`, the same as
+row's box with the clip, both from the popup's measured size. The centered new-tab open
+(Cmd+T) adds `bento-address-bar__popup--instant`; its popup (unlayered,
+`:has(.bento-address-bar__popup--instant)` scope) takes `opacity: 1 !important` and
+`transition: none`, so Mux's one-time entry fade does not run there and the open shows at once.
+Its radius is not overridden: it keeps Mux's `shape-overlay-radius`, the same as
 the command palette and the centered address popup, and the shadow sibling sets the same
 token. The row's `--bento-sidebar-address-field-radius` reaches the popup only as the registered
 `<length>` `--bento-address-bar-grow-from-radius`, which the grow reads as px for its
