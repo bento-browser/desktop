@@ -18,7 +18,6 @@ import { copyFile, mkdir } from 'node:fs/promises';
 import { stripContrastMore } from './contrast-more.mjs';
 import { moduleIdentityGuard } from './module-identity-guard';
 import { pruneMuxCss } from './mux-css-prune';
-import { muxSubstrateSplit } from './mux-substrate-split';
 import { muxLocalViteConfig, muxSourcePlugin, resolveMuxLocal } from './muxui-local.mjs';
 import { panelNewtabCss } from './panel-newtab-css';
 import { woff2Fonts } from './woff2-fonts';
@@ -67,7 +66,6 @@ const shellConfig = defineConfig(({ mode }) => ({
     copyChromeBridgeExperiment(),
     woff2Fonts(),
     pruneMuxCss(),
-    muxSubstrateSplit(),
     panelNewtabCss(BUILD_TARGET),
     moduleIdentityGuard(),
     muxSourcePlugin(muxLocal, resolve(__dirname, '../../node_modules/@muxui/react/package.json')),
