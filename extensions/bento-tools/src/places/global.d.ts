@@ -50,12 +50,15 @@ export interface PlacesUrlMeta {
 }
 
 /** What `bentoPlaces.paste` did: the GUIDs it copied, moved or created, the clipboard addresses
- * it could not read (at most 20, each at most 100 characters), whether it moved a cut, and the
- * undo step it added (null without one). */
+ * it could not read (at most 20, each at most 100 characters), whether it moved a cut, whether
+ * that cut is off the clipboard now (`cleared`: decided from the same clipboard snapshot the
+ * paste read, so a cut made during the paste stays), and the undo step it added (null without
+ * one). */
 export interface PlacesPasteResult {
   guids: string[];
   invalid: string[];
   cut: boolean;
+  cleared: boolean;
   undoId: number | null;
 }
 
@@ -128,13 +131,15 @@ declare global {
       /** A name another tag has merges the two; a change of case only retitles the tag. */
       renameTag(from: string, to: string): Promise<void>;
       /** Replaces `previous` (when it is a keyword of `url`) with `keyword`; null removes it.
-       * Always pass all four: with fewer, the schema's optional matching shifts them. */
+       * Refused for a keyword another address has. Resolves to a removed keyword Undo will not
+       * put back (one beyond Latin-1), or null. Always pass all four: with fewer, the schema's
+       * optional matching shifts them. */
       setKeyword(
         guid: string,
         url: string,
         keyword: string | null,
         previous: string | null,
-      ): Promise<void>;
+      ): Promise<string | null>;
       /** Undoes the top step, only while it is `expectId` when that is given. */
       undo(expectId: number | null): Promise<boolean>;
       redo(): Promise<boolean>;
@@ -163,7 +168,8 @@ declare global {
       /** Shows the restore dialog over `windowId` and checks the file is a bookmarks backup. */
       chooseRestoreFile(windowId: number): Promise<PlacesRestoreChoice>;
       /** Replaces every bookmark; rejects unless `confirmed` is true. `backupName` names an
-       * automatic backup, `fileToken` a file `windowId` picked. Always pass all four. */
+       * automatic backup, `fileToken` a file `windowId` picked. `busy` while another restore
+       * runs; `failed` puts back the bookmarks there were. Always pass all four. */
       restore(
         confirmed: boolean,
         backupName: string | null,
@@ -172,7 +178,7 @@ declare global {
       ): Promise<PlacesFileOutcome>;
       /** Firefox's automatic backups, newest first. */
       listBackups(): Promise<BookmarksBackup[]>;
-      /** Firefox's "Import Data from Another Browser" wizard. */
+      /** Firefox's "Import Data from Another Browser" wizard, as a dialog over the window's tab. */
       openMigrationWizard(windowId: number): Promise<void>;
       onChanged: WebExtEvent<(event: PlacesChangeEvent) => void>;
     };

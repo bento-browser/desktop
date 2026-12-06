@@ -2,9 +2,17 @@
 // after its private-window check, so nothing here runs for a private window. The wire validator
 // has already checked every field. What only the Bookmarks manager sends (its edits beyond the
 // star panel's, undo and redo, its clipboard, layout and file actions) is refused while the
-// manager is off, also when it arrives late (a refused file action answers `failed`).
+// manager is off, also when it arrives late (a refused file action answers `failed`); the store
+// checks again when a queued write runs. What an action has to say (it failed, was refused, or
+// did less than asked) goes back to the window that sent it as `bookmarks/notice`.
 import type { Action, BookmarksFileOperation, BookmarksOpenTarget, Event } from '@shared/protocol';
-import type { FileReply, OpenSource, PlacesBookmarksStore, UrlSink } from './PlacesBookmarksStore';
+import type {
+  ActionNotice,
+  FileReply,
+  OpenSource,
+  PlacesBookmarksStore,
+  UrlSink,
+} from './PlacesBookmarksStore';
 
 export type BookmarksAction = Extract<Action, { type: `bookmarks/${string}` }>;
 
@@ -38,6 +46,11 @@ const MANAGER_ONLY: ReadonlySet<BookmarksAction['type']> = new Set<BookmarksActi
   'bookmarks/listBackups',
   'bookmarks/importFromBrowser',
 ]);
+
+/** Whether only the Bookmarks manager sends `type`. */
+export function isManagerOnly(type: string): boolean {
+  return MANAGER_ONLY.has(type as BookmarksAction['type']);
+}
 
 /** What a file action is answered under, or null for any other action. */
 function fileRequest(
@@ -105,10 +118,16 @@ const sourceOf = (action: { parentGuid?: string; guids?: string[] }): OpenSource
 export function handleBookmarksAction(action: BookmarksAction, ctx: BookmarksActionContext): void {
   const { bookmarks, reply } = ctx;
   const fileReply: FileReply = (result) => reply({ type: 'bookmarks/fileResult', result });
+  const tell = (notice: ActionNotice) => {
+    if (notice) reply({ type: 'bookmarks/notice', notice: { action: action.type, ...notice } });
+  };
   if (MANAGER_ONLY.has(action.type) && !ctx.managerEnabled()) {
     console.warn('[bento-tools] bookmarks: refused while the manager is off:', action.type);
     const file = fileRequest(action);
     if (file) fileReply({ ...file, outcome: 'failed' });
+    else if (action.type !== 'bookmarks/clipboard/refresh') {
+      tell({ failed: true, message: 'the Bookmarks manager is off' });
+    }
     return;
   }
   switch (action.type) {
@@ -118,58 +137,60 @@ export function handleBookmarksAction(action: BookmarksAction, ctx: BookmarksAct
         .then((snapshot) => reply({ type: 'bookmarks/snapshot', snapshot }));
       return;
     case 'bookmarks/create':
-      void bookmarks.create(action);
+      void bookmarks.create(action).then(tell);
       return;
     case 'bookmarks/update':
-      void bookmarks.update(action);
+      void bookmarks.update(action).then(tell);
       return;
     case 'bookmarks/move':
-      void bookmarks.move(action);
+      void bookmarks.move(action).then(tell);
       return;
     case 'bookmarks/remove':
-      void bookmarks.remove(action);
+      void bookmarks.remove(action).then(tell);
       return;
     case 'bookmarks/setTags':
-      void bookmarks.setTags(action);
+      void bookmarks.setTags(action).then(tell);
       return;
     case 'bookmarks/tag':
-      void bookmarks.tag(action);
+      void bookmarks.tag(action).then(tell);
       return;
     case 'bookmarks/untag':
-      void bookmarks.untag(action);
+      void bookmarks.untag(action).then(tell);
       return;
     case 'bookmarks/renameTag':
-      void bookmarks.renameTag(action);
+      void bookmarks.renameTag(action).then(tell);
       return;
     case 'bookmarks/setKeyword':
-      void bookmarks.setKeyword(action);
+      void bookmarks.setKeyword(action).then(tell);
       return;
     case 'bookmarks/sortByName':
-      void bookmarks.sortByName(action);
+      void bookmarks.sortByName(action).then(tell);
       return;
     case 'bookmarks/undo':
-      void bookmarks.undo(action);
+      void bookmarks.undo(action).then(tell);
       return;
     case 'bookmarks/redo':
-      void bookmarks.redo();
+      void bookmarks.redo().then(tell);
       return;
     case 'bookmarks/setDefaultFolder':
-      void bookmarks.setDefaultFolder(action);
+      void bookmarks.setDefaultFolder(action).then(tell);
       return;
     case 'bookmarks/setViewMode':
-      void bookmarks.setViewMode(action);
+      void bookmarks.setViewMode(action).then(tell);
       return;
     case 'bookmarks/setListColumns':
-      void bookmarks.setListColumns(action);
+      void bookmarks.setListColumns(action).then(tell);
       return;
     case 'bookmarks/setSort':
-      void bookmarks.setSort(action);
+      void bookmarks.setSort(action).then(tell);
       return;
     case 'bookmarks/open':
-      void bookmarks.open(action.guid, sinkFor(action, ctx, action.background === true));
+      void bookmarks.open(action.guid, sinkFor(action, ctx, action.background === true)).then(tell);
       return;
     case 'bookmarks/openAll':
-      void bookmarks.openAll(sourceOf(action), sinkFor(action, ctx), action.confirmed === true);
+      void bookmarks
+        .openAll(sourceOf(action), sinkFor(action, ctx), action.confirmed === true)
+        .then(tell);
       return;
     case 'bookmarks/prepareOpen':
       void bookmarks.prepareOpen(action.requestId, sourceOf(action), (prepared) =>
@@ -177,19 +198,19 @@ export function handleBookmarksAction(action: BookmarksAction, ctx: BookmarksAct
       );
       return;
     case 'bookmarks/saveTabs':
-      void bookmarks.saveTabs(action);
+      void bookmarks.saveTabs(action).then(tell);
       return;
     case 'bookmarks/favicons/request':
       void bookmarks.requestFavicons(action.urls, reply);
       return;
     case 'bookmarks/copy':
-      void bookmarks.copy(action);
+      void bookmarks.copy(action).then(tell);
       return;
     case 'bookmarks/cut':
-      void bookmarks.cut(action);
+      void bookmarks.cut(action).then(tell);
       return;
     case 'bookmarks/paste':
-      void bookmarks.paste(action);
+      void bookmarks.paste(action).then(tell);
       return;
     case 'bookmarks/clipboard/refresh':
       void bookmarks.refreshClipboard();
@@ -213,7 +234,7 @@ export function handleBookmarksAction(action: BookmarksAction, ctx: BookmarksAct
       void bookmarks.listBackups(action.requestId, fileReply);
       return;
     case 'bookmarks/importFromBrowser':
-      void bookmarks.importFromBrowser(ctx.windowId);
+      void bookmarks.importFromBrowser(ctx.windowId).then(tell);
       return;
     default: {
       const unhandled: never = action;

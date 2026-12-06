@@ -1,6 +1,6 @@
 'use strict';
 
-/* globals Cc, ChromeUtils, Ci, ExtensionAPI, ExtensionCommon, IOUtils, PathUtils, Services */
+/* globals Cc, ChromeUtils, Ci, ExtensionAPI, ExtensionCommon, IOUtils, PathUtils, Services, XPCOMUtils */
 
 // The experiments of one add-on load into one shared scope, where top-level const and let names
 // collide, so this file keeps its names inside a function (as bento-tab-state does).
@@ -28,6 +28,9 @@
     MigrationUtils: 'moz-src:///browser/components/migration/MigrationUtils.sys.mjs',
     PrivateBrowsingUtils: 'resource://gre/modules/PrivateBrowsingUtils.sys.mjs',
   });
+  // The ext-*.js sandbox an experiment runs in has none of the web globals (ExtensionCommon's
+  // _createExtGlobal), so URL comes the way Firefox's own ext-toolkit.js gets it.
+  XPCOMUtils.defineLazyGlobalGetters(lazy, ['URL']);
 
   // These caps repeat BOOKMARK_LIMITS in extensions/_shared/protocol.ts (this file cannot import
   // it); the wire validator holds callers to the same numbers.
@@ -127,9 +130,9 @@
       fail(`url must be a string of 1 to ${MAX_URL_LENGTH} characters`);
     }
     try {
-      return new URL(url).href;
+      return new lazy.URL(url).href;
     } catch {
-      return fail('url is not a valid URL');
+      return fail('the address is not a valid URL');
     }
   }
 
@@ -397,17 +400,28 @@
 
   async function createNode(raw) {
     if (!raw || typeof raw !== 'object') fail('info must be an object');
-    const tags = raw.tags == null ? undefined : normalizeTags(raw.tags);
+    const typed = raw.tags == null ? undefined : normalizeTags(raw.tags);
     const keyword = raw.keyword == null ? undefined : normalizeNewKeyword(raw.keyword);
-    if (raw.type !== 'bookmark' && (tags?.length || keyword))
+    if (raw.type !== 'bookmark' && (typed?.length || keyword))
       fail('only a bookmark has tags or a keyword');
     await requireTarget(raw.parentGuid);
+    // A tag other URLs carry keeps its spelling: the undo of a new bookmark tagged `WORK` would
+    // otherwise untag the URLs that had `work`.
+    const tags = typed?.length ? await storedSpellings(typed) : typed;
     const created = creation({ ...raw, tags });
     if (!keyword) return created.transact();
+    const href = requireUrl(raw.url);
+    // The address already has the keyword: the new bookmark shares it.
+    if (await requireKeywordFree(keyword, href)) return created.transact();
     // Places keeps one keyword per URL and POST data, so a new keyword replaces the URL's keyword
-    // without POST data. Naming that one as oldKeyword makes the undo put it back.
-    const replaced = (await keywordsOf(requireUrl(raw.url))).find((entry) => !entry.postData);
-    if (replaced?.keyword === keyword) return created.transact();
+    // without POST data. Naming that one as oldKeyword makes the undo put it back, which Places
+    // cannot do for a keyword beyond Latin-1, so that one must go first, from the inspector.
+    const replaced = (await keywordsOf(href)).find((entry) => !entry.postData);
+    if (replaced && !isLatin1(replaced.keyword)) {
+      fail(
+        `the address has the keyword “${replaced.keyword}”, which Undo could not put back; remove it first`,
+      );
+    }
     const edit = replaced ? { keyword, oldKeyword: replaced.keyword } : { keyword };
     const [guid] = await PT().batch(
       [created, (results) => PT().EditKeyword({ guid: results[0], ...edit })],
@@ -438,16 +452,32 @@
   }
 
   // A new address moves the old one's keywords to it, and Places then deletes the keywords the new
-  // address had (PlacesUtils.keywords.reassign); EditUrl's undo moves the moved ones back but
-  // cannot bring those back. So a change between two addresses that both have keywords is refused.
+  // address had (PlacesUtils.keywords.reassign); EditUrl's undo moves the keywords the new address
+  // then holds back to the old one, its own included. So no address change may land on an address
+  // that has keywords.
+  async function requireNoKeywords(url) {
+    if ((await keywordsOf(url)).length) {
+      fail('that address has keywords of its own, which the change would move or delete');
+    }
+  }
+
   async function requireKeywordsKept(guid, url) {
     const item = await lazy.PlacesUtils.bookmarks.fetch(guid);
     const from = hrefOf(item?.url);
     if (!from || from === url) return;
-    const [moving, losing] = await Promise.all([keywordsOf(from), keywordsOf(url)]);
-    if (moving.length && losing.length) {
-      fail('the new address has keywords of its own, which the change would delete');
+    await requireNoKeywords(url);
+  }
+
+  // A keyword names one address. Giving it to `href` while another address has it would move it
+  // there, and an undo would then delete it from both, so that is refused. Resolves to whether
+  // `href` already has it.
+  async function requireKeywordFree(keyword, href) {
+    const holder = await lazy.PlacesUtils.keywords.fetch(keyword);
+    if (!holder) return false;
+    if (hrefOf(holder.url) !== href) {
+      fail(`the keyword “${keyword}” belongs to another address; remove it there first`);
     }
+    return true;
   }
 
   async function editNode(guid, changes) {
@@ -573,7 +603,7 @@
 
   // A place: query with every `tag` parameter that names `oldTag` in any case set to `tag`, or
   // null when it names none. The other parameters keep their text. Parsed by hand: the
-  // experiment's global has URL (ext-toolkit.js) but no URLSearchParams.
+  // experiment's global has no URLSearchParams.
   function retaggedQuery(href, oldTag, tag) {
     if (typeof href !== 'string' || !href.startsWith('place:')) return null;
     const key = lower(oldTag);
@@ -599,6 +629,7 @@
     for (const row of rows) {
       const url = retaggedQuery(row.getResultByName('url'), oldTag, tag);
       if (!url) continue;
+      await requireNoKeywords(url);
       const guid = row.getResultByName('guid');
       transactions.push(PT().EditUrl({ guid, url }));
       if (lower(row.getResultByName('title') ?? '') === lower(oldTag)) {
@@ -660,21 +691,40 @@
   // Replaces one keyword of the bookmark's URL: `previous` when it is one of them, else adds one.
   // Places' EditKeyword keeps the replaced keyword's POST data; '' removes `previous`. `previous`
   // is not held to the rules for a new keyword, so one Places took before can still go.
+  //
+  // EditKeyword's undo puts `previous` back, and Places throws putting back a keyword beyond
+  // Latin-1 (see isLatin1), which clears the whole undo history. Such a `previous` is removed
+  // outside the step instead, so Undo skips it. Resolves to that keyword, for the view to say
+  // Undo will not bring it back, or null.
   async function setKeyword(guid, url, rawKeyword, rawPrevious) {
     requireGuid(guid);
     const href = requireUrl(url);
     const keyword = rawKeyword == null ? '' : normalizeNewKeyword(rawKeyword);
     let previous =
       rawPrevious == null ? '' : normalizeKeyword(rawPrevious, MAX_EXISTING_KEYWORD_LENGTH);
+    let entry = null;
     if (previous) {
       // EditKeyword moves the new keyword to whatever URL `previous` names, so it must be this one.
-      const entry = await lazy.PlacesUtils.keywords.fetch(previous);
+      entry = await lazy.PlacesUtils.keywords.fetch(previous);
       if (hrefOf(entry?.url) !== href) previous = '';
     }
-    if (keyword === previous) return;
+    if (keyword === previous) return null;
+    if (keyword && (await requireKeywordFree(keyword, href))) {
+      fail(`the address already has the keyword “${keyword}”`);
+    }
+    if (previous && !isLatin1(previous)) {
+      await lazy.PlacesUtils.keywords.remove(previous);
+      if (keyword) {
+        const params = { guid, keyword };
+        if (entry.postData) params.postData = entry.postData;
+        await PT().EditKeyword(params).transact();
+      }
+      return previous;
+    }
     const params = { guid, keyword };
     if (previous) params.oldKeyword = previous;
     await PT().EditKeyword(params).transact();
+    return null;
   }
 
   // Undo history entries keep their identity while they move between the undo and redo sides,
@@ -783,9 +833,10 @@
 
   // Puts a keyword back on a URL when no URL holds it now and the URL has no keyword for its POST
   // data (Places would otherwise take it from the other URL, or drop the URL's other one).
+  // A keyword beyond Latin-1 is skipped: Places throws reporting it after writing it.
   async function putBackKeyword(url, { keyword, postData }) {
     const { keywords } = lazy.PlacesUtils;
-    if (await keywords.fetch(keyword)) return;
+    if (!isLatin1(keyword) || (await keywords.fetch(keyword))) return;
     const current = await keywordsOf(url);
     if (current.some((entry) => (entry.postData ?? '') === (postData ?? ''))) return;
     await keywords.insert(postData ? { keyword, url, postData } : { keyword, url });
@@ -1109,31 +1160,45 @@
     }
   }
 
-  // One flavour of the clipboard as text, null when it has none.
-  function clipboardText(type) {
+  // One read of the clipboard: every flavour of `types` it holds, read from the same snapshot, and
+  // whether the clipboard still holds that snapshot (`valid`). Anything set since, by Bento, the
+  // Library or another app, ends it, the same data again included. A plain getData fills only the
+  // first flavour it finds, so separate reads could mix two clipboards. Null when it cannot be read.
+  function clipboardSnapshot(types) {
+    let snapshot;
     try {
-      const xferable = newTransferable();
-      xferable.addDataFlavor(type);
-      Services.clipboard.getData(xferable, kGlobalClipboard());
-      const value = {};
-      xferable.getTransferData(type, value);
-      return value.value.QueryInterface(Ci.nsISupportsString).data;
+      snapshot = Services.clipboard.getDataSnapshotSync(types, kGlobalClipboard());
     } catch {
       return null;
     }
+    const held = new Set(snapshot.flavorList);
+    return {
+      // One flavour as text, null when the snapshot has none (or no longer holds).
+      text(type) {
+        if (!held.has(type)) return null;
+        try {
+          const xferable = newTransferable();
+          xferable.addDataFlavor(type);
+          snapshot.getDataSync(xferable);
+          const value = {};
+          xferable.getTransferData(type, value);
+          return value.value.QueryInterface(Ci.nsISupportsString).data;
+        } catch {
+          return null;
+        }
+      },
+      get valid() {
+        return snapshot.valid;
+      },
+    };
   }
 
   // "cut" only for a cut made in this profile; anything else pastes as a copy (the Library's
   // clipboardAction, except that an unknown action is a copy too).
-  function clipboardAction() {
-    const [action, owner] = (clipboardText(ACTION_FLAVOR) ?? '').split(',');
+  function clipboardAction(snapshot) {
+    const [action, owner] = (snapshot.text(ACTION_FLAVOR) ?? '').split(',');
     return action === 'cut' && owner === profileName() ? 'cut' : 'copy';
   }
-
-  // What names a cut on the clipboard: its action and its Places nodes. A cut by the Library
-  // has no owner here, so this is compared rather than the owner.
-  const cutOnClipboard = () =>
-    `${clipboardText(ACTION_FLAVOR)}\n${clipboardText(lazy.PlacesUtils.TYPE_X_MOZ_PLACE)}`;
 
   // After a cut is pasted: a placeholder flavour, since an empty transferable can crash.
   function clearClipboard() {
@@ -1144,7 +1209,7 @@
 
   const parses = (url) => {
     try {
-      new URL(url);
+      new lazy.URL(url);
       return true;
     } catch {
       return false;
@@ -1186,26 +1251,23 @@
 
   const shownInvalid = (text) => String(text ?? '').slice(0, MAX_INVALID_LENGTH);
 
-  // The clipboard as checked transfer items, best flavour first, and what could not be read.
-  function readClipboard() {
+  // The flavours a paste reads, best first.
+  const readFlavors = () => {
     const PU = lazy.PlacesUtils;
-    const xferable = newTransferable();
-    for (const type of [PU.TYPE_X_MOZ_PLACE, PU.TYPE_X_MOZ_URL, PU.TYPE_PLAINTEXT]) {
-      xferable.addDataFlavor(type);
-    }
-    let blob;
+    return [PU.TYPE_X_MOZ_PLACE, PU.TYPE_X_MOZ_URL, PU.TYPE_PLAINTEXT];
+  };
+
+  // The snapshot's best flavour as checked transfer items, and what could not be read.
+  function readClipboard(snapshot) {
+    const PU = lazy.PlacesUtils;
+    let blob = null;
     let type;
-    try {
-      Services.clipboard.getData(xferable, kGlobalClipboard());
-      const data = {};
-      const flavor = {};
-      xferable.getAnyTransferData(flavor, data);
-      blob = data.value.QueryInterface(Ci.nsISupportsString).data;
-      type = flavor.value;
-    } catch {
-      // Nothing in a flavour paste reads.
-      return { items: [], invalid: [] };
+    for (type of readFlavors()) {
+      blob = snapshot.text(type);
+      if (blob !== null) break;
     }
+    // Nothing in a flavour paste reads.
+    if (blob === null) return { items: [], invalid: [] };
     if (typeof blob !== 'string' || blob.length > MAX_CLIPBOARD_LENGTH) {
       return fail('the clipboard holds too much to paste');
     }
@@ -1230,8 +1292,8 @@
   }
 
   // Pastes into the folder at `index` (-1 appends). Resolves to the GUIDs pasted (copied, moved or
-  // created), the addresses that could not be read, whether it was a cut, and the paste's undo
-  // step (null without one).
+  // created), the addresses that could not be read, whether it was a cut, whether that cut is now
+  // off the clipboard (`cleared`), and the paste's undo step (null without one).
   async function paste(parentGuid, rawIndex) {
     const { bookmarks } = lazy.PlacesUtils;
     requireGuid(parentGuid, 'parentGuid');
@@ -1243,21 +1305,24 @@
     if (folder?.type !== bookmarks.TYPE_FOLDER || folder.parentGuid === bookmarks.tagsGuid) {
       fail('the paste target must be an existing folder');
     }
-    const action = clipboardAction();
-    const { items, invalid } = readClipboard();
-    if (!items.length) return { guids: [], invalid, cut: false, undoId: null };
+    const nothing = { guids: [], invalid: [], cut: false, cleared: false, undoId: null };
+    const snapshot = clipboardSnapshot([ACTION_FLAVOR, ...readFlavors()]);
+    if (!snapshot) return nothing;
+    const action = clipboardAction(snapshot);
+    const { items, invalid } = readClipboard(snapshot);
+    if (!items.length) return { ...nothing, invalid };
     // A cut item without a GUID cannot move; the Library's Move would fail for every item.
     const cut = action === 'cut' && items.every((item) => item.itemGuid);
-    const held = cut ? cutOnClipboard() : null;
     const insertionPoint = { isTag: false, guid: parentGuid, getIndex: async () => index };
     const { result: pasted, undoId } = await newStep(() =>
       lazy.PlacesUIUtils.handleTransferItems(items, insertionPoint, !cut, null),
     );
     const guids = (pasted ?? []).filter(isGuid);
-    // A cut pastes once: after it moved something, and only while the clipboard still holds it
-    // (anything copied during a slow paste stays).
-    if (cut && guids.length && cutOnClipboard() === held) clearClipboard();
-    return { guids, invalid, cut, undoId };
+    // A cut pastes once: after it moved something, and only while the clipboard still holds the
+    // snapshot it was read from (anything set during a slow paste stays, the same cut again too).
+    const cleared = cut && guids.length > 0 && snapshot.valid;
+    if (cleared) clearClipboard();
+    return { guids, invalid, cut, cleared, undoId };
   }
 
   function canPaste() {
@@ -1277,9 +1342,10 @@
   const RESTORE_FILTER = '*.json;*.jsonlz4';
   // The largest file an import or restore reads.
   const MAX_IMPORT_BYTES = 256 * 1024 * 1024;
-  // The most nodes a backup may hold, and the most extra keywords a restore puts back.
+  // The most nodes a backup may hold, and the most extra keywords it may keep. A backup with more
+  // keywords fails, and a file with more is not taken for a backup: none is dropped silently.
   const MAX_BACKUP_NODES = 1_000_000;
-  const MAX_BACKUP_KEYWORDS = 10_000;
+  const MAX_BACKUP_KEYWORDS = 100_000;
   // The roots a backup names by `root` when it has no GUID (BookmarkJSONUtils' fixupRootFolderGuid).
   const BACKUP_ROOT_NAMES = {
     bookmarksMenuFolder: 'menuGuid',
@@ -1288,6 +1354,8 @@
     mobileFolder: 'mobileGuid',
   };
   let dialogOpen = false;
+  // A restore replaces every bookmark; a second one waits for nothing and is refused.
+  let replacing = false;
 
   // A string of the Library's prompts (browser/placesPrompts.ftl), '' when it cannot be read.
   function promptText(id) {
@@ -1399,9 +1467,24 @@
     return found;
   }
 
-  // Firefox's backup, with every keyword of a URL that has several kept under `bento.keywords` on
-  // the root object. BookmarkJSONUtils reads only the root's children, so plain Firefox restores
-  // the file as its own; a Bento restore puts the extra keywords back.
+  // Turns Firefox's JSON backup at `path` (plain JSON, as Firefox writes it) into Bento's: every
+  // keyword of a URL that has several kept under `bento.keywords` on the root object, which
+  // BookmarkJSONUtils ignores (it reads only the root's children), so plain Firefox restores the
+  // file as its own and a Bento restore puts the extra keywords back. A name ending in `jsonlz4` is
+  // compressed, since Firefox and Bento decompress exactly those; anything else stays plain JSON.
+  async function finishBackup(path) {
+    const root = JSON.parse(await IOUtils.readUTF8(path));
+    const keywords = await extraKeywordsOf(root);
+    if (keywords.length > MAX_BACKUP_KEYWORDS) {
+      fail(`a backup keeps at most ${MAX_BACKUP_KEYWORDS} extra keywords`);
+    }
+    const compress = path.endsWith('jsonlz4');
+    if (!keywords.length && !compress) return;
+    if (keywords.length) root.bento = { keywords };
+    await IOUtils.writeUTF8(path, JSON.stringify(root), { compress, tmpPath: `${path}.tmp` });
+  }
+
+  // The Library's Backup: Firefox also keeps a compressed copy among its automatic backups.
   async function backup(win) {
     const path = await pickFile(win, {
       title: 'places-bookmarks-backup-title',
@@ -1415,11 +1498,7 @@
     if (path === 'busy') return path;
     return runOnFile('backup', async () => {
       await lazy.PlacesBackups.saveBookmarksToJSONFile(path);
-      const root = JSON.parse(await IOUtils.readUTF8(path));
-      const keywords = await extraKeywordsOf(root);
-      if (!keywords.length) return;
-      root.bento = { keywords };
-      await IOUtils.writeUTF8(path, JSON.stringify(root), { tmpPath: `${path}.tmp` });
+      await finishBackup(path);
     });
   }
 
@@ -1437,44 +1516,50 @@
     return name ? bookmarks[name] : undefined;
   }
 
-  // Whether parsed JSON is a backup BookmarkJSONUtils restores: a root holding at least one of the
-  // four user roots, and under those only folders, separators and bookmarks with an address.
-  // BookmarkJSONUtils removes every bookmark first and skips what it does not recognise, so any
-  // other JSON file would erase the collection and import nothing. An empty backup is one.
-  function isPlacesBackup(root) {
+  // The bookmarks in parsed JSON that is a backup BookmarkJSONUtils restores, or -1 for anything
+  // else: a backup is a root holding at least one of the four user roots, and under those only
+  // folders, separators and bookmarks with an address. BookmarkJSONUtils removes every bookmark
+  // first and skips what it does not recognise, so any other JSON file would erase the collection
+  // and import nothing. An empty backup is one, with 0.
+  function backupBookmarkCount(root) {
     const PU = lazy.PlacesUtils;
-    if (!isObject(root) || !Array.isArray(root.children)) return false;
+    if (!isObject(root) || !Array.isArray(root.children)) return -1;
+    const extra = root.bento?.keywords;
+    if (Array.isArray(extra) && extra.length > MAX_BACKUP_KEYWORDS) return -1;
     const roots = root.children.filter(
       (node) =>
         isObject(node) &&
         node.root !== 'tagsFolder' &&
         PU.bookmarks.userContentRoots.includes(backupRootGuid(node)),
     );
-    if (!roots.length) return false;
+    if (!roots.length) return -1;
     const pending = [...roots];
     let seen = 0;
+    let bookmarks = 0;
     while (pending.length) {
       const node = pending.pop();
-      if (!isObject(node) || ++seen > MAX_BACKUP_NODES) return false;
+      if (!isObject(node) || ++seen > MAX_BACKUP_NODES) return -1;
       if (node.type === PU.TYPE_X_MOZ_PLACE) {
-        if (typeof node.uri !== 'string' || !parses(node.uri)) return false;
+        if (typeof node.uri !== 'string' || !parses(node.uri)) return -1;
+        bookmarks++;
       } else if (
         node.type !== PU.TYPE_X_MOZ_PLACE_CONTAINER &&
         node.type !== PU.TYPE_X_MOZ_PLACE_SEPARATOR
       ) {
-        return false;
+        return -1;
       }
       if (node.children === undefined) continue;
-      if (!Array.isArray(node.children)) return false;
+      if (!Array.isArray(node.children)) return -1;
       pending.push(...node.children);
     }
-    return true;
+    return bookmarks;
   }
 
   const isBackupPath = (path) => /\.(json|jsonlz4)$/i.test(path);
 
-  // A backup file parsed, or null when it is not one. Read the way BookmarkJSONUtils reads it:
-  // decompressed only for the exact `jsonlz4` ending. Rejects when the file cannot be read.
+  // A backup file as { text, root, bookmarks } (its JSON, parsed, and how many bookmarks it holds),
+  // or null when it is not one. Read the way BookmarkJSONUtils reads it: decompressed only for the
+  // exact `jsonlz4` ending. Rejects when the file cannot be read.
   async function readBackup(path) {
     await checkImportFile(path);
     const text = await IOUtils.readUTF8(path, { decompress: path.endsWith('jsonlz4') });
@@ -1484,7 +1569,8 @@
     } catch {
       return null;
     }
-    return isPlacesBackup(root) ? root : null;
+    const bookmarks = backupBookmarkCount(root);
+    return bookmarks < 0 ? null : { text, root, bookmarks };
   }
 
   // One `bento.keywords` entry of a backup, checked as untrusted input, or null.
@@ -1508,7 +1594,7 @@
   async function putBackBackupKeywords(root) {
     const entries = root.bento?.keywords;
     if (!Array.isArray(entries)) return;
-    for (const raw of entries.slice(0, MAX_BACKUP_KEYWORDS)) {
+    for (const raw of entries) {
       const entry = backupKeywordOf(raw);
       if (!entry || !(await lazy.PlacesUtils.bookmarks.fetch({ url: entry.url }))) continue;
       await putBackKeyword(entry.url, entry);
@@ -1544,8 +1630,7 @@
 
   // Replaces every bookmark with a JSON backup: the automatic backup named `backupName`, or the
   // file `fileToken` names, picked by `windowId`. Refused unless `confirmed` is true: the view
-  // asks first, as the Library's "Revert Bookmarks" prompt does. The file is checked again just
-  // before; one that is not a backup changes nothing.
+  // asks first, as the Library's "Revert Bookmarks" prompt does. One restore at a time ('busy').
   async function restore(confirmed, backupName, fileToken, windowId) {
     if (confirmed !== true) fail('a restore replaces every bookmark and must be confirmed');
     let path;
@@ -1564,22 +1649,81 @@
       picked = null;
     }
     if (!isBackupPath(path)) return 'unsupportedFile';
-    let root;
+    if (replacing) return 'busy';
+    replacing = true;
     try {
-      root = await readBackup(path);
+      return await replaceWith(path);
+    } finally {
+      replacing = false;
+    }
+  }
+
+  // Puts the extra keywords of a restored backup back; a failure there leaves the bookmarks.
+  async function putBackKeywordsOf(root) {
+    try {
+      await putBackBackupKeywords(root);
+    } catch (err) {
+      console.error('bentoPlaces: putting back the keywords of a restore failed:', err);
+    }
+  }
+
+  // The restore itself. The file is read once, checked, and imported from a copy of those bytes,
+  // so what is restored is what was checked. Before anything is erased, the bookmarks there are
+  // saved to a safety backup in the profile folder. BookmarkJSONUtils erases first and then can
+  // skip every entry (a sole bookmark with a numeric title) or throw half way (tags that are an
+  // array): when the import throws, or brings back no bookmark from a file that has some, the
+  // safety backup goes back and the restore fails. The safety file is deleted once it is not
+  // needed, and kept (and named in the Browser Console) if putting it back fails too.
+  async function replaceWith(path) {
+    let backup;
+    try {
+      backup = await readBackup(path);
     } catch (err) {
       console.error('bentoPlaces: reading the restore file failed:', err);
       return 'failed';
     }
-    if (!root) return 'invalidFile';
-    return runOnFile('restore', async () => {
-      await lazy.BookmarkJSONUtils.importFromFile(path, { replace: true });
-      // Every step on the stack names nodes the restore replaced; undoing one would edit the new
-      // tree. The Library's Undo shares the stack and loses it too.
+    if (!backup) return 'invalidFile';
+    const stamp = `${Date.now()}`;
+    const staged = PathUtils.join(PathUtils.profileDir, `bento-restore-${stamp}.json`);
+    const safety = PathUtils.join(PathUtils.profileDir, `bento-restore-safety-${stamp}.json`);
+    const { BookmarkJSONUtils } = lazy;
+    try {
+      try {
+        await IOUtils.writeUTF8(staged, backup.text);
+        await BookmarkJSONUtils.exportToFile(safety);
+        await finishBackup(safety);
+      } catch (err) {
+        console.error('bentoPlaces: preparing the restore failed, nothing was changed:', err);
+        await IOUtils.remove(safety, { ignoreAbsent: true });
+        return 'failed';
+      }
+      let restored = -1;
+      try {
+        restored = await BookmarkJSONUtils.importFromFile(staged, { replace: true });
+      } catch (err) {
+        console.error('bentoPlaces: the restore failed:', err);
+      }
+      // Erasing may have happened either way. Every step on the undo stack names nodes the
+      // restore replaced; undoing one would edit the new tree. The Library's Undo loses it too.
       removedExtras.clear();
       await PT().clearTransactionsHistory();
-      await putBackBackupKeywords(root);
-    });
+      if (restored > 0 || (restored === 0 && backup.bookmarks === 0)) {
+        await putBackKeywordsOf(backup.root);
+        await IOUtils.remove(safety, { ignoreAbsent: true });
+        return 'done';
+      }
+      try {
+        await BookmarkJSONUtils.importFromFile(safety, { replace: true });
+        await putBackKeywordsOf(JSON.parse(await IOUtils.readUTF8(safety)));
+        await IOUtils.remove(safety, { ignoreAbsent: true });
+        console.error('bentoPlaces: the restore brought back no bookmark; the bookmarks are as before');
+      } catch (err) {
+        console.error(`bentoPlaces: putting the bookmarks back failed; they are saved in ${safety}:`, err);
+      }
+      return 'failed';
+    } finally {
+      await IOUtils.remove(staged, { ignoreAbsent: true }).catch(() => {});
+    }
   }
 
   // Firefox's automatic backups, newest first, as the Library's Restore menu lists them.
@@ -1599,10 +1743,13 @@
     );
   }
 
+  // As a dialog over the asking window's current tab (tabModal), never in about:preferences, which
+  // Firefox opens in the most recent window: that could be a private one.
   function openMigrationWizard(win) {
     const { MigrationUtils } = lazy;
     MigrationUtils.showMigrationWizard(win, {
       entrypoint: MigrationUtils.MIGRATION_ENTRYPOINTS.PLACES,
+      tabModal: true,
     });
   }
 
@@ -1696,9 +1843,11 @@
           },
 
           // `keyword` null removes `previous`. Callers pass all four arguments: with fewer, the
-          // schema would match a later optional parameter instead.
+          // schema would match a later optional parameter instead. Resolves to a keyword the
+          // change removed that Undo will not put back (one beyond Latin-1), or null. Refused for
+          // a keyword another address has, or one this address has already.
           async setKeyword(guid, url, keyword, previous) {
-            await setKeyword(guid, url, keyword, previous);
+            return setKeyword(guid, url, keyword, previous);
           },
 
           // Undoes the top step. With `expectId`, only while that step is the top one. Resolves to
@@ -1760,7 +1909,8 @@
             await copyNodes(guids, cut === true);
           },
 
-          // { guids, invalid, cut }: the Library's Paste into a folder, as one undo step.
+          // { guids, invalid, cut, cleared, undoId }: the Library's Paste into a folder, as one
+          // undo step.
           async paste(parentGuid, index) {
             return paste(parentGuid, index);
           },

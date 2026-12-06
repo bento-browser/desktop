@@ -965,6 +965,35 @@ describe('undo and redo', () => {
   });
 });
 
+describe('the manager switched off', () => {
+  it('refuses a queued write only the manager sends once the manager is off when it runs', async () => {
+    const fake = installFakePlaces();
+    let enabled = true;
+    const store = new PlacesBookmarksStore({
+      savedPanelsFolderGuid: () => null,
+      managerEnabled: () => enabled,
+    });
+    await store.init();
+    let finishCreate = () => {};
+    fake.bentoPlaces.create.mockImplementationOnce(
+      () => new Promise<string>((resolve) => (finishCreate = () => resolve('inserted____'))),
+    );
+    const create = store.create({ parentGuid: toolbar, nodeType: 'folder', title: 'F' });
+    const tag = store.tag({ urls: ['https://alpha.test/'], tags: ['x'] });
+    const update = store.update({ guid: ALPHA, title: 'A' });
+    await vi.advanceTimersByTimeAsync(0);
+    enabled = false;
+    finishCreate();
+
+    expect(await create).toBeNull();
+    expect(await tag).toEqual({ failed: true, message: 'the Bookmarks manager is off' });
+    // What the popup and the menus send still runs.
+    expect(await update).toBeNull();
+    expect(fake.bentoPlaces.tag).not.toHaveBeenCalled();
+    expect(fake.bentoPlaces.edit).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('visits and Mobile Bookmarks', () => {
   it('reads the visits with the tree and follows visits to bookmarked pages only', async () => {
     const fake = installFakePlaces();
@@ -1043,6 +1072,27 @@ describe('visits and Mobile Bookmarks', () => {
     expect(store.snapshot().visits).toEqual([
       { url: 'https://alpha.test/', visitCount: 3, lastVisitDate: 8 },
     ]);
+  });
+
+  it('keeps a visit Places reported while the first load read the preferences and clipboard', async () => {
+    const fake = installFakePlaces();
+    fake.state.visits = [{ url: 'https://alpha.test/', visitCount: 2, lastVisitDate: 5 }];
+    let finishClipboard = () => {};
+    fake.bentoPlaces.canPaste.mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => (finishClipboard = () => resolve(false))),
+    );
+    const store = new PlacesBookmarksStore({ savedPanelsFolderGuid: () => null });
+    const loading = store.init();
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Places has the visit by now, and reports it while the clipboard is read.
+    const visit = { url: 'https://alpha.test/', visitCount: 3, lastVisitDate: 8 };
+    fake.state.visits = [visit];
+    fake.placesChanged.fire({ kind: 'visit', ...visit });
+    finishClipboard();
+    await loading;
+
+    expect(store.snapshot().visits).toEqual([visit]);
   });
 
   it('reads the visits again when history is removed while the tree is being read', async () => {
@@ -1281,7 +1331,24 @@ describe('clipboard', () => {
     expect((await deltas()).at(-1)?.clipboard).toEqual({ canPaste: true, cut: [GAMMA, DESIGN] });
 
     // A paste that moved nothing leaves the cut where it is.
-    bentoPlaces.paste.mockResolvedValueOnce({ guids: [], invalid: [], cut: true, undoId: null });
+    bentoPlaces.paste.mockResolvedValueOnce({
+      guids: [],
+      invalid: [],
+      cut: true,
+      cleared: false,
+      undoId: null,
+    });
+    await store.paste({ parentGuid: unfiled, index: null });
+    expect(store.snapshot().clipboard.cut).toEqual([GAMMA, DESIGN]);
+
+    // A paste that moved a cut while the clipboard changed (the same nodes cut again) leaves it.
+    bentoPlaces.paste.mockResolvedValueOnce({
+      guids: [GAMMA, DESIGN],
+      invalid: [],
+      cut: true,
+      cleared: false,
+      undoId: null,
+    });
     await store.paste({ parentGuid: unfiled, index: null });
     expect(store.snapshot().clipboard.cut).toEqual([GAMMA, DESIGN]);
 
@@ -1289,10 +1356,12 @@ describe('clipboard', () => {
       guids: [GAMMA, DESIGN],
       invalid: [],
       cut: true,
+      cleared: true,
       undoId: null,
     });
     await store.paste({ parentGuid: unfiled, index: null, requestId: 'pasteReq0001' });
     expect(bentoPlaces.paste.mock.calls).toEqual([
+      [unfiled, -1],
       [unfiled, -1],
       [unfiled, -1],
     ]);
@@ -1307,6 +1376,7 @@ describe('clipboard', () => {
       guids: ['pasted000001'],
       invalid: ['nope'],
       cut: false,
+      cleared: false,
       undoId: null,
     });
     await store.paste({ parentGuid: DESIGN, index: 1, requestId: 'pasteReq0002' });

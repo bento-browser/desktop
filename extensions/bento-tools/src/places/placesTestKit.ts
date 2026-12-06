@@ -163,8 +163,16 @@ export function installFakePlaces(initial = { nodes: sampleTree(), tags: SAMPLE_
     untag: vi.fn<(urls: string[], tags: string[]) => Promise<void>>(async () => void step()),
     renameTag: vi.fn<(from: string, to: string) => Promise<void>>(async () => void step()),
     setKeyword: vi.fn<
-      (guid: string, url: string, keyword: string | null, previous: string | null) => Promise<void>
-    >(async () => void step()),
+      (
+        guid: string,
+        url: string,
+        keyword: string | null,
+        previous: string | null,
+      ) => Promise<string | null>
+    >(async () => {
+      step();
+      return null;
+    }),
     undo: vi.fn<(expectId: number | null) => Promise<boolean>>(async (expectId) => {
       const top = stack.undo.at(-1);
       if (top === undefined || (expectId !== null && top !== expectId)) return false;
@@ -200,7 +208,7 @@ export function installFakePlaces(initial = { nodes: sampleTree(), tags: SAMPLE_
       state.canPaste = true;
     }),
     paste: vi.fn<(parentGuid: string, index: number) => Promise<PlacesPasteResult>>(async () => {
-      return { guids: ['pasted000001'], invalid: [], cut: false, undoId: step() };
+      return { guids: ['pasted000001'], invalid: [], cut: false, cleared: false, undoId: step() };
     }),
     canPaste: vi.fn(async () => state.canPaste),
     exportHtml: vi.fn<(windowId: number) => Promise<PlacesFileOutcome>>(async () => 'done'),

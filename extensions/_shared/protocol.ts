@@ -655,7 +655,8 @@ export type Action =
       tags?: string[];
       keyword?: string;
     }
-  /** Title and address in one step. */
+  /** Title and address in one step. An address that has keywords is refused: Places would move
+   * them onto this bookmark's old address or delete them. */
   | { type: 'bookmarks/update'; guid: string; title?: string; url?: string }
   /** Move `guids` (in that order) into `parentGuid` at `index`; null appends. */
   | { type: 'bookmarks/move'; guids: string[]; parentGuid: string; index: number | null }
@@ -673,12 +674,14 @@ export type Action =
   | { type: 'bookmarks/renameTag'; from: string; to: string }
   /** Replace one keyword of the URL: `previous`, or the one `PlacesNode.keyword` shows when it is
    * absent. The new keyword keeps the replaced one's POST data; null removes it. A keyword maps
-   * to one URL, so one another URL had moves here. */
+   * to one URL, so one another URL has is refused (`bookmarks/notice`), as is one this URL has
+   * already. A replaced keyword beyond Latin-1 is removed outside the undo step, and the notice
+   * says Undo will not bring it back. */
   | { type: 'bookmarks/setKeyword'; url: string; keyword: string | null; previous?: string }
   /** Firefox's Sort by Name: within each run between separators, folders first, then by title. */
   | { type: 'bookmarks/sortByName'; parentGuid: string }
   /** Undo the top step of Firefox's undo stack. With `requestId`, only when that step is still
-   * the one the request made (the delete toast's Undo). */
+   * the one the request made. */
   | { type: 'bookmarks/undo'; requestId?: string }
   | { type: 'bookmarks/redo' }
   /** The folder new saves go to: Firefox's `browser.bookmarks.defaultLocation`. */
@@ -768,7 +771,9 @@ export type Action =
   /** Replace every bookmark with a JSON backup: `backup` names one of Firefox's automatic backups
    * (`BookmarksBackup.name`), `file` the token of a file this window picked with
    * `bookmarks/chooseRestoreFile` (exactly one of the two). The view must ask first; `confirmed`
-   * must be true or nothing happens. */
+   * must be true or nothing happens. One restore at a time (`busy`). A restore that throws, or
+   * brings back no bookmark from a backup that has some, puts back the bookmarks there were and
+   * answers `failed`. */
   | {
       type: 'bookmarks/restoreBackup';
       requestId: string;
@@ -779,8 +784,8 @@ export type Action =
   /** List Firefox's automatic backups, newest first, in a `bookmarks/fileResult`. */
   | { type: 'bookmarks/listBackups'; requestId: string }
   /** Open Firefox's migration wizard ("Import Data from Another Browser") with the Library's entry
-   * point: it opens in about:preferences in a tab of the front window, under the Bookmarks view,
-   * so the view closes after sending this. */
+   * point, as a dialog over the current tab of the window that sent it (never another window,
+   * which could be private), under the Bookmarks view, so the view closes after sending this. */
   | { type: 'bookmarks/importFromBrowser' }
   | { type: 'externalMerge/requestSources'; requestId: string }
   | {
@@ -956,6 +961,15 @@ export interface BookmarksFileResult {
   /** `chooseRestoreFile` with `picked` only: the file's name, and the token
    * `bookmarks/restoreBackup` takes as `file`. */
   file?: { name: string; token: string };
+}
+
+/** What a `bookmarks/` action tells the window that sent it: why it failed or was refused, or
+ * (`failed: false`) what it did not do, such as a keyword Undo will not bring back. */
+export interface BookmarksNotice {
+  action: Extract<Action, { type: `bookmarks/${string}` }>['type'];
+  failed: boolean;
+  /** For the user, from tools or the experiment (a sentence without its final stop). */
+  message: string;
 }
 
 /** The favicon of a page as a data URI, or null when Firefox has none. The shell cannot load
@@ -1371,6 +1385,9 @@ export type Event =
   /** The answer to a file action (export, import, backup, restore, list of backups). Sent to the
    * regular windows; the one that asked matches `requestId`. */
   | { type: 'bookmarks/fileResult'; result: BookmarksFileResult }
+  /** A bookmarks action failed, was refused, or did less than asked; to the window that sent it,
+   * whose view says so. */
+  | { type: 'bookmarks/notice'; notice: BookmarksNotice }
   | {
       type: 'externalMerge/sources';
       requestId: string;

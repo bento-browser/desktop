@@ -100,6 +100,7 @@ const tabFolders = new TabFolderStore();
 const savedPanels = new SavedPanelsStore();
 const bookmarks = new PlacesBookmarksStore({
   savedPanelsFolderGuid: () => savedPanels.folderGuid,
+  managerEnabled: () => settings.snapshot().bookmarksEnabled === true,
 });
 const backup = new BackupStore({ workspaces, tabs, panels, pinnedPanels, settings, savedPanels });
 const mutationCoordinator = new BentoMutationCoordinator();

@@ -39,7 +39,12 @@
 //
 // Loading: `init()` reads the tree once; when that fails the store is `loadFailed`, every action
 // is refused (logged, nothing written) and `requestSnapshot` tries again. Writes run one at a time
-// in arrival order.
+// in arrival order; one only the manager sends is refused if the manager was switched off while it
+// waited.
+//
+// Notices: every action resolves to what the window that sent it should be told (an
+// `ActionNotice`): why it failed or was refused (the experiment's own reason, or the store's), or
+// what it did not do. placesActions sends it as `bookmarks/notice`.
 
 import { asksBeforeOpening, BOOKMARK_LIMITS, BOOKMARKS_LIST_COLUMNS } from '@shared/protocol';
 import type {
@@ -63,6 +68,7 @@ import type {
 } from '@shared/protocol';
 import type { PlacesChangeEvent, PlacesFileOutcome, PlacesUndoState } from './global';
 import { FaviconCache } from './FaviconCache';
+import { isManagerOnly } from './placesActions';
 import { PLACES_ROOTS, PlacesMirror, TAGS_ROOT, isRootGuid } from './PlacesMirror';
 import { isPageUrl } from './urls';
 
@@ -124,6 +130,19 @@ const SORT_KEYS = new Set<string>([
 const NO_UNDO: PlacesUndoState = { canUndo: false, canRedo: false, undoId: null };
 const NO_CLIPBOARD: BookmarksClipboard = { canPaste: false, cut: [] };
 
+/** What an action tells the window that sent it: why it failed or was refused, or (`failed:
+ * false`) what it did not do. Null when there is nothing to say. */
+export type ActionNotice = { failed: boolean; message: string } | null;
+
+/** An action the store refuses before it reaches Places; `#whenReady` turns it into a notice. */
+class Refusal extends Error {}
+
+/** A failure as the window is told it: the experiment's reason without its `bentoPlaces: `. */
+function failureOf(err: unknown): ActionNotice {
+  const text = err instanceof Error ? err.message : String(err);
+  return { failed: true, message: text.replace(/^bentoPlaces: /, '') };
+}
+
 /** Answers a file action to the window that asked. */
 export type FileReply = (result: BookmarksFileResult) => void;
 
@@ -168,6 +187,9 @@ const hasVisit = (visit: BookmarkVisit) => visit.visitCount > 0 || visit.lastVis
 export interface PlacesBookmarksDeps {
   /** The "Saved panels" folder's GUID, or null while there is none. Read for every snapshot. */
   savedPanelsFolderGuid: () => string | null;
+  /** Whether the Bookmarks manager is on, read again when a write that only it sends runs.
+   * Always on when absent. */
+  managerEnabled?: () => boolean;
 }
 
 export class PlacesBookmarksStore {
@@ -283,17 +305,19 @@ export class PlacesBookmarksStore {
 
   // ---- Actions --------------------------------------------------------------------------
   //
-  // Every action waits for the load, is refused (logged) while the store is `loadFailed`, and
-  // never rejects. Writes run in arrival order; opening and `requestFavicons` do not wait for
-  // earlier writes.
+  // Every action waits for the load, is refused (logged) while the store is `loadFailed`, never
+  // rejects, and resolves to its notice. Writes run in arrival order; opening and
+  // `requestFavicons` do not wait for earlier writes.
 
-  create(info: Fields<'bookmarks/create'>): Promise<void> {
+  create(info: Fields<'bookmarks/create'>): Promise<ActionNotice> {
     let answered = false;
     const run = this.#write('create', async () => {
       if (info.parentGuid === PLACES_ROOTS.root || info.parentGuid === TAGS_ROOT) {
         return this.#refuse('create', 'that folder holds no bookmarks');
       }
-      if (info.nodeType === 'bookmark' && !info.url) return this.#refuse('create', 'no URL');
+      if (info.nodeType === 'bookmark' && !info.url) {
+        return this.#refuse('create', 'a bookmark needs an address');
+      }
       const bookmark = info.nodeType === 'bookmark';
       const guid = await browser.bentoPlaces.create({
         parentGuid: info.parentGuid,
@@ -311,7 +335,7 @@ export class PlacesBookmarksStore {
   }
 
   /** Title and URL in one step. */
-  update({ guid, title, url }: Fields<'bookmarks/update'>): Promise<void> {
+  update({ guid, title, url }: Fields<'bookmarks/update'>): Promise<ActionNotice> {
     return this.#write('update', async () => {
       if (isRootGuid(guid)) return this.#refuse('update', 'a root cannot be edited');
       const type = this.#mirror.get(guid)?.type;
@@ -325,7 +349,7 @@ export class PlacesBookmarksStore {
     });
   }
 
-  move({ guids, parentGuid, index }: Fields<'bookmarks/move'>): Promise<void> {
+  move({ guids, parentGuid, index }: Fields<'bookmarks/move'>): Promise<ActionNotice> {
     return this.#write('move', async () => {
       if (guids.some(isRootGuid)) return this.#refuse('move', 'a root cannot move');
       if (!guids.length) return;
@@ -335,7 +359,7 @@ export class PlacesBookmarksStore {
 
   /** Removes nodes (a folder with its subtree) as one step. Nodes inside another listed folder are
    * left out of the call, since the folder takes them. */
-  remove({ guids, requestId }: Fields<'bookmarks/remove'>): Promise<void> {
+  remove({ guids, requestId }: Fields<'bookmarks/remove'>): Promise<ActionNotice> {
     return this.#write(
       'remove',
       async () => {
@@ -349,47 +373,53 @@ export class PlacesBookmarksStore {
   }
 
   /** Refused for a URL without a bookmark: Places would create one to tag. */
-  setTags({ url, tags }: Fields<'bookmarks/setTags'>): Promise<void> {
+  setTags({ url, tags }: Fields<'bookmarks/setTags'>): Promise<ActionNotice> {
     return this.#write('setTags', async () => {
-      if (!this.#mirror.hasBookmarkUrl(url)) return this.#refuse('setTags', 'not bookmarked');
+      if (!this.#mirror.hasBookmarkUrl(url)) {
+        return this.#refuse('setTags', 'that address is not bookmarked');
+      }
       await browser.bentoPlaces.setTags(url, tags);
     });
   }
 
-  tag({ urls, tags }: Fields<'bookmarks/tag'>): Promise<void> {
+  tag({ urls, tags }: Fields<'bookmarks/tag'>): Promise<ActionNotice> {
     return this.#write('tag', async () => {
       if (!urls.length || !tags.length) return;
       if (!urls.every((url) => this.#mirror.hasBookmarkUrl(url))) {
-        return this.#refuse('tag', 'a URL is not bookmarked');
+        return this.#refuse('tag', 'an address is not bookmarked');
       }
       await browser.bentoPlaces.tag([...new Set(urls)], tags);
     });
   }
 
-  untag({ urls, tags }: Fields<'bookmarks/untag'>): Promise<void> {
+  untag({ urls, tags }: Fields<'bookmarks/untag'>): Promise<ActionNotice> {
     return this.#write('untag', async () => {
       if (!urls.length || !tags.length) return;
       await browser.bentoPlaces.untag([...new Set(urls)], tags);
     });
   }
 
-  renameTag({ from, to }: Fields<'bookmarks/renameTag'>): Promise<void> {
+  renameTag({ from, to }: Fields<'bookmarks/renameTag'>): Promise<ActionNotice> {
     return this.#write('renameTag', () => browser.bentoPlaces.renameTag(from, to));
   }
 
   /** Replaces `previous`, or the keyword the manager shows for the URL, which need not be the
-   * URL's first in Places (a URL can hold one keyword per POST data). */
-  setKeyword({ url, keyword, previous }: Fields<'bookmarks/setKeyword'>): Promise<void> {
+   * URL's first in Places (a URL can hold one keyword per POST data). A replaced keyword Undo
+   * cannot put back is said in the notice. */
+  setKeyword({ url, keyword, previous }: Fields<'bookmarks/setKeyword'>): Promise<ActionNotice> {
     return this.#write('setKeyword', async () => {
       const bookmark = this.#mirror.bookmarkOf(url);
-      if (!bookmark) return this.#refuse('setKeyword', 'not bookmarked');
+      if (!bookmark) return this.#refuse('setKeyword', 'that address is not bookmarked');
       const replaced = previous ?? this.#mirror.keywordOf(url) ?? null;
-      if (keyword === null && replaced === null) return;
-      await browser.bentoPlaces.setKeyword(bookmark.guid, url, keyword, replaced);
+      if (keyword === null && replaced === null) return null;
+      const gone = await browser.bentoPlaces.setKeyword(bookmark.guid, url, keyword, replaced);
+      return gone === null
+        ? null
+        : { failed: false, message: `Undo will not bring back the keyword “${gone}”` };
     });
   }
 
-  sortByName({ parentGuid }: Fields<'bookmarks/sortByName'>): Promise<void> {
+  sortByName({ parentGuid }: Fields<'bookmarks/sortByName'>): Promise<ActionNotice> {
     return this.#write('sortByName', async () => {
       if (this.#mirror.get(parentGuid)?.type !== 'folder' || parentGuid === PLACES_ROOTS.root) {
         return this.#refuse('sortByName', 'not a folder');
@@ -399,23 +429,24 @@ export class PlacesBookmarksStore {
   }
 
   /** Undoes the top step; with `requestId`, only while that request's step is the top one. */
-  undo({ requestId }: Fields<'bookmarks/undo'>): Promise<void> {
+  undo({ requestId }: Fields<'bookmarks/undo'>): Promise<ActionNotice> {
     return this.#write('undo', async () => {
       const expected = requestId === undefined ? null : this.#steps.get(requestId);
       if (expected === undefined) return this.#refuse('undo', 'that step is not known');
       if (!(await browser.bentoPlaces.undo(expected))) {
-        this.#refuse('undo', 'nothing to undo, or another step is on top');
+        return this.#refuse('undo', 'there is nothing to undo, or another change is on top');
       }
     });
   }
 
-  redo(): Promise<void> {
+  redo(): Promise<ActionNotice> {
     return this.#write('redo', async () => {
-      if (!(await browser.bentoPlaces.redo())) this.#refuse('redo', 'nothing to redo');
+      if (!(await browser.bentoPlaces.redo()))
+        return this.#refuse('redo', 'there is nothing to redo');
     });
   }
 
-  setDefaultFolder({ guid }: Fields<'bookmarks/setDefaultFolder'>): Promise<void> {
+  setDefaultFolder({ guid }: Fields<'bookmarks/setDefaultFolder'>): Promise<ActionNotice> {
     return this.#write('setDefaultFolder', async () => {
       await browser.bentoPlaces.setDefaultFolder(guid);
       this.#defaultFolderGuid = await browser.bentoPlaces.getDefaultFolder();
@@ -424,7 +455,7 @@ export class PlacesBookmarksStore {
     });
   }
 
-  setViewMode({ mode }: Fields<'bookmarks/setViewMode'>): Promise<void> {
+  setViewMode({ mode }: Fields<'bookmarks/setViewMode'>): Promise<ActionNotice> {
     return this.#write('setViewMode', async () => {
       this.#viewMode = mode;
       this.#sendViewMode = true;
@@ -433,7 +464,7 @@ export class PlacesBookmarksStore {
     });
   }
 
-  setListColumns({ columns }: Fields<'bookmarks/setListColumns'>): Promise<void> {
+  setListColumns({ columns }: Fields<'bookmarks/setListColumns'>): Promise<ActionNotice> {
     return this.#write('setListColumns', async () => {
       this.#listColumns = storedColumns(columns) ?? [];
       this.#sendListColumns = true;
@@ -442,7 +473,7 @@ export class PlacesBookmarksStore {
     });
   }
 
-  setSort({ sort }: Fields<'bookmarks/setSort'>): Promise<void> {
+  setSort({ sort }: Fields<'bookmarks/setSort'>): Promise<ActionNotice> {
     return this.#write('setSort', async () => {
       this.#sort = { key: sort.key, direction: sort.direction };
       this.#sendSort = true;
@@ -457,7 +488,12 @@ export class PlacesBookmarksStore {
    * page are skipped, and a repeated tab id counts once; a skipped tab takes no slot and gets a
    * null GUID in `created`.
    */
-  saveTabs({ parentGuid, index, tabIds, requestId }: Fields<'bookmarks/saveTabs'>): Promise<void> {
+  saveTabs({
+    parentGuid,
+    index,
+    tabIds,
+    requestId,
+  }: Fields<'bookmarks/saveTabs'>): Promise<ActionNotice> {
     let answered = false;
     const run = this.#write('saveTabs', async () => {
       const unique = [...new Set(tabIds)];
@@ -510,10 +546,10 @@ export class PlacesBookmarksStore {
   }
 
   /** Opens one bookmark through `sink`; refused for a node that is not an `openable` bookmark. */
-  open(guid: string, sink: UrlSink): Promise<void> {
+  open(guid: string, sink: UrlSink): Promise<ActionNotice> {
     return this.#whenReady('open', async () => {
       const urls = this.#urlsOf({ guids: [guid] });
-      if (!urls.length) return this.#refuse('open', 'not an openable bookmark');
+      if (!urls.length) return this.#refuse('open', 'Bento does not open that address');
       await sink(urls);
     });
   }
@@ -521,7 +557,7 @@ export class PlacesBookmarksStore {
   /** Opens the `openable` bookmarks of `source` through `sink`. An open Firefox would ask about
    * is refused unless the sender asked and the user agreed (`confirmed`): every route to this
    * (the view, the toolbar's menus) asks through `bookmarks/prepareOpen` first. */
-  openAll(source: OpenSource, sink: UrlSink, confirmed = false): Promise<void> {
+  openAll(source: OpenSource, sink: UrlSink, confirmed = false): Promise<ActionNotice> {
     return this.#whenReady('openAll', async () => {
       const urls = this.#urlsOf(source);
       if (!urls.length) return;
@@ -537,7 +573,7 @@ export class PlacesBookmarksStore {
     requestId: string,
     source: OpenSource,
     reply: (prepared: BookmarksOpenPrepared) => void,
-  ): Promise<void> {
+  ): Promise<ActionNotice> {
     return this.#whenReady('prepareOpen', async () => {
       const openable = this.#openableUrlsOf(source).length;
       reply({
@@ -553,7 +589,10 @@ export class PlacesBookmarksStore {
    * Answers with the favicons of `urls`: the cached ones at once through `reply`, the rest after one
    * batched read from Places (`reply` again). A page without an icon answers `dataUrl: null`.
    */
-  requestFavicons(urls: readonly string[], reply: (event: BookmarksEvent) => void): Promise<void> {
+  requestFavicons(
+    urls: readonly string[],
+    reply: (event: BookmarksEvent) => void,
+  ): Promise<ActionNotice> {
     return this.#whenReady('favicons/request', async () => {
       const hits: BookmarkFavicon[] = [];
       const misses: string[] = [];
@@ -576,21 +615,21 @@ export class PlacesBookmarksStore {
 
   // ---- Clipboard ------------------------------------------------------------------------
 
-  copy({ guids }: Fields<'bookmarks/copy'>): Promise<void> {
+  copy({ guids }: Fields<'bookmarks/copy'>): Promise<ActionNotice> {
     return this.#copy('copy', guids, false);
   }
 
   /** Copies as a cut: the first paste moves the nodes; until then `clipboard.cut` lists them. */
-  cut({ guids }: Fields<'bookmarks/cut'>): Promise<void> {
+  cut({ guids }: Fields<'bookmarks/cut'>): Promise<ActionNotice> {
     return this.#copy('cut', guids, true);
   }
 
   /** Copies the listed nodes in order; one inside another listed folder goes with the folder. */
-  #copy(label: 'copy' | 'cut', guids: readonly string[], cut: boolean): Promise<void> {
+  #copy(label: 'copy' | 'cut', guids: readonly string[], cut: boolean): Promise<ActionNotice> {
     return this.#whenReady(label, async () => {
       if (guids.some(isRootGuid)) return this.#refuse(label, 'a root cannot be copied');
       if (!guids.every((guid) => this.#mirror.has(guid))) {
-        return this.#refuse(label, 'not a known node');
+        return this.#refuse(label, 'an item is gone');
       }
       const listed = new Set(guids);
       const top = [...listed].filter((guid) => !this.#mirror.hasAncestorIn(guid, listed));
@@ -603,17 +642,19 @@ export class PlacesBookmarksStore {
 
   /** The Library's paste into a folder, as one step. The pasted GUIDs (and the addresses that
    * could not be read) come back under `requestId` in `created`. */
-  paste({ parentGuid, index, requestId }: Fields<'bookmarks/paste'>): Promise<void> {
+  paste({ parentGuid, index, requestId }: Fields<'bookmarks/paste'>): Promise<ActionNotice> {
     let answered = false;
     const run = this.#write(
       'paste',
       async () => {
         if (parentGuid === PLACES_ROOTS.root || this.#mirror.get(parentGuid)?.type !== 'folder') {
-          return this.#refuse('paste', 'not a folder');
+          return this.#refuse('paste', 'nothing can be pasted there');
         }
         const result = await browser.bentoPlaces.paste(parentGuid, index ?? -1);
-        // A cut that moved nothing is still on the clipboard, still dimmed.
-        if (result.cut && result.guids.length) this.#setClipboard({ ...this.#clipboard, cut: [] });
+        // Only the cut this paste moved goes undimmed: a cut that moved nothing is still on the
+        // clipboard, and so is one made while the paste ran (the experiment decides both from
+        // the clipboard snapshot the paste read).
+        if (result.cleared) this.#setClipboard({ ...this.#clipboard, cut: [] });
         await this.#refreshClipboard();
         if (requestId) {
           this.#announceCreated({
@@ -631,7 +672,7 @@ export class PlacesBookmarksStore {
   }
 
   /** For `bookmarks/clipboard/refresh`. */
-  refreshClipboard(): Promise<void> {
+  refreshClipboard(): Promise<ActionNotice> {
     return this.#whenReady('clipboard/refresh', () => this.#refreshClipboard());
   }
 
@@ -702,10 +743,7 @@ export class PlacesBookmarksStore {
     reply: FileReply,
   ): Promise<void> {
     return this.#file('restoreBackup', requestId, reply, async () => {
-      if (confirmed !== true) {
-        this.#refuse('restoreBackup', 'not confirmed');
-        return 'failed';
-      }
+      if (confirmed !== true) this.#refuse('restoreBackup', 'not confirmed');
       return browser.bentoPlaces.restore(true, backup ?? null, file ?? null, windowId);
     });
   }
@@ -723,11 +761,13 @@ export class PlacesBookmarksStore {
   }
 
   /** Firefox's "Import Data from Another Browser" wizard, over the window that asked. */
-  async importFromBrowser(windowId: number | null): Promise<void> {
+  async importFromBrowser(windowId: number | null): Promise<ActionNotice> {
     try {
       await browser.bentoPlaces.openMigrationWizard(requireWindow(windowId));
+      return null;
     } catch (err) {
       console.warn('[bento-tools] bookmarks/importFromBrowser failed:', err);
+      return failureOf(err);
     }
   }
 
@@ -746,8 +786,11 @@ export class PlacesBookmarksStore {
       console.warn(`[bento-tools] bookmarks/${operation} failed:`, err);
     }
     reply({ requestId, operation, outcome });
-    const changed = operation === 'importHtml' || operation === 'restoreBackup';
-    if (changed && outcome === 'done' && !this.#reading) await this.#read(true);
+    // A failed restore may have erased and put the bookmarks back.
+    const changed =
+      (operation === 'importHtml' && outcome === 'done') ||
+      (operation === 'restoreBackup' && (outcome === 'done' || outcome === 'failed'));
+    if (changed && !this.#reading) await this.#read(true);
     if (this.#status === 'ready') await this.#refreshUndo();
   }
 
@@ -756,56 +799,63 @@ export class PlacesBookmarksStore {
   /** Runs a write once the load has settled and the writes before it are done, then reads where
    * the undo stack stands. A write that resolves to the undo step it added (the experiment reads
    * it straight after the transaction) remembers that step under `requestId`; a later read of the
-   * stack could name a step another window added meanwhile. */
+   * stack could name a step another window added meanwhile. One only the manager sends is refused
+   * when the manager is off by the time it runs. */
   #write(
     label: string,
-    task: () => Promise<number | null | void>,
+    task: () => Promise<number | ActionNotice | void>,
     requestId?: string,
-  ): Promise<void> {
-    this.#writes = this.#writes.then(() =>
+  ): Promise<ActionNotice> {
+    const run = this.#writes.then(() =>
       this.#whenReady(label, async () => {
+        if (isManagerOnly(`bookmarks/${label}`) && this.#deps.managerEnabled?.() === false) {
+          this.#refuse(label, 'the Bookmarks manager is off');
+        }
         try {
-          const step = await task();
-          if (requestId && typeof step === 'number') this.#rememberStep(requestId, step);
+          const result = await task();
+          if (typeof result !== 'number') return result;
+          if (requestId) this.#rememberStep(requestId, result);
         } finally {
           await this.#refreshUndo();
         }
       }),
     );
-    return this.#writes;
+    this.#writes = run.then(() => undefined);
+    return run;
   }
 
   /** After a write that answers `created` under `requestId`: when it did not (it was refused,
    * failed, or the store is not loaded), answers with `slots` nulls so the view stops waiting. */
   async #answerUnanswered(
-    run: Promise<void>,
+    run: Promise<ActionNotice>,
     requestId: string | undefined,
     answered: () => boolean,
     slots: number,
-  ): Promise<void> {
-    await run;
+  ): Promise<ActionNotice> {
+    const notice = await run;
     if (requestId && !answered()) {
       this.#announceCreated({ requestId, guids: Array.from({ length: slots }, () => null) });
     }
+    return notice;
   }
 
   /** Runs `task` when the store is loaded and not re-reading the tree; refuses it while the store
-   * is `loadFailed`. Never rejects. */
-  async #whenReady(label: string, task: () => Promise<void>): Promise<void> {
+   * is `loadFailed`. Never rejects: resolves to the task's notice, or the failure's. */
+  async #whenReady(label: string, task: () => Promise<ActionNotice | void>): Promise<ActionNotice> {
     await this.#reading;
-    if (this.#status !== 'ready') {
-      this.#refuse(label, 'the bookmarks are not loaded');
-      return;
-    }
     try {
-      await task();
+      if (this.#status !== 'ready') this.#refuse(label, 'the bookmarks are not loaded');
+      return (await task()) ?? null;
     } catch (err) {
-      console.warn(`[bento-tools] bookmarks/${label} failed:`, err);
+      if (!(err instanceof Refusal)) console.warn(`[bento-tools] bookmarks/${label} failed:`, err);
+      return failureOf(err);
     }
   }
 
-  #refuse(label: string, why: string): void {
+  /** Refuses the action that is running (logged); the notice says `why`. */
+  #refuse(label: string, why: string): never {
     console.warn(`[bento-tools] bookmarks/${label} refused: ${why}`);
+    throw new Refusal(why);
   }
 
   #rememberStep(requestId: string, undoId: number): void {
@@ -864,6 +914,12 @@ export class PlacesBookmarksStore {
     try {
       // Listen first, so nothing between the read and the first event is missed.
       this.#listen();
+      // Before the passes, so what arrives while these wait is in a pass's reads, or marks it
+      // stale, rather than arriving between the last pass and the end of the read and being lost.
+      if (!loaded) {
+        await this.#loadUi();
+        await this.#refreshClipboard();
+      }
       for (let pass = 1; ; pass++) {
         this.#staleRead = false;
         // A pass's visits query sees every visit reported before it starts.
@@ -901,10 +957,6 @@ export class PlacesBookmarksStore {
         else this.#visits.delete(visit.url);
       }
       this.#visitsDuringRead.clear();
-      if (!loaded) {
-        await this.#loadUi();
-        await this.#refreshClipboard();
-      }
       this.#status = 'ready';
       this.#needsRead = false;
       this.#dropPending();

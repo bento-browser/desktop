@@ -283,7 +283,16 @@ describe('a regular window', () => {
     expect(bentoPlaces.redo).not.toHaveBeenCalled();
     expect(bentoPlaces.renameTag).not.toHaveBeenCalled();
     expect(bentoPlaces.setKeyword).not.toHaveBeenCalled();
+    const off = (action: string) => [
+      'regular',
+      {
+        type: 'bookmarks/notice',
+        notice: { action, failed: true, message: 'the Bookmarks manager is off' },
+      },
+    ];
     expect(sendAudience.mock.calls).toEqual([
+      off('bookmarks/copy'),
+      off('bookmarks/paste'),
       [
         'regular',
         {
@@ -291,6 +300,49 @@ describe('a regular window', () => {
           result: { requestId: 'request00003', operation: 'restoreBackup', outcome: 'failed' },
         },
       ],
+      off('bookmarks/importFromBrowser'),
+      off('bookmarks/undo'),
+      off('bookmarks/redo'),
+      off('bookmarks/renameTag'),
+      off('bookmarks/setKeyword'),
+    ]);
+  });
+
+  it('tells the window that sent an action why it failed, or what it did not do', async () => {
+    const { ctx, sendAudience, bentoPlaces } = await setup(REGULAR_WINDOW);
+    bentoPlaces.create.mockRejectedValueOnce(
+      new Error('bentoPlaces: the address is not a valid URL'),
+    );
+    bentoPlaces.setKeyword.mockResolvedValueOnce('書');
+    handle(
+      {
+        type: 'bookmarks/create',
+        requestId: 'request00004',
+        parentGuid: DESIGN,
+        nodeType: 'bookmark',
+        url: 'nope:',
+      },
+      ctx,
+    );
+    handle({ type: 'bookmarks/setKeyword', url: 'https://gamma.test/', keyword: 'g2' }, ctx);
+    await vi.waitFor(() => expect(sendAudience).toHaveBeenCalledTimes(2));
+    expect(sendAudience.mock.calls.map(([, event]) => event)).toEqual([
+      {
+        type: 'bookmarks/notice',
+        notice: {
+          action: 'bookmarks/create',
+          failed: true,
+          message: 'the address is not a valid URL',
+        },
+      },
+      {
+        type: 'bookmarks/notice',
+        notice: {
+          action: 'bookmarks/setKeyword',
+          failed: false,
+          message: 'Undo will not bring back the keyword “書”',
+        },
+      },
     ]);
   });
 });
