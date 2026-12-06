@@ -18,7 +18,8 @@
 // (shortcuts.ts). Paste goes where the Library puts it (paste.ts); from a folder row of the tree it
 // opens that folder first. The "..." menu has the
 // Library's Import and Backup entries; each file action answers with a toast (fileNotice.ts), and
-// a restore asks first. Whatever an undo or redo
+// a restore asks first. An action that fails, is refused or does less than asked says so in a
+// toast too (actionNotice.ts): tools answers it to this window. Whatever an undo or redo
 // takes away (the folder shown, a node being renamed, a tag) the view lets go of: the location
 // falls back and stays there, and the selection keeps only what is still shown.
 //
@@ -54,6 +55,7 @@ import {
 import { Content } from './Content';
 import { dropMoves, indexForSlot, isMoveNoop } from './drop';
 import { FailedView } from './FailedView';
+import { actionNotice } from './actionNotice';
 import { fileNotice } from './fileNotice';
 import { settleFollowups, type Followup } from './followups';
 import {
@@ -115,7 +117,7 @@ import { SelectionBar } from './SelectionBar';
 import { clipboardScope, clipboardShortcut, undoShortcut } from './shortcuts';
 import { nextHeaderSort } from './sortModel';
 import { TabsDrawer } from './TabsDrawer';
-import { UndoToasts, type UndoToast } from './UndoToasts';
+import { Toasts, type Toast } from './Toasts';
 import { useBookmarkActions, type ActionUi } from './useBookmarkActions';
 import { useNodeDrag, type DragSource, type DropTarget } from './useNodeDrag';
 import { usePresence } from './usePresence';
@@ -164,7 +166,7 @@ interface ContextState {
   y: number;
 }
 
-/** Deleted-node toasts on screen at once; an older one goes when a newer arrives past this. */
+/** Toasts on screen at once; an older one goes when a newer arrives past this. */
 const MAX_TOASTS = 3;
 const NO_VISITS: ReadonlyMap<string, BookmarkVisit> = new Map();
 
@@ -209,7 +211,7 @@ function ReadyView({
   const [creatingIn, setCreatingIn] = useState<string | null>(initialCreatingIn ?? null);
   const [drawerOpen, setDrawerOpen] = useState(initialDrawerOpen);
   const [inspectorOpen, setInspectorOpen] = useState(initialInspectorOpen);
-  const [toasts, setToasts] = useState<UndoToast[]>([]);
+  const [toasts, setToasts] = useState<Toast[]>([]);
   const [contextMenu, setContextMenu] = useState<ContextState | null>(null);
   const [renamingTag, setRenamingTag] = useState<string | null>(initialRenamingTag ?? null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
@@ -542,6 +544,11 @@ function ReadyView({
     const notice = fileNotice(result);
     if (notice) ui.toast(notice);
   }, [mirror.fileResult, ui]);
+
+  // What tools says about an action this window sent: why it failed, or what it did not do.
+  useEffect(() => {
+    if (mirror.notice) ui.toast({ ...actionNotice(mirror.notice), wrap: true });
+  }, [mirror.notice, ui]);
 
   const refreshClipboard = useCallback(() => send({ type: 'bookmarks/clipboard/refresh' }), [send]);
 
@@ -1231,7 +1238,7 @@ function ReadyView({
         ) : null}
       </div>
       <div ref={drag.lineRef} className="bento-bookmarks__drop-line" hidden aria-hidden="true" />
-      <UndoToasts
+      <Toasts
         toasts={toasts}
         onRemove={(id) => setToasts((open) => open.filter((toast) => toast.id !== id))}
       />

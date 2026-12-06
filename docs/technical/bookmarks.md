@@ -79,16 +79,16 @@ failure. No transaction takes a GUID: Places chooses it.
 | `getTree()` | `PlacesUtils.promiseBookmarksTree('root________')` flattened to `PlacesNode[]` in one call, plus the default folder GUID and `showMobileRoot` (`browser.bookmarks.showMobileBookmarks`). Tags arrive as one comma-separated string and are split, dates convert from microseconds to milliseconds, the four roots take Firefox's localized titles, and a bookmark keeps its `charset`. The tree carries a URL's first keyword only; for each URL with one, `keywords.fetch({ url })` (the in-memory cache) gives `keywords`, every keyword with its POST data. The tags root is not part of it. |
 | `fetchTags()` | `[{ name, count }]`. |
 | `getVisits(urls \| null)` | `{ url, visitCount, lastVisitDate }` for every bookmarked page with a visit (`null`), or for the listed URLs that have a page. One query on the read-only connection (`moz_places` joined to `moz_bookmarks`; a URL list through `url_hash`, `hash()` and `carray()`). |
-| `create(info)` | `NewBookmark` (with its tags), `NewFolder` or `NewSeparator`; with a keyword, a batch with `EditKeyword`. Places keeps one keyword per URL and POST data, so a new keyword replaces the URL's keyword without POST data: that one is passed as `oldKeyword`, so the undo puts it back (the same keyword again needs no edit). Resolves to the GUID Places chose. The tags root and a tag's folder reject as `parentGuid`, here and in `createBookmarks`, `move` and `setDefaultFolder`. |
+| `create(info)` | `NewBookmark` (with its tags), `NewFolder` or `NewSeparator`; with a keyword, a batch with `EditKeyword`. Places keeps one keyword per URL and POST data, so a new keyword replaces the URL's keyword without POST data: that one is passed as `oldKeyword`, so the undo puts it back (the same keyword again needs no edit). A keyword another address has is refused (`requireKeywordFree`), and so is a create that would replace a keyword beyond Latin-1, which the undo could not put back. Tags take the spelling Places already has for them (`storedSpellings`), so the create's undo does not untag the URLs that had the tag. Resolves to the GUID Places chose. The tags root and a tag's folder reject as `parentGuid`, here and in `createBookmarks`, `move` and `setDefaultFolder`. |
 | `createBookmarks(parentGuid, index, items)` | One `NewBookmark` per item in one batch, at `index + i` (`-1` appends). Resolves to a GUID or `null` per item. |
-| `edit(guid, { title?, url? })` | `EditTitle` and `EditUrl`, a batch when both. `EditUrl` moves the old URL's tags to the new one, and its keywords, deleting the keywords the new URL had (`keywords.reassign`), which no undo brings back: a change between two URLs that both have keywords is refused. |
+| `edit(guid, { title?, url? })` | `EditTitle` and `EditUrl`, a batch when both. `EditUrl` moves the old URL's tags to the new one, and its keywords, deleting the keywords the new URL had (`keywords.reassign`); its undo then moves every keyword the new URL holds back to the old one. So a change onto any URL that has keywords is refused (`requireNoKeywords`), as is a saved search a tag rename would point at one. |
 | `remove(guids)` | `Remove`; a folder goes with everything in it. It first reads each subtree and remembers its charsets and keywords ([Charsets](#charsets)). Resolves to the removal's `undoId`, read straight after the transaction (`null` when the top step is the one before), so tools never takes another window's step for it. |
 | `move(guids, parentGuid, index)` | `Move`. `index` is the drop slot counted in the target folder before the move, the way the Library drops; `-1` appends. |
 | `sortByName(guid)` | `SortByName`: each run between separators sorted, folders first, then by title. |
 | `setTags(url, tags)` | Diffs against `getTagsForURI`, then one batch: `Untag` for the lost tags, a change of case of a kept tag as `renameTag` makes it (the tag's folder retitled, and its saved searches), and `Tag` for the new ones in the spelling Places has for them. |
 | `tag(urls, tags)`, `untag(urls, tags)` | `Tag` and `Untag` over several URLs, one step, each tag in the spelling Places has for it (`fetchTags`): `Tag` with another case would retitle the tag, and its undo, which compares case-sensitively, would untag a URL that had it. `Tag` makes a bookmark in Other Bookmarks for a URL without one, so tools passes only bookmarked URLs. |
 | `renameTag(from, to)` | `RenameTag`: every URL with the tag; a name another tag has merges them under that tag's spelling. The saved searches (`place:` queries) naming the tag in any case are pointed at the new name with `EditUrl` first, in the same step: `RenameTag` rewrites only those naming the exact spelling, so a search saved before a change of case was stranded. A change of case only (`foo` to `Foo`) retitles the tag's folder under the tags root with `EditTitle` instead ([Pitfalls](#data-layer-1)), with the searches; Places reports a tags change for every bookmark with the tag, and the undo restores the old title. |
-| `setKeyword(guid, url, keyword \| null, previous \| null)` | A new keyword must be Latin-1 (checked before anything is written; [Pitfalls](#data-layer-1)). `EditKeyword`: replaces `previous` (keeping its POST data), or adds `keyword` when `previous` is not one of the URL's keywords (`keywords.fetch(previous)` must name the same URL, because `EditKeyword` puts the new keyword on the URL the old one names). `null` removes `previous`. Tools always passes all four arguments. A keyword another URL holds moves to this one, and Undo does not give it back: Firefox's own `EditKeyword` behaves so, and Bento keeps it. |
+| `setKeyword(guid, url, keyword \| null, previous \| null)` | A new keyword must be Latin-1 (checked before anything is written; [Pitfalls](#data-layer-1)). `EditKeyword`: replaces `previous` (keeping its POST data), or adds `keyword` when `previous` is not one of the URL's keywords (`keywords.fetch(previous)` must name the same URL, because `EditKeyword` puts the new keyword on the URL the old one names). `null` removes `previous`. Tools always passes all four arguments. A keyword another URL holds is refused rather than moved (Firefox's `EditKeyword` moves it, and its undo then deletes it from both), and so is one this URL has already. A `previous` beyond Latin-1 (taken before Bento refused new ones) is removed with `keywords.remove` outside the step, whose removal event carries an empty keyword, and the new keyword is added keeping its POST data: `EditKeyword`'s undo would put the old one back, Places would throw reporting it, and `PlacesTransactions.undo` would clear the whole history. Resolves to that skipped keyword (tools says Undo will not bring it back) or null. |
 | `undo(expectId \| null)`, `redo()` | Undo or redo the top step; resolve to whether one ran. With `expectId`, undo only while that step is on top. |
 | `getUndoState()` | `{ canUndo, canRedo, undoId }`. History entries keep their identity while they move between the undo and redo sides, so a `WeakMap` numbers them and `undoId` names the top undo step. |
 | `fetchUrlMeta(url)` | `{ tags, keywords, charset? }` the URL has now. Tools asks for it after a bookmark's URL changed. |
@@ -96,13 +96,13 @@ failure. No transaction takes a GUID: Places chooses it.
 | `getDefaultFolder()`, `setDefaultFolder(guid)` | Reads and writes `browser.bookmarks.defaultLocation` with the meaning of `PlacesUIUtils.defaultParentGuid`: empty is the toolbar, `toolbar`, `menu` and `unfiled` name those roots, any other value is a GUID that must exist, else the toolbar. Bento writes a GUID, never the mobile root, the root or the tags root, and only a folder. |
 | `getFavicons(urls, width)` | `getFaviconForPage` per URL, as `{ url, dataUrl \| null }` in order. At most 64 URLs, width 16 or 32; a data URL over 128 KB is dropped. |
 | `copy(guids, cut)` | The Library's Copy or Cut ([Clipboard](#clipboard)). Roots, tag folders and unknown nodes reject. |
-| `paste(parentGuid, index)` | The Library's Paste into a folder at `index` (`-1` appends), one undo step. Resolves to `{ guids, invalid, cut, undoId }`: the GUIDs copied, moved or created, up to 20 clipboard addresses that are not URLs (each cut to 100 characters), whether a cut moved, and the paste's step read as in `remove`. The root, the tags root, tag folders and anything but a folder reject. |
+| `paste(parentGuid, index)` | The Library's Paste into a folder at `index` (`-1` appends), one undo step. Resolves to `{ guids, invalid, cut, cleared, undoId }`: the GUIDs copied, moved or created, up to 20 clipboard addresses that are not URLs (each cut to 100 characters), whether a cut moved, whether that cut is off the clipboard now, and the paste's step read as in `remove`. The root, the tags root, tag folders and anything but a folder reject. |
 | `canPaste()` | `Services.clipboard.hasDataMatchingFlavors` over the Places, URL and text flavours, the controller's own test. Reads no contents. |
 | `exportHtml(windowId)`, `importHtml(windowId)`, `backup(windowId)` | The Library's Export, Import and Backup ([Files](#files)), the dialog over the window `windowId` names. Resolve to `done`, `cancelled`, `busy` (another dialog is open) or `failed`. A backup also keeps every keyword of a URL that has several. |
 | `chooseRestoreFile(windowId)` | The restore dialog; the picked file is checked as a bookmarks backup. Resolves to `{ outcome: 'picked', file: { token, name } }`, or `cancelled`, `busy`, `unsupportedFile` (not .json or .jsonlz4), `invalidFile` (not a backup) or `failed`. The path stays in the experiment. |
-| `restore(confirmed, backupName \| null, fileToken \| null, windowId \| null)` | Replaces every bookmark: an automatic backup by file name, or the file `fileToken` names, once, for the window that picked it. Rejects unless `confirmed` is `true`; checks the file again and resolves to `invalidFile` without touching anything when it is not a backup; also resolves to `unsupportedFile`. A finished restore clears the shared undo stack (`clearTransactionsHistory`) and puts back the extra keywords a Bento backup kept. Tools always passes all four arguments. |
+| `restore(confirmed, backupName \| null, fileToken \| null, windowId \| null)` | Replaces every bookmark: an automatic backup by file name, or the file `fileToken` names, once, for the window that picked it. Rejects unless `confirmed` is `true`; one restore at a time (`busy`). It reads the file once, checks it and imports a staged copy of those bytes ([Files](#files)), after a safety backup of the bookmarks there; it resolves to `invalidFile` without touching anything when the file is not a backup, `unsupportedFile` for another extension, and `failed` (with the old bookmarks put back) when the import throws or brings back none from a backup that has some. Whenever the import ran it clears the shared undo stack (`clearTransactionsHistory`); a finished one puts back the extra keywords a Bento backup kept. Tools always passes all four arguments. |
 | `listBackups()` | `[{ name, date, count \| null, size }]`, Firefox's automatic backups newest first. |
-| `openMigrationWizard(windowId)` | `MigrationUtils.showMigrationWizard(window, { entrypoint: PLACES })` with the asking window, the Library's call. With a browser window as opener and no `tabModal`, Firefox opens the wizard in about:preferences (`general-migrate`) in a tab of that window, which is under the Bookmarks view, so the view must close after asking. |
+| `openMigrationWizard(windowId)` | `MigrationUtils.showMigrationWizard(window, { entrypoint: PLACES, tabModal: true })` with the asking window: a dialog over that window's selected tab (`getTabDialogBox`). Without `tabModal` Firefox opens about:preferences through `openPreferences`, which picks the most recent window, possibly a private one. The dialog is under the Bookmarks view, so the view closes after asking. |
 | `onChanged` | What `browser.bookmarks` does not report, in the order Places reported it (a queue, because some payloads wait for a lookup): `tags`, `keyword` (every keyword of the URL, read again on `bookmark-keyword-changed`), `added`, `favicon`, `time`, `visit`, `visitsChanged`, `mobile`, `restore`, `resync` and `clipboard` (Bento's latest cut lost the clipboard). `added` follows `bookmark-added`: the item's `dateAdded` and `lastModified` (`Bookmarks.fetch`; an undo restores an old one), and for a bookmark its URL's keywords, the page charset and the event's `visitCount` and `lastVisitDate`; Sync's tags on that event also go out as a `tags` change. No `added` lookups are made between the restore topics, nor past 50 additions within 500 ms (`ADDED_BURST`, counted across notifications, since an undo of a large removal notifies one bookmark at a time): the 51st sends one `resync` and later ones send nothing until additions pause for 500 ms; what Bento's removals remembered for them is still put back. `visit` is sent for every `page-visited`; `page-removed` and `history-cleared` send `visitsChanged` (with and without a URL). `bookmark-guid-changed` (Sync deduplication) sends one `resync` per batch. Tag entries (`isTagging`) are skipped. The Places listeners, the restore observers and the Mobile pref observer exist only while a context listens. |
 
 Tags are per URL. Places stores them as a bookmark per URL under a folder per tag below
@@ -128,15 +128,19 @@ per node joined by commas, carrying `itemGuid`, `parentGuid` and the session's `
 else takes the clipboard, `LosingOwnership` sends `clipboard`, and only for the latest cut (a newer
 copy or cut replaces the owner first).
 
-Paste reads the Places, URL and text flavours (best first), parses them with
+Paste takes one clipboard snapshot (`Services.clipboard.getDataSnapshotSync` for the action, Places,
+URL and text flavours) and reads every flavour from it with `getDataSync`, one flavour per
+transferable: a plain `getData` fills only the first flavour it finds, so separate reads could mix
+two clipboards. It reads the Places, URL and text flavours (best first), parses them with
 `PlacesUtils.unwrapNodes`, and hands the items to `PlacesUIUtils.handleTransferItems` with
 `{ isTag: false, guid, getIndex }` and no view: Places nodes from this session are copied by GUID
 (`PT.Copy`), a cut of this profile is moved (`PT.Move`), and URL pairs and plain-text lines become
 new bookmarks titled as the Library titles them, all in one batch. A cut is pasted once: afterwards
 the clipboard holds only `text/x-moz-place-empty`, so a second paste finds nothing and `canPaste` is
-false. The placeholder is set only when the paste moved something and the clipboard still holds the
-same cut (its action and Places flavours, read before and after the paste): anything copied while a
-slow paste ran stays. A cut from another profile pastes as a copy.
+false. The placeholder is set only when the paste moved something and the snapshot is still `valid`
+(the clipboard's sequence number has not moved): anything set while a slow paste ran stays, the same
+nodes cut again included, though their bytes are equal. `paste` reports that verdict as `cleared`,
+and tools undims the cut only then. A cut from another profile pastes as a copy.
 
 The clipboard is anyone's, so paste validates before acting: at most 16 M characters and 5,000
 items; each item is rebuilt from the fields the Library reads (type among the Places and URL
@@ -166,6 +170,25 @@ regular file of at most 256 MB, and only one dialog is open at a time (`busy`). 
 refused three times over unless confirmed: the wire guard takes only `confirmed: true`, the store
 checks it, and the experiment rejects anything else. An importer failure resolves to `failed`
 (logged), the Library's "Unable to process the backup file".
+
+A restore never leaves the profile without bookmarks it can avoid losing. After the confirmation
+the experiment reads the file once, checks it and counts its bookmarks, writes those exact bytes to
+`bento-restore-<time>.json` in the profile folder and imports that copy, so a file swapped after
+the check is not what gets restored. Before anything is erased it writes a safety backup of the
+current bookmarks (`BookmarkJSONUtils.exportToFile`, plus Bento's extra keywords) to
+`bento-restore-safety-<time>.json`; if that fails, nothing changes. `import` erases first and then
+can skip every entry (a sole bookmark with a numeric title: `insertTree` with
+`fixupOrSkipInvalidEntries` drops it and the count is 0) or throw half way (tags that are an
+array). When it throws, or returns 0 for a file with bookmarks, the safety backup is imported with
+`replace: true` and its keywords put back, and the restore answers `failed`. The safety file is
+deleted afterwards, and kept (its path in the Browser Console) only if putting it back failed too;
+the staged copy is always deleted. A second restore while one runs answers `busy`.
+
+A backup's file name matches its format: a name ending in `jsonlz4` is written compressed (Firefox
+and Bento decompress exactly those), any other stays plain JSON. A backup keeps at most 100,000
+extra keywords: a profile with more fails the backup, and a file with more is not taken for a
+backup, so none is dropped silently. The compressed copy Firefox adds to its automatic backups
+folder is written before Bento adds the extra keywords and does not carry them.
 
 A restore file is checked when it is picked and again just before the restore, because
 `BookmarkJSONUtils.import` erases every bookmark first and skips what it does not recognise: any
@@ -404,7 +427,7 @@ bind `send` to the fake in `state/__fixtures__/bookmarks.ts` (`useFakeBookmarks`
 | `model.ts` | Pure: tree rows, folder choices, folder tile previews, location fallback, content order, search, breadcrumb, tags, `parseBookmarkUrl`, favicon fallback, dates. |
 | `selection.ts` | Pure: click, Shift range, Cmd toggle, arrows (Up and Down by tile position). |
 | `drop.ts` | Pure: drop slot from measured boxes (`contentDrop`), `indexForSlot`, `isMoveNoop`, `dropMoves` (a drop above the wire's GUID cap as several moves). |
-| `undo.ts` | Pure: the subtree a delete takes (`captureForRestore`), the nodes an undo puts back on top (`restoredTops`), the toast words. |
+| `undo.ts`, `actionNotice.ts` | Pure: the subtree a delete takes (`captureForRestore`), the nodes an undo puts back on top (`restoredTops`), the delete toast's words; a tools notice's toast. |
 | `followups.ts` | Pure: what to do once the mirror holds a GUID the view sent. |
 | `menuEntries.ts`, `EntryList.tsx`, `EntryMenu.tsx` | What every menu offers, as data; the Mux `Menu` parts that draw it; the trigger. |
 | `contextMenuModel.ts`, `ContextMenu.tsx` | Which element a click or key press is about, and the Mux menu opened at a point. `contextMenuModel.ts` is pure. |
@@ -416,7 +439,7 @@ bind `send` to the fake in `state/__fixtures__/bookmarks.ts` (`useFakeBookmarks`
 | `paste.ts`, `fileNotice.ts` | Pure: where Paste goes (`contentPasteTarget`); the toast a file action ends with. |
 | `useNodeDrag.ts`, `clickSuppressor.ts`, `flip.ts` | Pointer drag, the guard that keeps a drag from activating its source, and the reorder settle. |
 | `useVisibleFavicons.ts` | Requests icons for the nodes that scroll into view. |
-| `InlineEditor.tsx`, `focusWhenReady.ts`, `UndoToasts.tsx`, `dismissTimer.ts`, `focus.ts` | The inline rename, the focus helpers for editors a menu opens and for the focus a question or the picker gives back (`focusReturnTarget`, `refocusIfLost`), the toasts (a delete with its Undo, a file action's outcome, a paste's unreadable addresses) and their countdown, element selectors. |
+| `InlineEditor.tsx`, `focusWhenReady.ts`, `Toasts.tsx`, `dismissTimer.ts`, `focus.ts` | The inline rename, the focus helpers for editors a menu opens and for the focus a question or the picker gives back (`focusReturnTarget`, `refocusIfLost`), the toasts (a delete, a file action's outcome, a paste's unreadable addresses, a tools notice) and their countdown, element selectors. |
 
 ### Regions
 
@@ -450,17 +473,19 @@ bind `send` to the fake in `state/__fixtures__/bookmarks.ts` (`useFakeBookmarks`
   all in panels, Delete. A tag: its count, Open all in panels and Remove tag from all. Nothing
   selected: the shown folder's details. `CommitField` changes nothing until Enter or blur, Esc puts
   the text back, and a value the caller refuses goes back marked invalid with the reason: an
-  address Bento cannot save, an empty folder name, a new address that would delete keywords (both
-  addresses have keywords; Places would drop the new address's beyond Undo), or a keyword with a
-  character outside Latin-1 (Places' keyword event cannot carry one). The fields show what the mirror holds, so a refused change leaves the
+  address Bento cannot save, an empty folder name, a new address that has keywords (Places would
+  move or drop them; `keywordsWouldBeLost`), a keyword another bookmarked address has
+  (`keywordTaken`; tools also refuses one an unbookmarked address has, as a notice), or a keyword
+  with a character outside Latin-1 (Places' keyword event cannot carry one). The fields show what the mirror holds, so a refused change leaves the
   old text. `TagsField` shows the tags as a removable Mux `TagGroup` and sends `bookmarks/setTags`
   on every change. A root has no Name field.
 - **New bookmark form.** New > Bookmark replaces the inspector with Name, Address and Tags and the
   folder it goes in. Save sends one `bookmarks/create` with the tags and is enabled once
-  `parseBookmarkUrl` accepts the address: an explicit scheme is kept (`tel:123`, `place:`,
-  `javascript:`), and only text with no scheme gets https. A host and port (`example.com:8080`,
-  `localhost:3000`) reads as a scheme too, so a name with a dot, or `localhost`, before `:digits` is
-  taken for a host; a single-label name such as `intranet:8080` stays a scheme, as typed. An empty name becomes the host. New folder creates
+  `parseBookmarkUrl` accepts the address: a scheme Firefox knows is kept whatever follows
+  (`tel:123`, `sms:12345`, `mailto:`, `javascript:`, `data:`, `about:`, `file:`, `ftp:`, `place:`,
+  `moz-extension:`; `KNOWN_SCHEMES`), then a name and a port with an optional path
+  (`intranet:8080`, `localhost:3000/app`, `example.com:8080/x`) gets https, then any other scheme is
+  kept as typed; text with no scheme gets https. An empty name becomes the host. New folder creates
   "New folder" at the end and starts its rename; New separator creates one at the end. New is disabled
   in a tag or a search.
 - **Open tabs drawer.** Off by default, opened from the tree footer menu or an empty folder. It lists
@@ -543,20 +568,33 @@ when there is one, else a globe. A folder tile's mosaic cells are watched like b
 
 ### Undo
 
-Delete removes at once and offers "Deleted N" with Undo for 10 s (`UNDO_TOAST_MS`), at most three
-toasts, an older one leaving when a fourth arrives. Before sending `bookmarks/remove` the view copies
-the subtree from the mirror (`captureForRestore`) for the toast's words. The removal carries a
-request id, and Undo sends `bookmarks/undo` with it: Firefox's undo of that step, refused once
-another step is on top, which then selects the restored nodes when they show (same GUIDs). A
-removal over `BOOKMARK_LIMITS.guids` nodes goes as several steps and has no Undo. The toasts are a
-Bento composite on Mux `Button`, `IconButton` and `Text`, not Mux `Toast`, which added about 7 KB
-gzip to every overlay document's cold start; `createDismissTimer` holds for the pointer over a
-toast and the focus inside it as two separate holds. Undo and Redo of any step are Cmd/Ctrl+Z and
+Delete removes at once and shows a toast naming what was deleted and saying "Press ⌘Z to undo" for
+10 s (`TOAST_MS`), at most three toasts, an older one leaving when a fourth arrives. Before sending
+`bookmarks/remove` the view copies the subtree from the mirror (`captureForRestore`) for the toast's
+words. The toast has no Undo button: by the time it is pressed, another window or the Library may
+have put a different step on Firefox's shared undo stack, which a button would then undo. A removal
+over `BOOKMARK_LIMITS.guids` nodes goes as several steps. The toasts (`Toasts.tsx`) are a Bento
+composite on Mux `IconButton` and `Text`, not Mux `Toast`, which added about 7 KB gzip to every
+overlay document's cold start; `createDismissTimer` holds for the pointer over a toast and the
+focus inside it as two separate holds. Undo and Redo of any step are Cmd/Ctrl+Z and
 Shift+Cmd/Ctrl+Z (Ctrl+Y elsewhere) outside a text field (`undoShortcut`) and the footer menu's
 Undo and Redo, each enabled from `snapshot.undo`. Whatever an undo takes away the view lets go of:
 the location falls back and stays there, the rename and the form close, and the selection keeps
-what is still shown. The same toast surface, without Undo, carries a file action's outcome and a
-paste's unreadable addresses; there is no second notice surface.
+what is still shown. The same toast surface carries a file action's outcome, a paste's unreadable
+addresses and tools' notices; there is no second notice surface.
+
+### Notices
+
+Every `bookmarks/` action tools serves (not the snapshot, favicon, count or clipboard refresh
+requests, and not the file actions, which have `fileResult`) resolves in the store to an
+`ActionNotice`: why it failed or was refused, or (`failed: false`) what it did not do. A refusal is
+the store's own reason (`#refuse` throws a `Refusal` that `#whenReady` turns into the notice); a
+failure is the experiment's `ExtensionError` message without its `bentoPlaces: ` prefix (anything
+else arrives as "An unexpected error occurred"). `placesActions.ts` sends a non-null one as
+`bookmarks/notice` to the window that sent the action, and the view shows it as a toast
+(`actionNotice.ts`: a title per action, the reason as a sentence that wraps). The save popover does
+not need it: a create answered with `created: [null]` makes it say "This page couldn't be saved"
+(`onFailed` in `saveFlow.ts`) instead of waiting on "Saving to".
 
 ### Load failure
 
@@ -774,7 +812,7 @@ The view's side of the experiment's [Clipboard](#clipboard) and [Files](#files).
   sends `bookmarks/restoreBackup` with `confirmed: true` and the backup name or the file's token;
   Cancel and Esc send nothing. The tree reloads by itself afterwards.
 - **Import from another browser.** Sends `bookmarks/importFromBrowser` and closes the view, since
-  Firefox opens its wizard in about:preferences in a tab under the view.
+  Firefox opens its wizard as a dialog over this window's current tab, under the view.
 - **List columns.** The column menu sends `bookmarks/setListColumns` with the toggled list; the view
   draws `snapshot.listColumns`, so the choice is the profile's, not the document's.
 
@@ -820,8 +858,10 @@ actions are still served (a window that has the view open for the instant before
 change can still save), except the manager's own (`MANAGER_ONLY` in `placesActions.ts`): `tag`,
 `untag`, `renameTag`, `setKeyword`, `sortByName`, `undo`, `redo`, `saveTabs`, the layout actions,
 copy, cut, paste, `clipboard/refresh` and the Import and Backup actions are refused (logged; a file
-action answers `failed`), so a late Undo or rename from a view that was just turned off changes
-nothing. Nothing is deleted in either direction, and the Library, History and
+action answers `failed`, any other a `bookmarks/notice`), so a late Undo or rename from a view that
+was just turned off changes nothing. The store checks again when a queued write of those runs
+(`managerEnabled` in its deps), so one that arrived before the switch and waited behind other writes
+is refused too. Nothing is deleted in either direction, and the Library, History and
 Downloads are unaffected.
 
 ## Saving pages and the bookmarks toolbar
@@ -1006,7 +1046,7 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
     then in the **Library window** press Cmd+Z: the folder returns; Cmd+Shift+Z removes it again.
     In the **Bento window** rename a bookmark, then press Cmd+Z in the **Library window**: the old
     name comes back in the view. Delete a bookmark in the view, rename another in the Library, then
-    press the toast's Undo: nothing is restored (the rename is on top). Delete the last bookmark of a
+    press Cmd+Z: the rename is undone first (it is on top). Delete the last bookmark of a
     tag and see the tag leave the tree.
     Keywords and URL changes: in the **Browser Toolbox Console** paste
     `await PlacesUtils.keywords.insert({ keyword: 'pd', url: 'https://example.com/one', postData: 'q=%s' })`.
@@ -1109,7 +1149,7 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
     **Browser Toolbox Console**, bento-tools background context, run
     `await browser.bentoPlaces.create({ parentGuid: 'unfiled_____', type: 'bookmark', url: 'https://example.com/w', keyword: 'wiki' })`
     and press Cmd+Z in the view: `w` is back. Give an address two keywords with different POST data,
-    delete its only bookmark and press the toast's Undo: both are back. Rename tag `alpha` to
+    delete its only bookmark and press Cmd+Z: both are back. Rename tag `alpha` to
     `Alpha`: every bookmark keeps it; undo: `alpha` again. Delete a folder of 200 bookmarks and press
     Undo: the view reloads once and the folder is back. Restore a backup: Undo is disabled here and
     in the Library. Delete the two-keyword bookmark again, Undo, Redo, Undo: both keywords are back.
@@ -1183,14 +1223,16 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
 - Places has no event for its undo stack. The store reads it after its writes and after each delta
   with node changes; a Library action that changes the stack and no bookmark (Clear History of the
   undo stack, an undo that fails and clears it) is not noticed until the next delta.
-- The delete toast's Undo is `bookmarks/undo { requestId }`, not a plain undo: a plain undo would
-  undo whatever is on top, a Library edit made since included. History entries are numbered by
-  identity; if Firefox ever copies them, every named undo is refused. The check runs just before
-  `PT.undo()` is queued, not inside PlacesTransactions' queue: a Library undo, redo or batch already
-  waiting in that queue can still run first, and the toast's Undo then undoes it. The exported API
-  has no way to undo only a given entry inside the queue (open; a fix would cost the redo side).
+- The delete toast has no Undo button. A named undo (`bookmarks/undo { requestId }`) is checked just
+  before `PT.undo()` is queued, not inside PlacesTransactions' queue, so a Library undo, redo or
+  batch already waiting there could run first and the button would then undo a different edit; the
+  exported API cannot undo only a given entry inside the queue. The toast says Cmd+Z undoes the
+  delete instead. History entries are numbered by identity; if Firefox ever copies them, every named
+  undo is refused.
 - Replay visits that arrive during a full read. The read's visits query runs first, so a visit
-  reported before the tree finished was overwritten by the older count.
+  reported before the tree finished was overwritten by the older count. The first load reads the
+  view preferences and the clipboard before its passes, not after: a visit (or a structure event)
+  that arrived while those waited fell between the last pass and the end of the read and was lost.
 - `PT.Tag` creates a bookmark in Other Bookmarks for a URL that has none; tools refuses
   `tag` and `setTags` for such URLs.
 - `PT.batch` logs a failed member and goes on, so a batch rejects only when it cannot start; a
@@ -1269,8 +1311,11 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
 - Keep what a removal remembered for as long as its undo step lives, not until the first undo. A
   redo removes the keywords again, and the second undo found nothing to put back.
 - Clear the clipboard after a cut's paste only when the paste moved something and the clipboard
-  still holds that cut: a slow paste otherwise wiped what the user copied meanwhile.
-- The delete toast's Undo needs the step the removal itself added. Reading the stack after the
+  still holds the snapshot the paste read: a slow paste otherwise wiped what the user copied
+  meanwhile. Comparing the action and Places text before and after cleared an identical second cut;
+  only the snapshot's `valid` (the sequence number) tells them apart. Undim the cut from that same
+  verdict (`cleared`), or a cut made during the paste lost its dimming.
+- A named undo needs the step the removal itself added. Reading the stack after the
   write could name a Library step that landed between, and a batch whose first member fails joins
   the step below; `newStep` returns `null` then rather than a wrong id.
 - Answer every create, save and paste that carries a `requestId`, also a refused or failed one
@@ -1279,6 +1324,32 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
   (`createItemsFromBookmarksTree`) inserts one item per `Bookmarks.insert`, and a paste one per
   transaction, so each arrives alone; only `insertTree` (a migration) notifies many at once. A
   per-notification count never tripped for the undo of a large delete.
+- An experiment API script runs in ExtensionCommon's `_createExtGlobal` sandbox, which has no web
+  globals: no `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `fetch`, `structuredClone`,
+  `atob` or timers. A bare `new URL(...)` threw a `ReferenceError` that `requireUrl` caught as "not a
+  valid URL", so every create, address edit, tag, paste and restore was refused in the browser while
+  the Node tests passed. Take a web global with `XPCOMUtils.defineLazyGlobalGetters(lazy, [...])`
+  (as Firefox's ext-toolkit.js does) or `Cu.importGlobalProperties`, never from another experiment
+  (bento-privacy imports some into the shared scope, but only once it has loaded).
+  `experimentGlobals.test.ts` lints every api.js against the sandbox's list (`experimentSandbox.ts`,
+  a copy of `_createExtGlobal`'s), and `loadExperiment` gives the runtime tests a recording stand-in
+  for every Node global the sandbox lacks, so a touched one fails the test even when the code
+  catches the error.
+- `BookmarkJSONUtils.import` erases before it inserts and reports only a count: it skips a sole
+  bookmark with a numeric title (0 back) and throws half way on tags that are an array. Restore from
+  a staged copy of the checked bytes, after a safety backup, and put that back when the import
+  throws or brings back nothing from a file that has bookmarks. Clear the undo history whenever the
+  import ran, not only on success.
+- An address change onto a URL with keywords: `keywords.reassign` moves the old URL's keywords there
+  and drops the new URL's, and `EditUrl`'s undo moves whatever the new URL then holds back, its own
+  keywords included. Refuse any keyworded destination. A keyword another URL holds is refused, not
+  moved: `EditKeyword`'s undo removed it from both. A replaced keyword beyond Latin-1 is removed
+  outside the step: its reinsertion on undo throws in Places' notification and
+  `PlacesTransactions.undo` clears the whole history. Firefox's own `Remove` undo still reinserts a
+  URL's first keyword through `insertTree`; a legacy non-Latin-1 first keyword can break that undo
+  (Firefox's behaviour, not changed here).
+- Tag a new bookmark in the spelling Places has for each tag: `NewBookmark`'s undo untags
+  case-sensitively, so creating with `WORK` and undoing stripped `work` from the URLs that had it.
 
 ### View
 

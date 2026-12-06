@@ -254,23 +254,18 @@ describe('bulk actions', () => {
   const titlesIn = (parentGuid: string) =>
     childrenOf(useBookmarksStore.getState(), parentGuid).map((node) => node.title);
 
-  it('deletes a large selection as one step, whose Undo names that removal', () => {
+  it('deletes a large selection as one step, and its toast leaves the undo to Cmd+Z', () => {
     const { actions, send, toast } = setup(MANY_SNAPSHOT);
     const guids = archive();
 
     actions.remove(guids);
 
     const removes = send.mock.calls.flatMap(([a]) => (a.type === 'bookmarks/remove' ? [a] : []));
-    expect(removes).toHaveLength(1);
-    expect(removes[0]!.guids).toEqual(guids);
+    expect(removes).toEqual([{ type: 'bookmarks/remove', guids }]);
     expect(toast).toHaveBeenCalledTimes(1);
     const shown = toast.mock.calls[0]![0];
-    expect(shown.title).toBe('Deleted 600');
-    shown.onUndo?.(false);
-    expect(send).toHaveBeenLastCalledWith({
-      type: 'bookmarks/undo',
-      requestId: removes[0]!.requestId,
-    });
+    expect(shown.title).toMatch(/ and 599 others$/);
+    expect(shown).toEqual({ title: shown.title, label: 'Press ⌘Z to undo' });
   });
 
   it('moves a large selection in one action, appended in order', () => {

@@ -28,7 +28,9 @@ import {
   hostOf,
   isPlaceQuery,
   isRootGuid,
+  KEYWORD_TAKEN,
   KEYWORDS_LOST,
+  keywordTaken,
   keywordsWouldBeLost,
   openBlockedReason,
   parseBookmarkUrl,
@@ -225,6 +227,7 @@ function BookmarkDetails({
             onCommit={(text) => {
               const keyword = text.trim().toLowerCase();
               if (!isLatin1Keyword(keyword)) return 'A keyword can use only Latin-1 characters';
+              if (keyword && keywordTaken(mirror, url, keyword)) return KEYWORD_TAKEN;
               handlers.setKeyword(url, keyword || null);
               return true;
             }}

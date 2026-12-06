@@ -921,14 +921,15 @@ uses Mux `Button`, `IconButton`, `Text`, `SearchField`, `TextField`, `TagGroup`,
   `--bento-bookmarks-chevron-size` box (empty for a leaf) so sibling names line up, item rows are
   `--bento-bookmarks-row-min-height` tall, and labels are the small text size. These read Tree's
   item parts, which the Mux README does not list yet; check them on a Mux upgrade.
-- **Undo toasts are a Bento composite, not Mux `Toast`.** `UndoToasts` is built on `Button`,
-  `IconButton` and `Text`. Mux Toast added about 7 KB gzip to the cold start of every overlay
-  document, and the view needs one toast kind. It enters on `reveal`, leaves on `dismiss`
-  through `afterMotion`, stays 10 s, and its countdown (`dismissTimer.ts`) holds for the pointer over
-  it and for the focus inside it as two separate holds, so leaving with the pointer does not expire a
-  toast whose Undo is focused. Deleting needs no confirmation, so the view uses no `Dialog`. The
-  same stack, without Undo, is the view's only notice surface (a file action's outcome, a paste's
-  unreadable addresses), and it sits beside the folder tree (`--bento-bookmarks-tree-width` from the
+- **Bookmarks toasts are a Bento composite, not Mux `Toast`.** `Toasts` is built on `IconButton`
+  and `Text`. Mux Toast added about 7 KB gzip to the cold start of every overlay document, and the
+  view needs one toast kind. It enters on `reveal`, leaves on `dismiss` through `afterMotion`, stays
+  10 s, and its countdown (`dismissTimer.ts`) holds for the pointer over it and for the focus inside
+  it as two separate holds, so leaving with the pointer does not expire a toast whose Dismiss is
+  focused. A toast has no Undo button (a delete's toast says Cmd+Z undoes it), and a reason wraps
+  (`wrap`) where a title would be cut to one line (`Text truncate`). Deleting needs no confirmation,
+  so the view uses no `Dialog`. The same stack is the view's only notice surface (a delete, a file
+  action's outcome, a paste's unreadable addresses, an action that failed), and it sits beside the folder tree (`--bento-bookmarks-tree-width` from the
   left) so it never covers the tree's "..." button. A question (a large open, a tag merge, a
   restore) is `ConfirmBar`, the one confirmation surface: the toast's look, centred over the
   content, with Cancel and the action.
@@ -983,7 +984,7 @@ uses Mux `Button`, `IconButton`, `Text`, `SearchField`, `TextField`, `TagGroup`,
   fill ignores `--muxui-field-bg`). Opaque on purpose: the page (`--bento-brand-bg` on `html`, `body`,
   `#root` and `.bento-bookmarks`, which must cover the browser underneath), the inspector and the
   drawer where they overlay the content (below 1,100 px), and the floating layers whose content must
-  not show what is behind them (menus, the popover, undo toasts, the drag ghost). Colour fills (the
+  not show what is behind them (menus, the popover, toasts, the drag ghost). Colour fills (the
   workspace accent, danger) are not neutral and stay solid. Check a change by reading
   `getComputedStyle(...).backgroundColor` (and `::before` and `::after`) of every element in the
   three components' Ladle stories at rest, hovered and pressed, in light and dark: no alpha-1 neutral

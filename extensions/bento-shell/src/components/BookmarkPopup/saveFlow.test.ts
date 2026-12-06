@@ -181,16 +181,30 @@ describe('a popover save', () => {
     const sent: BookmarksAction[] = [];
     const close = vi.fn();
     const onGuid = vi.fn();
+    const onFailed = vi.fn();
     const created = createSaveFlow({
       request,
       ledger: createSaveLedger(),
       send: (action) => sent.push(action),
       close,
       onGuid,
+      onFailed,
     });
     const update = () => created.update(store().snapshot, store());
-    return { created, sent, close, onGuid, update };
+    return { created, sent, close, onGuid, onFailed, update };
   }
+
+  it('says the page was not saved when tools answers the save with no bookmark', () => {
+    const { sent, close, onFailed, update } = flow();
+    update();
+    const requestId = creates(sent)[0]!.requestId!;
+    store().applyChange({ created: [{ requestId, guids: [null] }] });
+    update();
+    expect(onFailed).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(SAVE_ACK_MS * 2);
+    // The popover stays to say so; the user closes it.
+    expect(close).not.toHaveBeenCalled();
+  });
 
   it('creates once, on the first ready snapshot, then edits the bookmark once it is in the mirror', () => {
     const { sent, close, onGuid, update } = flow();

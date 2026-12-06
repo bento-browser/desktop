@@ -3,7 +3,7 @@
 // writes to Places, and the bridge hands the answers to the setters below: `apply` for a full
 // `bookmarks/snapshot`, `applyChange` for a live `bookmarks/changed` delta, `applyFavicons` for
 // `bookmarks/favicons`, `applyOpenPrepared` for `bookmarks/openPrepared`, `applyFileResult` for
-// `bookmarks/fileResult`. There is no other setter
+// `bookmarks/fileResult`, `applyNotice` for `bookmarks/notice`. There is no other setter
 // on purpose. A direct edit here would put the view ahead of what Firefox stores.
 //
 // The snapshot is null until the first one arrives. Tools sends it to the documents of regular
@@ -25,6 +25,7 @@ import type {
   BookmarkVisit,
   BookmarksChange,
   BookmarksFileResult,
+  BookmarksNotice,
   BookmarksOpenPrepared,
   BookmarksSnapshot,
   PlacesNode,
@@ -59,6 +60,9 @@ interface BookmarksState extends BookmarksData {
   /** The latest answer to a file action (export, import, backup, restore, list of backups); match
    * its `requestId`. */
   fileResult: BookmarksFileResult | null;
+  /** The latest thing an action this window sent has to say (it failed, was refused, or did less
+   * than asked). A new object for every notice, so the same text twice is two notices. */
+  notice: BookmarksNotice | null;
   /** The latest paste whose clipboard held addresses that are not URLs (the Library's paste
    * error); match its `requestId`. */
   pasteInvalid: { requestId: string; invalid: readonly string[] } | null;
@@ -67,6 +71,7 @@ interface BookmarksState extends BookmarksData {
   applyFavicons: (entries: readonly BookmarkFavicon[]) => void;
   applyOpenPrepared: (prepared: BookmarksOpenPrepared) => void;
   applyFileResult: (result: BookmarksFileResult) => void;
+  applyNotice: (notice: BookmarksNotice) => void;
 }
 
 /**
@@ -248,6 +253,7 @@ export const useBookmarksStore = create<BookmarksState>((set) => ({
   favicons: new Map(),
   openPrepared: null,
   fileResult: null,
+  notice: null,
   pasteInvalid: null,
   apply: (snapshot) =>
     set({
@@ -293,6 +299,7 @@ export const useBookmarksStore = create<BookmarksState>((set) => ({
     }),
   applyOpenPrepared: (openPrepared) => set({ openPrepared }),
   applyFileResult: (fileResult) => set({ fileResult }),
+  applyNotice: (notice) => set({ notice: { ...notice } }),
 }));
 
 // --- Selectors ----------------------------------------------------------------------------------

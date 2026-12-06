@@ -58,13 +58,20 @@ function useEditedGuid(
   data: BookmarksData,
   send: SendBookmarks,
   close: () => void,
-): string | null {
+): { guid: string | null; failed: boolean } {
   const { url, title } = request;
   const [guid, setGuid] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const flow = useRef<SaveFlow | null>(null);
 
   useEffect(() => {
-    const created = createSaveFlow({ request: { url, title }, send, close, onGuid: setGuid });
+    const created = createSaveFlow({
+      request: { url, title },
+      send,
+      close,
+      onGuid: setGuid,
+      onFailed: () => setFailed(true),
+    });
     flow.current = created;
     return () => {
       created.dispose();
@@ -77,12 +84,12 @@ function useEditedGuid(
     flow.current?.update(snapshot, data);
   }, [snapshot, data, url, title, send, close]);
 
-  return guid;
+  return { guid, failed };
 }
 
 export function EditPopover({ request, snapshot, send, close, onOpenBookmarks }: EditPopoverProps) {
   const data = useBookmarksData();
-  const guid = useEditedGuid(request, snapshot, data, send, close);
+  const { guid, failed: saveFailed } = useEditedGuid(request, snapshot, data, send, close);
   const found = guid === null ? undefined : data.nodes.get(guid);
   const node = found?.type === 'bookmark' ? found : undefined;
   const fields = useEditFields(node, snapshot, send);
@@ -130,6 +137,8 @@ export function EditPopover({ request, snapshot, send, close, onOpenBookmarks }:
       >
         {failed ? (
           <LoadFailed send={send} close={close} />
+        ) : saveFailed ? (
+          <SaveFailed close={close} />
         ) : node ? (
           <EditForm
             key={node.guid}
@@ -170,6 +179,21 @@ function LoadFailed({ send, close }: Pick<EditPopoverProps, 'send' | 'close'>) {
         >
           Retry
         </Button>
+        <Button variant="primary" size="sm" onActivate={close}>
+          Done
+        </Button>
+      </Row>
+    </>
+  );
+}
+
+function SaveFailed({ close }: Pick<EditPopoverProps, 'close'>) {
+  return (
+    <>
+      <Text variant="body" size="xs" role="alert">
+        This page couldn&apos;t be saved.
+      </Text>
+      <Row gap="xs" justify="end">
         <Button variant="primary" size="sm" onActivate={close}>
           Done
         </Button>

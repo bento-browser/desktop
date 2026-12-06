@@ -1,37 +1,39 @@
-// The "deleted" toasts with their Undo. A small Bento composite on Mux parts rather than Mux's
-// Toast: the Mux ToastProvider pulls React Aria's toast machinery into the vendor chunk every shell
-// document loads (about 7 KB gzipped on each of the 14 documents' cold starts), for a toast only this
-// view shows. A toast enters on the reveal role and leaves on the dismiss role (BookmarksView.css),
+// The view's toasts: a delete (and that Cmd+Z undoes it), a file action's outcome, an action that
+// failed or did less than asked. A small Bento composite on Mux parts rather than Mux's Toast: the
+// Mux ToastProvider pulls React Aria's toast machinery into the vendor chunk every shell document
+// loads (about 7 KB gzipped on each of the 14 documents' cold starts), for a toast only this view
+// shows. A toast enters on the reveal role and leaves on the dismiss role (BookmarksView.css),
 // stays while the pointer or the keyboard is on it (each tracked on its own, dismissTimer.ts), and
-// goes by itself after a few seconds.
+// goes by itself after a few seconds. A toast has no Undo of its own: by the time it is pressed,
+// another window or the Library may have put a different step on Firefox's shared undo stack.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Button, IconButton, Text } from '@muxui/react';
+import { IconButton, Text } from '@muxui/react';
 import X from 'lucide-react/dist/esm/icons/x';
 
 import { afterMotion } from '../../motion/afterMotion';
 import { BentoIcon } from '../primitives';
 import { createDismissTimer, type DismissTimer } from './dismissTimer';
 
-export interface UndoToast {
+export interface Toast {
   id: number;
   title: string;
-  /** What was deleted: the node's title. */
+  /** The detail: what was deleted, or why an action failed. */
   label: string;
-  /** Missing when the deletion is too big to put back: the toast then has no Undo. */
-  onUndo?: (viaKeyboard: boolean) => void;
+  /** The detail wraps instead of being cut to one line (a reason, not a title). */
+  wrap?: boolean;
 }
 
 /** How long a toast stays when nothing is on it. */
-export const UNDO_TOAST_MS = 10_000;
+export const TOAST_MS = 10_000;
 
-function UndoToastItem({ toast, onRemove }: { toast: UndoToast; onRemove: (id: number) => void }) {
+function ToastItem({ toast, onRemove }: { toast: Toast; onRemove: (id: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [exiting, setExiting] = useState(false);
   const timer = useRef<DismissTimer | null>(null);
 
   useEffect(() => {
-    const countdown = createDismissTimer(UNDO_TOAST_MS, () => setExiting(true));
+    const countdown = createDismissTimer(TOAST_MS, () => setExiting(true));
     timer.current = countdown;
     return () => {
       countdown.cancel();
@@ -67,7 +69,7 @@ function UndoToastItem({ toast, onRemove }: { toast: UndoToast; onRemove: (id: n
       onPointerLeave={() => timer.current?.release('pointer')}
       onFocus={() => timer.current?.hold('focus')}
       onBlur={(event) => {
-        // Focus moving between the toast's own buttons is not leaving it.
+        // Focus moving inside the toast is not leaving it.
         if (!event.currentTarget.contains(event.relatedTarget)) timer.current?.release('focus');
       }}
     >
@@ -75,22 +77,10 @@ function UndoToastItem({ toast, onRemove }: { toast: UndoToast; onRemove: (id: n
         <Text variant="label" size="sm">
           {toast.title}
         </Text>
-        <Text variant="body" size="sm" color="muted" truncate>
+        <Text variant="body" size="sm" color="muted" truncate={!toast.wrap}>
           {toast.label}
         </Text>
       </div>
-      {toast.onUndo ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          onActivate={(event) => {
-            toast.onUndo?.(event.pointerType === 'keyboard' || event.pointerType === 'virtual');
-            setExiting(true);
-          }}
-        >
-          Undo
-        </Button>
-      ) : null}
       <IconButton
         variant="ghost"
         size="sm"
@@ -103,17 +93,17 @@ function UndoToastItem({ toast, onRemove }: { toast: UndoToast; onRemove: (id: n
   );
 }
 
-export function UndoToasts({
+export function Toasts({
   toasts,
   onRemove,
 }: {
-  toasts: readonly UndoToast[];
+  toasts: readonly Toast[];
   onRemove: (id: number) => void;
 }) {
   return (
     <div className="bento-bookmarks__toasts" role="status" aria-live="polite">
       {toasts.map((toast) => (
-        <UndoToastItem key={toast.id} toast={toast} onRemove={onRemove} />
+        <ToastItem key={toast.id} toast={toast} onRemove={onRemove} />
       ))}
     </div>
   );

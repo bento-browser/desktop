@@ -1,7 +1,7 @@
 // The delete toast. The removal is sent at once; the nodes it takes (a folder with everything
-// below it) are copied from the mirror first, because afterwards they are gone from it. Its Undo
-// is `bookmarks/undo` of the removal's step on Firefox's undo stack, which puts them back with
-// their GUIDs.
+// below it) are copied from the mirror first, because afterwards they are gone from it, so the
+// toast can name them. Cmd+Z undoes the removal's step on Firefox's undo stack, which puts them
+// back with their GUIDs; the toast says so rather than offer an Undo of its own.
 
 import type { PlacesNode } from '@shared/protocol';
 
@@ -37,13 +37,16 @@ export function restoredTops(nodes: readonly PlacesNode[]): string[] {
   return nodes.filter((node) => !present.has(node.parentGuid ?? '')).map((node) => node.guid);
 }
 
-/** The words of the "Deleted N" toast: the count, and what was deleted. */
+/** The words of the delete toast: what was deleted, and that Cmd+Z undoes it. */
 export function deletedToast(nodes: readonly PlacesNode[]): { title: string; label: string } {
   const tops = restoredTops(nodes);
   const first = nodes.find((node) => node.guid === tops[0]);
   const name = first ? displayTitle(first) || 'Separator' : '';
   return {
-    title: `Deleted ${tops.length}`,
-    label: tops.length > 1 ? `${name} and ${plural(tops.length - 1, 'other')}` : name,
+    title:
+      tops.length > 1
+        ? `Deleted ${name} and ${plural(tops.length - 1, 'other')}`
+        : `Deleted ${name}`,
+    label: 'Press ⌘Z to undo',
   };
 }

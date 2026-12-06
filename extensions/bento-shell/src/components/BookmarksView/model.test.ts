@@ -16,6 +16,7 @@ import {
   moveExclusions,
   openBlockedReason,
   keywordsWouldBeLost,
+  keywordTaken,
   parseBookmarkUrl,
   parseTag,
   resolveFavicon,
@@ -223,18 +224,35 @@ describe('addresses and tags', () => {
     expect(parseBookmarkUrl('tel:123')).toBe('tel:123');
     expect(parseBookmarkUrl('mailto:a@b.test')).toBe('mailto:a@b.test');
     expect(parseBookmarkUrl('example.com:8080/x')).toBe('https://example.com:8080/x');
-    expect(parseBookmarkUrl('intranet:8080')).toBe('intranet:8080');
     expect(parseBookmarkUrl('')).toBeNull();
     expect(parseBookmarkUrl('not a url')).toBeNull();
   });
 
-  it('refuses a new address only when both addresses have keywords', () => {
+  it('reads a name and a port as a web address, unless the name is a scheme Firefox knows', () => {
+    // A scheme Firefox knows wins, digits or not.
+    expect(parseBookmarkUrl('tel:123')).toBe('tel:123');
+    expect(parseBookmarkUrl('sms:12345')).toBe('sms:12345');
+    expect(parseBookmarkUrl('javascript:1')).toBe('javascript:1');
+    expect(parseBookmarkUrl('data:1')).toBe('data:1');
+    expect(parseBookmarkUrl('about:1')).toBe('about:1');
+    // Then a name, a port and an optional path.
+    expect(parseBookmarkUrl('intranet:8080')).toBe('https://intranet:8080/');
+    expect(parseBookmarkUrl('intranet:8080/wiki?a=1')).toBe('https://intranet:8080/wiki?a=1');
+    // Then any other scheme, as typed.
+    expect(parseBookmarkUrl('custom:thing')).toBe('custom:thing');
+    expect(parseBookmarkUrl('custom:80x')).toBe('custom:80x');
+  });
+
+  it('refuses a new address that has keywords, whatever the old one has', () => {
     const mirror = sampleMirror();
     const mdn = 'https://developer.mozilla.org/';
     const other = byTitle('Bento Browser').url!;
     expect(keywordsWouldBeLost(mirror, mdn, other)).toBe(false);
-    expect(keywordsWouldBeLost(mirror, other, mdn)).toBe(false);
+    expect(keywordsWouldBeLost(mirror, other, mdn)).toBe(true);
     expect(keywordsWouldBeLost(mirror, mdn, mdn)).toBe(false);
+    expect(keywordTaken(mirror, other, 'mdn')).toBe(true);
+    expect(keywordTaken(mirror, mdn, 'mdn')).toBe(false);
+    expect(keywordTaken(mirror, other, 'free')).toBe(false);
 
     useBookmarksStore.getState().apply({
       ...SAMPLE_SNAPSHOT,

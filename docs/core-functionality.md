@@ -875,13 +875,17 @@ The view has three regions:
   folders first), shows the open tabs drawer, and has the Library's Import and Backup entries: Back
   up, Restore (one of Firefox's automatic backups, listed by date, or a file you choose), Import
   bookmarks from HTML, Export bookmarks to HTML, and Import from another browser (Firefox's import
-  wizard, which opens in a tab, so the view closes). The file dialogs open over the window that
-  asked. Restore replaces every bookmark, so it asks first, naming the backup's date or the chosen
-  file, with Cancel focused, and afterwards nothing from before it can be undone, here or in the
-  Library. A chosen file that is not a bookmarks backup is refused before anything changes. A
-  backup made here also keeps an address's extra keywords, which a restore here puts back; Firefox
-  restores the same file with each address's first keyword. Each of them ends with a short notice:
-  done, cancelled, or failed with the reason.
+  wizard, which opens as a dialog over the window's current tab, so the view closes). The file
+  dialogs open over the window that asked. Restore replaces every bookmark, so it asks first, naming
+  the backup's date or the chosen file, with Cancel focused, and afterwards nothing from before it
+  can be undone, here or in the Library. A chosen file that is not a bookmarks backup is refused
+  before anything changes. The bookmarks there are saved first, and a restore that fails, or that
+  brings back no bookmark from a backup that has some, puts them back and says it failed; one
+  restore runs at a time. A backup made here also keeps an address's extra keywords, which a
+  restore here puts back; Firefox restores the same file with each address's first keyword. A
+  backup named `.jsonlz4` is saved compressed, as Firefox reads that name. Each of them ends with a
+  short notice: done, cancelled, or failed with the reason. Any other change the view asks for that
+  fails or is refused says so in a notice, with the reason.
 - **Contents.** The selected folder's bookmarks, folders and separators, as a grid of tiles
   (favicon, title, site, tags) or a list; the Grid and List toggle in the header is remembered. A
   tile or row names up to two tags and counts the rest as "+N"; when the second tag's name has no
@@ -922,19 +926,21 @@ The view has three regions:
   would open Firefox's warning count or more, naming the folder, tag or selection and saying when
   only the first 500 open; going to another folder or tag drops the question. Move to opens a folder picker: the folder tree
   under the four Firefox folders, New folder (made inside the chosen folder, then chosen), and
-  Move. Deleting removes at once and offers Undo for a few seconds; Undo puts the items back where
-  they were, with their tags and all of an address's keywords, as long as nothing else has been
-  changed since. A keyword given to a new bookmark replaces the keyword its address had, and Undo
-  brings that one back; a keyword taken from another address does not go back to it on Undo, as in
-  Firefox.
+  Move. Deleting removes at once and shows a notice naming what was deleted and saying that Cmd+Z
+  undoes it; Cmd+Z puts the items back where they were, with their tags and all of an address's
+  keywords. A keyword given to a new bookmark replaces the keyword its address had, and Undo brings
+  that one back. A keyword another address already uses is refused, with the reason, rather than
+  taken from it. Replacing or removing an old keyword with characters outside Latin-1 works, but
+  Undo cannot bring that keyword back, and the notice says so.
   Addresses Bento does not open, such as bookmarklets (`javascript:`), are kept, shown and edited
   like any other; their open actions are disabled with the reason, and double-click or Enter
   selects them. Firefox's saved searches (`place:` bookmarks) are shown dimmed and can only be
   moved or deleted.
 - **Details.** The right pane edits the selection: Name and Address (Enter or leaving the field
-  saves; an address typed with a scheme such as `tel:` keeps it, and one without gets https; a new
-  address that already has keywords of its own is refused while this bookmark has keywords too,
-  since Firefox would delete the new address's keywords beyond Undo), Tags (type to add, with suggestions from your existing tags; tags belong to the address,
+  saves; an address typed with a scheme Firefox knows, such as `tel:` or `mailto:`, keeps it, a name
+  and a port such as `intranet:8080` or `localhost:3000/app` gets https, and so does one without a
+  scheme; a new address that already has keywords of its own is refused, since Firefox would move
+  or delete them), Tags (type to add, with suggestions from your existing tags; tags belong to the address,
   so every bookmark of the same page shares them, and the pane says so when that applies), Keyword
   (the shortcut word Firefox's address bar accepts, in Latin-1 characters; an address with several
   keywords lists the others under the first, which is the one edited), Folder with Move to, Added and Modified, and

@@ -151,6 +151,8 @@ export interface SaveFlowOptions {
    * when the save has just been sent: then this is the request id first, and the GUID once tools
    * answers with it. */
   onGuid: (guid: string) => void;
+  /** Tools answered the save with no bookmark: it failed or was refused. */
+  onFailed: () => void;
   waitMs?: number;
 }
 
@@ -168,7 +170,15 @@ export interface SaveFlow {
  * the popover. Waiting for the first snapshot is bounded by the popup, which closes without one.
  */
 export function createSaveFlow(options: SaveFlowOptions): SaveFlow {
-  const { request, send, close, onGuid, ledger = saveLedger, waitMs = SAVE_ACK_MS } = options;
+  const {
+    request,
+    send,
+    close,
+    onGuid,
+    onFailed,
+    ledger = saveLedger,
+    waitMs = SAVE_ACK_MS,
+  } = options;
   let guid: string | null = null;
   let seen = false;
   let disposed = false;
@@ -198,6 +208,14 @@ export function createSaveFlow(options: SaveFlowOptions): SaveFlow {
         for (const action of plan.actions) send(action);
         guid = plan.guid;
         onGuid(guid);
+      }
+      // The save's answer came back without a GUID: nothing was saved.
+      if (data.created?.get(guid)?.every((created) => created === null)) {
+        stopWaiting();
+        ledger.settle(guid);
+        disposed = true;
+        onFailed();
+        return;
       }
       const resolved = resolveGuid(data, guid);
       if (resolved !== guid) {

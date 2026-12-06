@@ -20,7 +20,7 @@ import {
 
 import { createdGuids, newPlacesGuid } from '../../state/bookmarks';
 import type { ConfirmRequest } from './ConfirmBar';
-import { exists, type Followup } from './followups';
+import type { Followup } from './followups';
 import type { MenuHandlers } from './menuEntries';
 import {
   bookmarksWithTag,
@@ -34,7 +34,7 @@ import {
 } from './model';
 import type { OpenSource } from './openMany';
 import type { InspectorHandlers } from './Inspector';
-import type { UndoToast } from './UndoToasts';
+import type { Toast } from './Toasts';
 import { captureForRestore, deletedToast, restoredTops } from './undo';
 import type { BookmarksAction, BookmarksMirror, OpenWhere } from './types';
 
@@ -45,7 +45,7 @@ export interface ActionUi {
   /** Opens the inspector's new-bookmark form for this folder. */
   createBookmark: (parentGuid: string) => void;
   closeCreate: () => void;
-  toast: (toast: Omit<UndoToast, 'id'>) => void;
+  toast: (toast: Omit<Toast, 'id'>) => void;
   reveal: (guid: string) => void;
   focusTags: () => void;
   /** Counts a multiple open with tools first and asks when Firefox would (openMany.ts), naming
@@ -235,27 +235,11 @@ export function useBookmarkActions({
         const captured = captureForRestore(mirror(), guids);
         if (captured.length === 0) return;
         const tops = restoredTops(captured);
-        const runs = runsOf(tops, BOOKMARK_LIMITS.guids);
-        // One removal is one step of Firefox's undo stack; the toast's Undo undoes that step while
-        // it is still the top one. A removal sent as several runs has no Undo.
-        const requestId = runs.length === 1 ? newPlacesGuid() : undefined;
-        for (const run of runs) {
-          send({ type: 'bookmarks/remove', guids: run, ...(requestId ? { requestId } : {}) });
+        // One run is one step of Firefox's undo stack, which Cmd+Z (or the Library's Undo) undoes.
+        for (const run of runsOf(tops, BOOKMARK_LIMITS.guids)) {
+          send({ type: 'bookmarks/remove', guids: run });
         }
-        ui.toast({
-          ...deletedToast(captured),
-          ...(requestId
-            ? {
-                onUndo: () => {
-                  follow(exists(tops), () => {
-                    ui.select(tops);
-                    ui.reveal(tops[0]!);
-                  });
-                  send({ type: 'bookmarks/undo', requestId });
-                },
-              }
-            : {}),
-        });
+        ui.toast(deletedToast(captured));
       },
       create: (kind, parentGuid) => {
         if (kind === 'bookmark') {

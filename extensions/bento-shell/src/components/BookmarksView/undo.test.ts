@@ -48,11 +48,10 @@ describe('capturing what a delete takes', () => {
 });
 
 describe('the toast', () => {
-  it('counts the nodes deleted and names the first', () => {
+  it('names what was deleted and says Cmd+Z undoes it', () => {
     const one = captureForRestore(mirror, [byTitle('MDN Web Docs').guid]);
-    expect(deletedToast(one)).toEqual({ title: 'Deleted 1', label: 'MDN Web Docs' });
+    expect(deletedToast(one)).toEqual({ title: 'Deleted MDN Web Docs', label: 'Press ⌘Z to undo' });
     const two = captureForRestore(mirror, [byTitle('Hacker News').guid, byTitle('Bento').guid]);
-    expect(deletedToast(two)).toMatchObject({ title: 'Deleted 2' });
-    expect(deletedToast(two).label).toMatch(/ and 1 other$/);
+    expect(deletedToast(two).title).toMatch(/^Deleted .+ and 1 other$/);
   });
 });

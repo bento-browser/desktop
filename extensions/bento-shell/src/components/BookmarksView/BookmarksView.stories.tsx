@@ -4,7 +4,7 @@
 // folder being renamed, the new-bookmark form, a read-only query bookmark, 600 bookmarks) and the
 // right-click menus (a bookmark, a folder, the background; each opened by a `contextmenu` event on
 // the element, so the view's routing runs). Each story edits a local copy of its fixture through
-// `useFakeBookmarks`, so reordering, moving, deleting (with the undo toast), renaming, tagging and
+// `useFakeBookmarks`, so reordering, moving, deleting (with its toast), renaming, tagging and
 // dropping a tab from the drawer all work. The visual folder and tag states (folder previews with 0,
 // 1, 2 and 6 icons, tags with dots, overflow and long names, the tag filter, the empty states, the
 // roots and the narrow selection bar) use `VISUAL_SNAPSHOT` (storyData.ts), and the window widths
@@ -12,7 +12,8 @@
 // a tag renamed in place and the merge question, the question before a large open, a bookmarklet's
 // disabled opens, several keywords, the folder picker), then the clipboard and files (cut nodes
 // dimmed, the menus with Cut, Copy and Paste, the "..." menu with Import and Backup and its
-// Restore submenu, the restore question, the toasts each file action ends with). The fake answers
+// Restore submenu, the restore question, the toasts each file action ends with, and the toasts of
+// an action that failed or did less than asked). The fake answers
 // `bookmarks/prepareOpen` here, asking above three, and answers every file action with `done`.
 // Switch Ladle's theme toggle for dark and light. Nothing here reaches the tools port.
 
@@ -609,4 +610,25 @@ export const FileNotices = () => {
     })();
   });
   return <Story fileOutcomes={{ importHtml: 'cancelled', backup: 'failed' }} />;
+};
+
+/** The toasts of tools' notices: an edit Places refused (with its reason, which wraps) and a
+ * keyword change Undo will not fully reverse. */
+export const ActionNotices = () => {
+  useAfterRender(() => {
+    const store = useBookmarksStore.getState();
+    store.applyNotice({
+      action: 'bookmarks/setKeyword',
+      failed: true,
+      message: 'the keyword “docs” belongs to another address; remove it there first',
+    });
+    setTimeout(() =>
+      store.applyNotice({
+        action: 'bookmarks/setKeyword',
+        failed: false,
+        message: 'Undo will not bring back the keyword “書”',
+      }),
+    );
+  });
+  return <Story />;
 };

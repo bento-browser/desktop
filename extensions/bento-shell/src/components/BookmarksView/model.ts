@@ -386,33 +386,88 @@ export function suggestTags(
     .slice(0, limit);
 }
 
+/** Schemes Firefox opens, or hands to the system, itself: `name:digits` with one of these is an
+ * address of that scheme (`tel:123`, `sms:12345`), never a host and a port. */
+const KNOWN_SCHEMES = new Set([
+  'about',
+  'blob',
+  'callto',
+  'chrome',
+  'data',
+  'facetime',
+  'facetime-audio',
+  'file',
+  'ftp',
+  'geo',
+  'http',
+  'https',
+  'irc',
+  'ircs',
+  'javascript',
+  'magnet',
+  'mailto',
+  'maps',
+  'moz-extension',
+  'news',
+  'nntp',
+  'place',
+  'resource',
+  'sip',
+  'sips',
+  'sms',
+  'snews',
+  'ssh',
+  'tel',
+  'view-source',
+  'webcal',
+  'ws',
+  'wss',
+  'xmpp',
+]);
+
 /** The address a typed text means, or null when it is not one. An explicit scheme is kept, as
  * Firefox keeps it (`tel:123`, a bookmarklet's `javascript:`); whether Bento opens it is tools'
- * `openable`. Only text with no scheme becomes a web address. A host and port (`example.com:8080`,
- * `localhost:3000`) also reads as a scheme, so a name with a dot, or `localhost`, before `:digits`
- * is taken for a host; a single-label name (`intranet:8080`) stays a scheme, as typed. */
+ * `openable`. Text with no scheme becomes a web address, and so does a name and a port with an
+ * optional path (`intranet:8080`, `localhost:3000/app`, `example.com:8080/x`), unless the name is
+ * a scheme Firefox knows. */
 export function parseBookmarkUrl(input: string): string | null {
   const text = input.trim();
   if (!text || text.length > BOOKMARK_LIMITS.url) return null;
-  const hostAndPort = /^(localhost|[^/\s:]*\.[^/\s:]*):\d+([/?#]|$)/i.test(text);
-  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(text) && !hostAndPort;
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(text)?.[1]?.toLowerCase();
+  const hostAndPort =
+    scheme !== undefined && !KNOWN_SCHEMES.has(scheme) && /^[^/\s:?#]+:\d+([/?#]|$)/.test(text);
   try {
-    return new URL(hasScheme ? text : `https://${text}`).href;
+    return new URL(scheme !== undefined && !hostAndPort ? text : `https://${text}`).href;
   } catch {
     return null;
   }
 }
 
-/** Why a new address is refused when it would delete keywords. */
-export const KEYWORDS_LOST = 'That address has keywords of its own, which this change would delete';
+/** Why a new address is refused when it has keywords. */
+export const KEYWORDS_LOST =
+  'That address has keywords of its own, which this change would move or delete';
 
-/** Whether changing a bookmark's address from `from` to `to` would delete keywords: Places moves
- * the old address's keywords to the new one and drops the ones the new address had, which no
- * Undo brings back, so the change is refused when both have some (tools refuses it too). */
+/** Whether changing a bookmark's address from `from` to `to` would move or delete keywords:
+ * Places moves the old address's keywords to the new one and drops the ones the new address had,
+ * and Undo moves what the new address then holds back to the old one, so the change is refused
+ * whenever the new address has keywords (tools refuses it too). */
 export function keywordsWouldBeLost(data: BookmarksData, from: string, to: string): boolean {
-  const hasKeywords = (url: string) =>
-    bookmarksForUrl(data, url).some((node) => node.url === url && Boolean(node.keyword));
-  return from !== to && hasKeywords(from) && hasKeywords(to);
+  return from !== to && hasKeywords(data, to);
+}
+
+const hasKeywords = (data: BookmarksData, url: string) =>
+  bookmarksForUrl(data, url).some((node) => node.url === url && Boolean(node.keyword));
+
+/** Why a keyword is refused when another address has it. */
+export const KEYWORD_TAKEN = 'Another address has that keyword';
+
+/** Whether a bookmarked address other than `url` has `keyword` (a keyword names one address;
+ * tools refuses to move it, and refuses one an address without a bookmark has too). */
+export function keywordTaken(data: BookmarksData, url: string, keyword: string): boolean {
+  for (const node of data.nodes.values()) {
+    if (node.url !== url && node.keywords?.some((entry) => entry.keyword === keyword)) return true;
+  }
+  return false;
 }
 
 // ---- Favicons ------------------------------------------------------------------------------
