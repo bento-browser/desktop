@@ -347,7 +347,7 @@ is one row slot, `--bento-tab-row-slot-height` (`bento-tokens.css`): the row hei
 `--bento-tab-row-padding-block` above and below, 0 today. `TabListPane` measures the
 slot with one live probe; each virtual row wrapper is one slot tall and the tab or folder
 row fills it, so its hover and active fill cover the whole slot. Setting
-`--bento-tab-row-padding-block` to `calc(var(--space-4xs) / 2)` gives each row the former
+`--bento-tab-row-padding-block` to `calc(var(--muxui-reference-dimension-space-4xs) / 2)` gives each row the former
 0.325rem between-rows gap back as padding, at the same pitch as before, with no script
 change; the rail squares stay `--bento-tab-row-height` and centre in the taller slot. The
 other spacing in the list (the scroller's start padding, New to Search, the search field
