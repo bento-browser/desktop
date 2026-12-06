@@ -2,7 +2,7 @@
 // whose events a test fires, a bentoPlaces experiment that records its calls, storage and tabs.
 // Also Places' keyword cache, for the experiment's tests.
 import { vi } from 'vitest';
-import type { BookmarkFavicon, PlacesNode, PlacesTag } from '@shared/protocol';
+import type { BookmarkFavicon, BookmarkVisit, PlacesNode, PlacesTag } from '@shared/protocol';
 import type { PlacesChangeEvent, PlacesUrlMeta } from './global';
 import { PLACES_ROOTS } from './PlacesMirror';
 
@@ -55,6 +55,7 @@ export function sampleTree(): PlacesNode[] {
       url: 'https://gamma.test/',
       tags: ['ui', 'ref'],
       keyword: 'g',
+      keywords: [{ keyword: 'g' }],
     }),
     node(menu, root, 1, { type: 'folder', title: 'Bookmarks Menu' }),
     node(unfiled, root, 2, { type: 'folder', title: 'Other Bookmarks' }),
@@ -95,6 +96,8 @@ export function installFakePlaces(initial = { nodes: sampleTree(), tags: SAMPLE_
     nodes: initial.nodes,
     tags: initial.tags,
     defaultFolder: PLACES_ROOTS.toolbar as string,
+    showMobileRoot: false,
+    visits: [] as BookmarkVisit[],
     stored: {} as Record<string, unknown>,
     tabs: new Map<number, FakeTab>(),
   };
@@ -105,26 +108,80 @@ export function installFakePlaces(initial = { nodes: sampleTree(), tags: SAMPLE_
     onChanged: fakeEvent<[string, browser.bookmarks._OnChangedChangeInfo]>(),
   };
   const placesChanged = fakeEvent<[PlacesChangeEvent]>();
+  // Firefox's shared undo stack, reduced to step numbers: every write is one step.
+  const stack = { undo: [] as number[], redo: [] as number[], next: 1 };
+  const step = () => {
+    stack.undo.push(stack.next++);
+    stack.redo.length = 0;
+  };
   const bentoPlaces = {
     getTree: vi.fn(async () => ({
       nodes: structuredClone(state.nodes),
       defaultFolderGuid: state.defaultFolder,
+      showMobileRoot: state.showMobileRoot,
     })),
     fetchTags: vi.fn(async () => structuredClone(state.tags)),
-    insert: vi.fn<(info: unknown) => Promise<string>>(async () => 'inserted____'),
-    insertTree: vi.fn<(nodes: unknown) => Promise<void>>(async () => undefined),
-    remove: vi.fn<(guids: string[]) => Promise<void>>(async () => undefined),
-    moveToFolder: vi.fn<(guids: string[], parentGuid: string, index: number) => Promise<void>>(
-      async () => undefined,
+    getVisits: vi.fn<(urls: string[] | null) => Promise<BookmarkVisit[]>>(async (urls) =>
+      state.visits.filter((visit) => urls === null || urls.includes(visit.url)),
     ),
-    reorder: vi.fn<(parentGuid: string, guids: string[]) => Promise<void>>(async () => undefined),
-    setTags: vi.fn<(url: string, tags: string[]) => Promise<void>>(async () => undefined),
+    create: vi.fn<(info: unknown) => Promise<string>>(async () => {
+      step();
+      return 'inserted____';
+    }),
+    createBookmarks: vi.fn<
+      (
+        parentGuid: string,
+        index: number,
+        items: { title: string; url: string }[],
+      ) => Promise<(string | null)[]>
+    >(async (_parent, _index, items) => {
+      step();
+      return items.map((_, at) => `inserted${String(at).padStart(4, '0')}`);
+    }),
+    edit: vi.fn<(guid: string, changes: unknown) => Promise<void>>(async () => step()),
+    remove: vi.fn<(guids: string[]) => Promise<void>>(async () => step()),
+    move: vi.fn<(guids: string[], parentGuid: string, index: number) => Promise<void>>(async () =>
+      step(),
+    ),
+    sortByName: vi.fn<(guid: string) => Promise<void>>(async () => step()),
+    setTags: vi.fn<(url: string, tags: string[]) => Promise<void>>(async () => step()),
+    tag: vi.fn<(urls: string[], tags: string[]) => Promise<void>>(async () => step()),
+    untag: vi.fn<(urls: string[], tags: string[]) => Promise<void>>(async () => step()),
+    renameTag: vi.fn<(from: string, to: string) => Promise<void>>(async () => step()),
     setKeyword: vi.fn<
-      (url: string, keyword: string | null, previous: string | null) => Promise<void>
-    >(async () => undefined),
+      (guid: string, url: string, keyword: string | null, previous: string | null) => Promise<void>
+    >(async () => step()),
+    undo: vi.fn<(expectId: number | null) => Promise<boolean>>(async (expectId) => {
+      const top = stack.undo.at(-1);
+      if (top === undefined || (expectId !== null && top !== expectId)) return false;
+      stack.redo.push(stack.undo.pop()!);
+      return true;
+    }),
+    redo: vi.fn(async () => {
+      if (!stack.redo.length) return false;
+      stack.undo.push(stack.redo.pop()!);
+      return true;
+    }),
+    getUndoState: vi.fn(async () => ({
+      canUndo: stack.undo.length > 0,
+      canRedo: stack.redo.length > 0,
+      undoId: stack.undo.at(-1) ?? null,
+    })),
     fetchUrlMeta: vi.fn<(url: string) => Promise<PlacesUrlMeta>>(async () => ({
       tags: [],
-      keyword: null,
+      keywords: [],
+    })),
+    getOpenOptions: vi.fn(async () => ({
+      warnOnOpen: true,
+      maxOpenBeforeWarn: 15,
+      containers: [
+        {
+          cookieStoreId: 'firefox-container-1',
+          name: 'Personal',
+          color: 'blue',
+          icon: 'fingerprint',
+        },
+      ],
     })),
     getDefaultFolder: vi.fn(async () => state.defaultFolder),
     setDefaultFolder: vi.fn(async (guid: string) => {
@@ -149,6 +206,7 @@ export function installFakePlaces(initial = { nodes: sampleTree(), tags: SAMPLE_
         ),
       },
     },
+    windows: { create: vi.fn(async () => ({})) },
     tabs: {
       get: vi.fn(async (id: number) => {
         const tab = state.tabs.get(id);
@@ -178,6 +236,7 @@ export function installFakePlaces(initial = { nodes: sampleTree(), tags: SAMPLE_
 
   return {
     state,
+    stack,
     bookmarks: { ...bookmarkEvents, update },
     bentoPlaces,
     placesChanged,
@@ -209,7 +268,10 @@ export function fakeKeywords() {
   return {
     fetch: vi.fn<(entry: unknown, onResult?: (entry: unknown) => void) => Promise<unknown>>(
       async (query, onResult) => {
-        const { keyword, url } = query as { keyword?: string; url?: string };
+        const { keyword, url } = (typeof query === 'string' ? { keyword: query } : query) as {
+          keyword?: string;
+          url?: string;
+        };
         const found = [...cache.values()].filter(
           (entry) =>
             (keyword === undefined || entry.keyword === keyword) &&

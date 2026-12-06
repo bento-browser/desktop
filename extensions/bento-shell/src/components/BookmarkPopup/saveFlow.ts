@@ -2,14 +2,14 @@
 // the de-duplication are tested directly (EditPopover wraps it in a hook).
 //
 // Opening the popover saves the page unless it is already bookmarked: one `bookmarks/create` into
-// the default folder with a client GUID, so the popover can edit the new bookmark as soon as the
-// mirror shows it. A page that is already bookmarked is edited in place: the bookmark in the
+// the default folder with a request id, which tools answers with the GUID Places gave the bookmark
+// (`resolveGuid`), so the popover can edit it as soon as the mirror shows it. A page that is already bookmarked is edited in place: the bookmark in the
 // default folder, else the first by tree order.
 //
 // A create reaches the mirror a moment after it is sent, and the popup document can be asked again
 // in between (Cmd+D twice, a star press while Cmd+D is still saving). Each ask is a new popover that
 // starts from nothing, so the in-flight saves live in a ledger at module scope, keyed by page, and
-// a repeat reuses the GUID of the save already sent instead of sending another.
+// a repeat reuses the request of the save already sent instead of sending another.
 
 import { BOOKMARK_LIMITS, type BookmarksSnapshot, type PlacesNode } from '@shared/protocol';
 
@@ -17,6 +17,7 @@ import {
   bookmarksForUrl,
   newPlacesGuid,
   pathOf,
+  resolveGuid,
   urlKey,
   type BookmarksData,
 } from '../../state/bookmarks';
@@ -60,7 +61,8 @@ export function bookmarkToEdit(
 }
 
 /** What to do for one ask: the bookmark the popover will edit, and the actions that make it.
- * `actions` is empty when the page is already bookmarked or an earlier ask is still saving it. */
+ * `actions` is empty when the page is already bookmarked or an earlier ask is still saving it.
+ * `guid` is the bookmark's GUID, or the request id of the save (see `resolveGuid`). */
 export interface SavePlan {
   guid: string;
   actions: BookmarksAction[];
@@ -94,7 +96,9 @@ export function createSaveLedger(options: { ttlMs?: number; now?: () => number }
   /** Forgets what the mirror shows, or what has waited too long. */
   const prune = (data: BookmarksData) => {
     for (const [key, pending] of saves) {
-      if (data.nodes.has(pending.guid) || now() - pending.sentAt >= ttlMs) saves.delete(key);
+      if (data.nodes.has(resolveGuid(data, pending.guid)) || now() - pending.sentAt >= ttlMs) {
+        saves.delete(key);
+      }
     }
   };
 
@@ -115,7 +119,7 @@ export function createSaveLedger(options: { ttlMs?: number; now?: () => number }
         actions: [
           {
             type: 'bookmarks/create',
-            guid,
+            requestId: guid,
             parentGuid: saveFolderGuid(data, snapshot),
             nodeType: 'bookmark',
             // A page without a title is saved under its address, as Firefox's own star does.
@@ -144,7 +148,8 @@ export interface SaveFlowOptions {
   /** Closes the popover; safe to call more than once. */
   close: () => void;
   /** The bookmark the popover edits is known (found or being saved). It is not in the mirror yet
-   * when the save has just been sent. */
+   * when the save has just been sent: then this is the request id first, and the GUID once tools
+   * answers with it. */
   onGuid: (guid: string) => void;
   waitMs?: number;
 }
@@ -192,6 +197,12 @@ export function createSaveFlow(options: SaveFlowOptions): SaveFlow {
         }
         for (const action of plan.actions) send(action);
         guid = plan.guid;
+        onGuid(guid);
+      }
+      const resolved = resolveGuid(data, guid);
+      if (resolved !== guid) {
+        ledger.settle(guid);
+        guid = resolved;
         onGuid(guid);
       }
       if (data.nodes.get(guid)?.type === 'bookmark') {

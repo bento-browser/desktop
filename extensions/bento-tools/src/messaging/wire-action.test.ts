@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Action, PlacesNode } from '@shared/protocol';
+import type { Action } from '@shared/protocol';
 import { MAX_URL_LENGTH } from '@shared/export-schema';
 import { parseWireAction } from '@shared/wire-action';
 
@@ -11,28 +11,6 @@ const urlOfLength = (length: number) => 'https://example.com/'.padEnd(length, 'a
 
 const GUID_A = 'aaaaaaaaaaaa';
 const GUID_B = 'BBBB_bbb-123';
-const NODE_FOLDER: PlacesNode = {
-  guid: GUID_A,
-  parentGuid: 'toolbar_____',
-  index: 0,
-  type: 'folder',
-  title: 'Reading',
-  dateAdded: 1_700_000_000_000,
-  lastModified: 1_700_000_000_000,
-};
-const NODE_BOOKMARK: PlacesNode = {
-  guid: GUID_B,
-  parentGuid: GUID_A,
-  index: 0,
-  type: 'bookmark',
-  title: 'Example',
-  url: 'https://example.com/',
-  dateAdded: 1_700_000_000_000,
-  lastModified: 1_700_000_000_000,
-  tags: ['a'],
-  keyword: 'ex',
-};
-
 /** One valid message per Action type; the mapped type fails to compile if a type is missing. */
 const VALID: { [T in ActionType]: ActionOf<T> } = {
   'shell/hello': { type: 'shell/hello', windowId: 3 },
@@ -142,13 +120,14 @@ const VALID: { [T in ActionType]: ActionOf<T> } = {
   'bookmarks/requestSnapshot': { type: 'bookmarks/requestSnapshot' },
   'bookmarks/create': {
     type: 'bookmarks/create',
-    guid: GUID_A,
+    requestId: GUID_A,
     parentGuid: 'toolbar_____',
     index: 0,
     nodeType: 'bookmark',
     title: 'Example',
     url: 'https://example.com/',
     tags: ['design'],
+    keyword: 'ex',
   },
   'bookmarks/update': { type: 'bookmarks/update', guid: GUID_A, title: 'Renamed' },
   'bookmarks/move': {
@@ -157,15 +136,25 @@ const VALID: { [T in ActionType]: ActionOf<T> } = {
     parentGuid: 'menu________',
     index: null,
   },
-  'bookmarks/remove': { type: 'bookmarks/remove', guids: [GUID_A] },
-  'bookmarks/restore': { type: 'bookmarks/restore', nodes: [NODE_FOLDER, NODE_BOOKMARK] },
+  'bookmarks/remove': { type: 'bookmarks/remove', guids: [GUID_A], requestId: GUID_B },
   'bookmarks/setTags': { type: 'bookmarks/setTags', url: 'https://example.com/', tags: ['a', 'b'] },
+  'bookmarks/tag': { type: 'bookmarks/tag', urls: ['https://example.com/'], tags: ['a'] },
+  'bookmarks/untag': { type: 'bookmarks/untag', urls: ['javascript:void(0)'], tags: ['a'] },
+  'bookmarks/renameTag': { type: 'bookmarks/renameTag', from: 'a', to: 'B' },
   'bookmarks/setKeyword': {
     type: 'bookmarks/setKeyword',
     url: 'https://example.com/',
     keyword: 'ex',
+    previous: 'old',
   },
   'bookmarks/sortByName': { type: 'bookmarks/sortByName', parentGuid: 'toolbar_____' },
+  'bookmarks/undo': { type: 'bookmarks/undo', requestId: GUID_B },
+  'bookmarks/redo': { type: 'bookmarks/redo' },
+  'bookmarks/setSort': {
+    type: 'bookmarks/setSort',
+    sort: { key: 'visitCount', direction: 'descending' },
+  },
+  'bookmarks/prepareOpen': { type: 'bookmarks/prepareOpen', requestId: GUID_A, guids: [GUID_B] },
   'bookmarks/setDefaultFolder': { type: 'bookmarks/setDefaultFolder', guid: 'unfiled_____' },
   'bookmarks/setViewMode': { type: 'bookmarks/setViewMode', mode: 'list' },
   'bookmarks/open': { type: 'bookmarks/open', guid: GUID_A, where: 'panel' },
@@ -175,7 +164,7 @@ const VALID: { [T in ActionType]: ActionOf<T> } = {
     parentGuid: 'toolbar_____',
     index: null,
     tabIds: [3, 4],
-    guids: [GUID_A, GUID_B],
+    requestId: GUID_A,
   },
   'bookmarks/favicons/request': {
     type: 'bookmarks/favicons/request',
@@ -429,8 +418,9 @@ describe('parseWireAction: malformed messages', () => {
       expect(parse(withFields('bookmarks/sortByName', { parentGuid: guid }))).toBeNull();
     }
     expect(parse(withFields('bookmarks/remove', { guids: ['bad'] }))).toBeNull();
-    expect(parse(withFields('bookmarks/create', { guid: 'bad' }))).toBeNull();
-    expect(parse({ ...VALID['bookmarks/create'], guid: undefined })).not.toBeNull();
+    expect(parse(withFields('bookmarks/create', { requestId: 'bad' }))).toBeNull();
+    expect(parse(withFields('bookmarks/create', { guid: GUID_A }))).toBeNull();
+    expect(parse({ ...VALID['bookmarks/create'], requestId: undefined })).not.toBeNull();
 
     // create: the node type key is nodeType (type names the action); schemes and caps.
     expect(parse(withFields('bookmarks/create', { nodeType: 'tag' }))).toBeNull();
@@ -438,11 +428,15 @@ describe('parseWireAction: malformed messages', () => {
     expect(parse(withFields('bookmarks/create', { index: -1 }))).toBeNull();
     expect(parse(withFields('bookmarks/create', { title: 't'.repeat(4_097) }))).toBeNull();
     expect(parse(withFields('bookmarks/create', { title: 't'.repeat(4_096) }))).not.toBeNull();
-    for (const url of ['javascript:alert(1)', 'view-source:https://example.com/', 'ftp://a/', '']) {
+    // Any address Places takes, bookmarklets included; only text that is no URL is refused.
+    for (const url of ['', 'not a url', 'https://']) {
       expect(parse(withFields('bookmarks/create', { url }))).toBeNull();
       expect(parse(withFields('bookmarks/update', { url }))).toBeNull();
     }
     for (const url of [
+      'javascript:alert(1)',
+      'view-source:https://example.com/',
+      'ftp://a/',
       'file:///tmp/a.html',
       'about:config',
       'moz-extension://abc/page.html',
@@ -482,57 +476,58 @@ describe('parseWireAction: malformed messages', () => {
     expect(parse(withFields('bookmarks/setTags', { url: 'javascript:void(0)' }))).not.toBeNull();
     expect(parse(withFields('bookmarks/setTags', { url: '' }))).toBeNull();
 
-    // move: GUID list capped at 500, index a non-negative integer or null (append).
+    // previous names a keyword Firefox has, up to 1,000 characters.
+    expect(
+      parse(withFields('bookmarks/setKeyword', { previous: 'k'.repeat(1_000) })),
+    ).not.toBeNull();
+    expect(parse(withFields('bookmarks/setKeyword', { previous: 'K' }))).toBeNull();
+
+    // Tag lists, renames, undo and sort.
+    expect(parse(withFields('bookmarks/tag', { tags: ['a,b'] }))).toBeNull();
+    expect(parse(withFields('bookmarks/untag', { urls: [''] }))).toBeNull();
+    expect(parse(withFields('bookmarks/renameTag', { to: ' b' }))).toBeNull();
+    expect(parse(withFields('bookmarks/undo', { requestId: 'bad' }))).toBeNull();
+    expect(parse({ type: 'bookmarks/undo' })).not.toBeNull();
+    expect(parse(withFields('bookmarks/setSort', { sort: { key: 'name' } }))).toBeNull();
+    expect(
+      parse(withFields('bookmarks/setSort', { sort: { key: 'title', direction: 'up' } })),
+    ).toBeNull();
+
+    // move: GUID list capped at 5,000, index a non-negative integer or null (append).
     const many = (n: number) => Array.from({ length: n }, () => GUID_A);
-    expect(parse(withFields('bookmarks/move', { guids: many(500) }))).not.toBeNull();
-    expect(parse(withFields('bookmarks/move', { guids: many(501) }))).toBeNull();
-    expect(parse(withFields('bookmarks/remove', { guids: many(501) }))).toBeNull();
+    expect(parse(withFields('bookmarks/move', { guids: many(5_000) }))).not.toBeNull();
+    expect(parse(withFields('bookmarks/move', { guids: many(5_001) }))).toBeNull();
+    expect(parse(withFields('bookmarks/remove', { guids: many(5_001) }))).toBeNull();
     expect(parse(withFields('bookmarks/move', { index: 2 }))).not.toBeNull();
     expect(parse(withFields('bookmarks/move', { index: -1 }))).toBeNull();
     expect(parse(withFields('bookmarks/move', { index: undefined }))).toBeNull();
 
-    // restore: shaped nodes, a URL exactly on bookmarks, at most 2,000.
-    const restore = (nodes: unknown) => withFields('bookmarks/restore', { nodes });
-    expect(parse(restore([{ ...NODE_BOOKMARK, url: 'ftp://example.com/file' }]))).not.toBeNull();
-    expect(parse(restore(Array.from({ length: 2_000 }, () => NODE_FOLDER)))).not.toBeNull();
-    expect(parse(restore(Array.from({ length: 2_001 }, () => NODE_FOLDER)))).toBeNull();
-    for (const node of [
-      { ...NODE_BOOKMARK, url: undefined },
-      { ...NODE_FOLDER, url: 'https://example.com/' },
-      { ...NODE_FOLDER, tags: ['a'] },
-      { ...NODE_BOOKMARK, parentGuid: null },
-      { ...NODE_BOOKMARK, type: 'tag' },
-      { ...NODE_BOOKMARK, dateAdded: 1.5 },
-      { ...NODE_BOOKMARK, tags: ['a,b'] },
-      { ...NODE_BOOKMARK, extra: true },
-    ]) {
-      expect(parse(restore([node]))).toBeNull();
-    }
-    // restore takes back what Firefox holds beyond the editing caps, and a keyword's POST data.
-    const heldTags = Array.from({ length: 1_000 }, (_, i) => `t${i}`);
-    const held = { ...NODE_BOOKMARK, tags: heldTags, keyword: 'k'.repeat(1_000), postData: 'q=%s' };
-    expect(parse(restore([held]))).not.toBeNull();
-    expect(parse(restore([{ ...held, postData: 'p'.repeat(16_384) }]))).not.toBeNull();
-    for (const node of [
-      { ...held, tags: [...heldTags, 'one more'] },
-      { ...held, keyword: 'k'.repeat(1_001) },
-      { ...held, postData: 'p'.repeat(16_385) },
-      { ...held, postData: '' },
-      { ...held, keyword: undefined }, // POST data needs a keyword
-      { ...NODE_FOLDER, postData: 'q=%s' },
-    ]) {
-      expect(parse(restore([node]))).toBeNull();
-    }
+    // open: a container tab names its container, and only it does.
+    expect(parse(withFields('bookmarks/open', { where: 'window' }))).not.toBeNull();
+    expect(parse(withFields('bookmarks/open', { where: 'privateWindow' }))).not.toBeNull();
+    expect(parse(withFields('bookmarks/open', { where: 'elsewhere' }))).toBeNull();
+    expect(parse(withFields('bookmarks/open', { where: 'containerTab' }))).toBeNull();
+    expect(
+      parse(
+        withFields('bookmarks/open', {
+          where: 'containerTab',
+          cookieStoreId: 'firefox-container-1',
+        }),
+      ),
+    ).not.toBeNull();
+    expect(
+      parse(
+        withFields('bookmarks/openAll', { where: 'tab', cookieStoreId: 'firefox-container-1' }),
+      ),
+    ).toBeNull();
 
-    // open, saveTabs, favicons and the view mode.
-    expect(parse(withFields('bookmarks/open', { where: 'window' }))).toBeNull();
-    expect(parse(withFields('bookmarks/openAll', { where: 'window' }))).toBeNull();
-
-    // openAll: a folder or a list of at most 50 GUIDs, exactly one of the two.
+    // openAll and prepareOpen: a folder or a list of at most 500 GUIDs, exactly one of the two.
     const list = (guids: unknown) => ({ type: 'bookmarks/openAll', where: 'panel', guids });
     expect(parse(list([GUID_A, GUID_B]))).not.toBeNull();
-    expect(parse(list(Array.from({ length: 50 }, () => GUID_A)))).not.toBeNull();
-    expect(parse(list(Array.from({ length: 51 }, () => GUID_A)))).toBeNull();
+    expect(parse(list(Array.from({ length: 500 }, () => GUID_A)))).not.toBeNull();
+    expect(parse(list(Array.from({ length: 501 }, () => GUID_A)))).toBeNull();
+    expect(parse(withFields('bookmarks/prepareOpen', { parentGuid: GUID_A }))).toBeNull(); // both
+    expect(parse({ type: 'bookmarks/prepareOpen', requestId: GUID_A })).toBeNull(); // neither
     expect(parse(list(['bad']))).toBeNull();
     expect(parse(list(GUID_A))).toBeNull();
     expect(parse(withFields('bookmarks/openAll', { guids: [GUID_B] }))).toBeNull(); // both
@@ -542,12 +537,12 @@ describe('parseWireAction: malformed messages', () => {
     expect(parse(withFields('bookmarks/saveTabs', { tabIds: [1, -1] }))).toBeNull();
     expect(parse(withFields('bookmarks/saveTabs', { index: undefined }))).toBeNull();
     expect(
-      parse(withFields('bookmarks/saveTabs', { tabIds: Array.from({ length: 200 }, (_, i) => i) })),
+      parse(withFields('bookmarks/saveTabs', { tabIds: Array.from({ length: 500 }, (_, i) => i) })),
     ).not.toBeNull();
     expect(
-      parse(withFields('bookmarks/saveTabs', { tabIds: Array.from({ length: 201 }, (_, i) => i) })),
+      parse(withFields('bookmarks/saveTabs', { tabIds: Array.from({ length: 501 }, (_, i) => i) })),
     ).toBeNull();
-    expect(parse({ ...VALID['bookmarks/saveTabs'], guids: undefined })).not.toBeNull();
+    expect(parse({ ...VALID['bookmarks/saveTabs'], requestId: undefined })).not.toBeNull();
     const urls = (n: number) => Array.from({ length: n }, (_, i) => `https://example.com/${i}`);
     expect(parse(withFields('bookmarks/favicons/request', { urls: urls(64) }))).not.toBeNull();
     expect(parse(withFields('bookmarks/favicons/request', { urls: urls(65) }))).toBeNull();

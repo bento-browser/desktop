@@ -1,12 +1,12 @@
-// Undo of a delete. The removal is sent at once; the nodes it takes (a folder with everything
-// below it) are copied from the mirror first, because afterwards they are gone from it.
-// `bookmarks/restore` puts them back with their GUIDs, indexes, dates, tags and keywords.
+// The delete toast. The removal is sent at once; the nodes it takes (a folder with everything
+// below it) are copied from the mirror first, because afterwards they are gone from it. Its Undo
+// is `bookmarks/undo` of the removal's step on Firefox's undo stack, which puts them back with
+// their GUIDs.
 
-import { BOOKMARK_LIMITS, type PlacesNode } from '@shared/protocol';
+import type { PlacesNode } from '@shared/protocol';
 
 import { childrenOf, type BookmarksData } from '../../state/bookmarks';
 import { displayTitle, plural } from './model';
-import type { BookmarksAction } from './types';
 
 /** The nodes that `guids` take with them, each parent before its children. A node whose folder is
  * also deleted is left to that folder, and an unknown GUID is skipped. */
@@ -31,14 +31,7 @@ export function captureForRestore(data: BookmarksData, guids: readonly string[])
   return captured;
 }
 
-/** The undo for a removal, or null when it is too big for `bookmarks/restore` to take back. */
-export function restoreAction(nodes: readonly PlacesNode[]): BookmarksAction | null {
-  return nodes.length > 0 && nodes.length <= BOOKMARK_LIMITS.restore
-    ? { type: 'bookmarks/restore', nodes: [...nodes] }
-    : null;
-}
-
-/** The nodes `restoreAction` puts back at the top level: the ones whose folder was not deleted. */
+/** The nodes an undo puts back at the top level: the ones whose folder was not deleted. */
 export function restoredTops(nodes: readonly PlacesNode[]): string[] {
   const present = new Set(nodes.map((node) => node.guid));
   return nodes.filter((node) => !present.has(node.parentGuid ?? '')).map((node) => node.guid);

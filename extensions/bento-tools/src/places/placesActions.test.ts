@@ -22,7 +22,7 @@ async function setup(sourceWindowId: number, nodes = sampleTree()) {
   const browserStub = (globalThis as unknown as { browser: Record<string, unknown> }).browser;
   browserStub.tabs = {
     ...(browserStub.tabs as object),
-    create: vi.fn(async (props: { url?: string; active: boolean }) => {
+    create: vi.fn(async (props: { url?: string; active: boolean; cookieStoreId?: string }) => {
       // The first tab takes longer to open than the rest, which would reorder concurrent opens.
       if (props.url?.includes('alpha')) await new Promise((resolve) => setTimeout(resolve, 20));
       created.active.push(props.active);
@@ -73,6 +73,7 @@ describe('private windows', () => {
     { type: 'bookmarks/remove', guids: [ALPHA] },
     { type: 'bookmarks/open', guid: GAMMA, where: 'tab' },
     { type: 'bookmarks/openAll', guids: [GAMMA], where: 'tab' },
+    { type: 'bookmarks/undo' },
     { type: 'bookmarks/saveTabs', parentGuid: DESIGN, index: null, tabIds: [PRIVATE_TAB] },
     { type: 'bookmarks/favicons/request', urls: ['https://alpha.test/'] },
   ];
@@ -83,7 +84,8 @@ describe('private windows', () => {
       vi.spyOn(bookmarks, 'requestSnapshot'),
       vi.spyOn(bookmarks, 'remove'),
       vi.spyOn(bookmarks, 'open'),
-      vi.spyOn(bookmarks, 'openGuids'),
+      vi.spyOn(bookmarks, 'openAll'),
+      vi.spyOn(bookmarks, 'undo'),
       vi.spyOn(bookmarks, 'saveTabs'),
       vi.spyOn(bookmarks, 'requestFavicons'),
     ];
@@ -191,5 +193,56 @@ describe('a regular window', () => {
     await vi.waitFor(() => expect(created.next).toBe(102));
 
     expect(browser.tabs.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens bookmarks in one new window, private or not', async () => {
+    const { ctx } = await setup(REGULAR_WINDOW);
+
+    handle({ type: 'bookmarks/openAll', parentGuid: DESIGN, where: 'window' }, ctx);
+    handle({ type: 'bookmarks/open', guid: GAMMA, where: 'privateWindow' }, ctx);
+
+    await vi.waitFor(() => expect(browser.windows.create).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(browser.windows.create).mock.calls).toEqual([
+      [{ url: ['https://alpha.test/', 'https://beta.test/'], incognito: false }],
+      [{ url: ['https://gamma.test/'], incognito: true }],
+    ]);
+  });
+
+  it('opens a container tab in the window and its workspace', async () => {
+    const { ctx } = await setup(REGULAR_WINDOW);
+
+    handle(
+      {
+        type: 'bookmarks/open',
+        guid: GAMMA,
+        where: 'containerTab',
+        cookieStoreId: 'firefox-container-2',
+      },
+      ctx,
+    );
+
+    await vi.waitFor(() => expect(browser.tabs.update).toHaveBeenCalledTimes(1));
+    expect(browser.tabs.create).toHaveBeenCalledWith({
+      url: 'https://gamma.test/',
+      cookieStoreId: 'firefox-container-2',
+      active: false,
+      windowId: REGULAR_WINDOW,
+    });
+    expect(ctx.tabs.assignWorkspaceEagerly).toHaveBeenCalledWith(100, 'ws-1');
+  });
+
+  it('answers prepareOpen to the window that asked', async () => {
+    const { ctx, sendAudience } = await setup(REGULAR_WINDOW);
+
+    handle({ type: 'bookmarks/prepareOpen', requestId: 'request00001', parentGuid: DESIGN }, ctx);
+
+    await vi.waitFor(() => expect(sendAudience).toHaveBeenCalledTimes(1));
+    expect(sendAudience.mock.calls[0]).toEqual([
+      'regular',
+      {
+        type: 'bookmarks/openPrepared',
+        prepared: expect.objectContaining({ requestId: 'request00001', count: 2, warnAbove: 15 }),
+      },
+    ]);
   });
 });

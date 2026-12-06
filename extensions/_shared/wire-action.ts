@@ -24,8 +24,8 @@ import {
   BOOKMARK_LIMITS,
   type Action,
   type BentoSettings,
+  type BookmarksSort,
   type PanelLayoutMoveTarget,
-  type PlacesNode,
   type Workspace,
 } from './protocol';
 
@@ -112,25 +112,21 @@ const navUrl =
 const favIconUrl: Guard<string> = (v): v is string =>
   typeof v === 'string' && v.length <= MAX_FAVICON_URL_LENGTH && (v === '' || FAVICON_URL.test(v));
 
-/** Schemes a bookmark may point at. `data:` is how Firefox's own separator marker round-trips
- * and `place:` is a query bookmark. */
-const BOOKMARK_SCHEMES = new Set([
-  'http:',
-  'https:',
-  'file:',
-  'about:',
-  'moz-extension:',
-  'data:',
-  'place:',
-]);
-/** The URL of a bookmark Bento creates or edits. */
-const bookmarkUrl: Guard<string> = (v): v is string =>
-  typeof v === 'string' && hasScheme(v, BOOKMARK_SCHEMES, BOOKMARK_LIMITS.url);
-/** The URL of a bookmark Firefox already has (any scheme, such as ftp: or a bookmarklet), for
- * the actions that only read it, tag it, or put it back. */
+/** The URL of a bookmark Bento creates or edits: any address Places itself takes (one that parses
+ * as a URL), bookmarklets and `place:` queries included. Opening is limited separately, by tools. */
+const bookmarkUrl: Guard<string> = (v): v is string => {
+  if (typeof v !== 'string' || !v || v.length > BOOKMARK_LIMITS.url) return false;
+  try {
+    new URL(v);
+    return true;
+  } catch {
+    return false;
+  }
+};
+/** The URL of a bookmark Firefox already has, for the actions that only read or tag it. */
 const existingUrl = text(BOOKMARK_LIMITS.url, false);
 const bookmarkTitle = text(BOOKMARK_LIMITS.title);
-/** A Places GUID: 12 characters of base64url. */
+/** A Places GUID: 12 characters of base64url. A request id has the same form. */
 const GUID = /^[A-Za-z0-9_-]{12}$/;
 const guid: Guard<string> = (v): v is string => typeof v === 'string' && GUID.test(v);
 const guids = (max: number) => list(guid, max);
@@ -149,32 +145,26 @@ const keywordOf =
     typeof v === 'string' && v.length > 0 && v.length <= max && v === v.trim().toLowerCase();
 const keyword = keywordOf(BOOKMARK_LIMITS.keyword);
 const placesNodeType = oneOf('bookmark', 'folder', 'separator');
-/** A node to put back, with the restore caps: Firefox can hold more tags and a longer keyword than
- * the editors allow, and Undo must not drop them. */
-const placesNodeFields = shape<PlacesNode>({
-  guid,
-  parentGuid: guid,
-  index: nat,
-  type: placesNodeType,
-  title: bookmarkTitle,
-  url: optional(existingUrl),
-  dateAdded: nat,
-  lastModified: nat,
-  tags: optional(list(tag, BOOKMARK_LIMITS.restoreTags)),
-  keyword: optional(keywordOf(BOOKMARK_LIMITS.restoreKeyword)),
-  postData: optional(text(BOOKMARK_LIMITS.postData, false)),
+const openWhere = oneOf('panel', 'tab', 'window', 'privateWindow', 'containerTab');
+const cookieStoreId = text(BOOKMARK_LIMITS.cookieStoreId, false);
+const sortKey = oneOf(
+  'manual',
+  'title',
+  'tags',
+  'url',
+  'visitDate',
+  'visitCount',
+  'dateAdded',
+  'lastModified',
+);
+const bookmarksSort = shape<BookmarksSort>({
+  key: sortKey,
+  direction: oneOf('ascending', 'descending'),
 });
-/** A node to put back: a bookmark has a URL, and POST data only beside a keyword; a folder or
- * separator has no URL, tags, keyword or POST data. The parent is a node, never the root. */
-const restoredNode: Guard<PlacesNode> = (v): v is PlacesNode =>
-  placesNodeFields(v) &&
-  (v.type === 'bookmark'
-    ? v.url !== undefined && (v.postData === undefined || v.keyword !== undefined)
-    : v.url === undefined &&
-      v.tags === undefined &&
-      v.keyword === undefined &&
-      v.postData === undefined);
-const openWhere = oneOf('panel', 'tab');
+/** Actions that name a folder or a list of bookmarks, never both or neither. */
+const FOLDER_OR_GUIDS = new Set(['bookmarks/openAll', 'bookmarks/prepareOpen']);
+/** Actions that open: a container tab names its container, nothing else does. */
+const OPEN_TARGETS = new Set(['bookmarks/open', 'bookmarks/openAll']);
 
 const ids = list(nat, MAX_TAB_IDS);
 const idStrings = list(id, MAX_ID_LIST);
@@ -305,13 +295,14 @@ const ACTION_FIELDS: { [T in ActionType]: Guards<Omit<ActionOf<T>, 'type'>> } = 
   'savedPanels/requestSnapshot': {},
   'bookmarks/requestSnapshot': {},
   'bookmarks/create': {
-    guid: optional(guid),
+    requestId: optional(guid),
     parentGuid: guid,
     index: optional(nat),
     nodeType: placesNodeType,
     title: optional(bookmarkTitle),
     url: optional(bookmarkUrl),
     tags: optional(tags),
+    keyword: optional(keyword),
   },
   'bookmarks/update': { guid, title: optional(bookmarkTitle), url: optional(bookmarkUrl) },
   'bookmarks/move': {
@@ -319,25 +310,41 @@ const ACTION_FIELDS: { [T in ActionType]: Guards<Omit<ActionOf<T>, 'type'>> } = 
     parentGuid: guid,
     index: nullable(nat),
   },
-  'bookmarks/remove': { guids: guids(BOOKMARK_LIMITS.guids) },
-  'bookmarks/restore': { nodes: list(restoredNode, BOOKMARK_LIMITS.restore) },
+  'bookmarks/remove': { guids: guids(BOOKMARK_LIMITS.guids), requestId: optional(guid) },
   'bookmarks/setTags': { url: existingUrl, tags },
-  'bookmarks/setKeyword': { url: existingUrl, keyword: nullable(keyword) },
+  'bookmarks/tag': { urls: list(existingUrl, BOOKMARK_LIMITS.guids), tags },
+  'bookmarks/untag': { urls: list(existingUrl, BOOKMARK_LIMITS.guids), tags },
+  'bookmarks/renameTag': { from: tag, to: tag },
+  'bookmarks/setKeyword': {
+    url: existingUrl,
+    keyword: nullable(keyword),
+    previous: optional(keywordOf(BOOKMARK_LIMITS.existingKeyword)),
+  },
   'bookmarks/sortByName': { parentGuid: guid },
+  'bookmarks/undo': { requestId: optional(guid) },
+  'bookmarks/redo': {},
   'bookmarks/setDefaultFolder': { guid },
   'bookmarks/setViewMode': { mode: oneOf('grid', 'list') },
-  'bookmarks/open': { guid, where: openWhere },
+  'bookmarks/setSort': { sort: bookmarksSort },
+  // A container tab and only it names a container; parseWireAction checks that.
+  'bookmarks/open': { guid, where: openWhere, cookieStoreId: optional(cookieStoreId) },
   // Exactly one of parentGuid and guids; parseWireAction checks that.
   'bookmarks/openAll': {
     parentGuid: optional(guid),
     guids: optional(guids(BOOKMARK_LIMITS.openAll)),
     where: openWhere,
+    cookieStoreId: optional(cookieStoreId),
+  },
+  'bookmarks/prepareOpen': {
+    requestId: guid,
+    parentGuid: optional(guid),
+    guids: optional(guids(BOOKMARK_LIMITS.openAll)),
   },
   'bookmarks/saveTabs': {
     parentGuid: guid,
     index: nullable(nat),
     tabIds: list(nat, BOOKMARK_LIMITS.saveTabs),
-    guids: optional(guids(BOOKMARK_LIMITS.saveTabs)),
+    requestId: optional(guid),
   },
   'bookmarks/favicons/request': { urls: list(existingUrl, BOOKMARK_LIMITS.favicons) },
   'externalMerge/requestSources': { requestId: id },
@@ -366,10 +373,15 @@ export function parseWireAction(message: unknown): ParsedWireAction | null {
   const type = action.type;
   if (typeof type !== 'string' || !Object.hasOwn(ACTION_FIELDS, type)) return null;
   const fields: Record<string, Guard<unknown>> = ACTION_FIELDS[type as ActionType];
-  // `bookmarks/openAll` names a folder or a list of bookmarks, never both or neither.
   if (
-    type === 'bookmarks/openAll' &&
+    FOLDER_OR_GUIDS.has(type) &&
     (action.parentGuid === undefined) === (action.guids === undefined)
+  ) {
+    return null;
+  }
+  if (
+    OPEN_TARGETS.has(type) &&
+    (action.where === 'containerTab') === (action.cookieStoreId === undefined)
   ) {
     return null;
   }

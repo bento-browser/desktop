@@ -634,16 +634,18 @@ export type Action =
   /** Ask tools to send the Bookmarks manager state as `bookmarks/snapshot`. A document that
    * mounts after boot sends this once; every later change arrives as `bookmarks/changed`. It
    * also retries a load that failed (`status: 'loadFailed'`). All `bookmarks/` actions are
-   * refused in private windows. */
+   * refused in private windows.
+   *
+   * Every edit below is one step on Firefox's shared undo stack (PlacesTransactions), the one
+   * the Library's Undo and Redo use. */
   | { type: 'bookmarks/requestSnapshot' }
   /** Create a bookmark, folder or separator in `parentGuid` at `index` (appended when absent).
-   * `guid` is a client-chosen id (9 random bytes as base64url, 12 characters) so
-   * follow-ups can target the new node; Places generates one when it is absent and refuses the
-   * action when the GUID exists. Separators ignore `title` and `url`, folders ignore `url`;
-   * `tags` apply to a bookmark's URL. */
+   * Places chooses the GUID; `requestId` (12 characters of base64url, like a GUID) comes back in
+   * `BookmarksChange.created` beside it, in the delta that adds the node. Separators ignore
+   * `title` and `url`, folders ignore `url`; `tags` and `keyword` apply to a bookmark's URL. */
   | {
       type: 'bookmarks/create';
-      guid?: string;
+      requestId?: string;
       parentGuid: string;
       index?: number;
       /** Not `type`: that key names the action. */
@@ -651,52 +653,81 @@ export type Action =
       title?: string;
       url?: string;
       tags?: string[];
+      keyword?: string;
     }
+  /** Title and address in one step. */
   | { type: 'bookmarks/update'; guid: string; title?: string; url?: string }
   /** Move `guids` (in that order) into `parentGuid` at `index`; null appends. */
   | { type: 'bookmarks/move'; guids: string[]; parentGuid: string; index: number | null }
-  /** Remove nodes; a folder goes with its subtree. Undo is `bookmarks/restore`. */
-  | { type: 'bookmarks/remove'; guids: string[] }
-  /** Undo of a removal: re-insert the given subtree with its GUIDs, indexes, dates, tags and
-   * keywords (with their POST data). The parents of the top-level nodes must exist. */
-  | { type: 'bookmarks/restore'; nodes: PlacesNode[] }
+  /** Remove nodes; a folder goes with its subtree. `requestId` lets `bookmarks/undo` name this
+   * removal. */
+  | { type: 'bookmarks/remove'; guids: string[]; requestId?: string }
   /** Tags belong to a URL, so they change on every bookmark that has it. */
   | { type: 'bookmarks/setTags'; url: string; tags: string[] }
-  /** A keyword maps to one URL; null removes the URL's keyword. */
-  | { type: 'bookmarks/setKeyword'; url: string; keyword: string | null }
-  /** Folders first, then by title (case-insensitive); separators keep their relative position
-   * at the end. */
+  /** Add `tags` to every listed URL in one step. URLs without a bookmark are refused (Places
+   * would create one in Other Bookmarks). */
+  | { type: 'bookmarks/tag'; urls: string[]; tags: string[] }
+  /** Remove `tags` from every listed URL in one step. */
+  | { type: 'bookmarks/untag'; urls: string[]; tags: string[] }
+  /** Rename a tag on every URL that has it; a name another tag has merges the two. */
+  | { type: 'bookmarks/renameTag'; from: string; to: string }
+  /** Replace one keyword of the URL: `previous`, or the one `PlacesNode.keyword` shows when it is
+   * absent. The new keyword keeps the replaced one's POST data; null removes it. A keyword maps
+   * to one URL, so one another URL had moves here. */
+  | { type: 'bookmarks/setKeyword'; url: string; keyword: string | null; previous?: string }
+  /** Firefox's Sort by Name: within each run between separators, folders first, then by title. */
   | { type: 'bookmarks/sortByName'; parentGuid: string }
+  /** Undo the top step of Firefox's undo stack. With `requestId`, only when that step is still
+   * the one the request made (the delete toast's Undo). */
+  | { type: 'bookmarks/undo'; requestId?: string }
+  | { type: 'bookmarks/redo' }
   /** The folder new saves go to: Firefox's `browser.bookmarks.defaultLocation`. */
   | { type: 'bookmarks/setDefaultFolder'; guid: string }
   | { type: 'bookmarks/setViewMode'; mode: BookmarksViewMode }
-  /** Open a bookmark in the sending window's active workspace: `panel` as a new panel at the end
-   * of the strip (the `panel/openAt` path), `tab` as a new active tab. */
-  | { type: 'bookmarks/open'; guid: string; where: 'panel' | 'tab' }
+  /** The view sort, persisted for every folder (as the Library's columns are). */
+  | { type: 'bookmarks/setSort'; sort: BookmarksSort }
+  /** Open a bookmark: `panel` as a new panel at the end of the sending window's active workspace
+   * (the `panel/openAt` path), `tab` as a new active tab there, `window` and `privateWindow` in a
+   * new window, `containerTab` as a tab in the container `cookieStoreId` (from
+   * `bookmarks/openPrepared`). Bookmarks that are not `openable` are refused. */
+  | ({ type: 'bookmarks/open'; guid: string } & BookmarksOpenTarget)
   /** Open several bookmarks one after another, in order: the direct bookmark children of
    * `parentGuid`, or the listed `guids` (exactly one of the two is set). Folders, separators,
-   * unknown GUIDs and privileged URLs are skipped; at most `BOOKMARK_LIMITS.openAll` are opened. */
-  | {
+   * unknown GUIDs and bookmarks that are not `openable` are skipped; at most
+   * `BOOKMARK_LIMITS.openAll` are opened. A window target opens them all in one new window. */
+  | ({
       type: 'bookmarks/openAll';
-      where: 'panel' | 'tab';
+      parentGuid: string;
+      guids?: undefined;
+    } & BookmarksOpenTarget)
+  | ({
+      type: 'bookmarks/openAll';
+      guids: string[];
+      parentGuid?: undefined;
+    } & BookmarksOpenTarget)
+  /** Before an open: how many bookmarks `bookmarks/openAll` would open, when Firefox would ask
+   * first, and the containers. Answered with `bookmarks/openPrepared`. */
+  | {
+      type: 'bookmarks/prepareOpen';
+      requestId: string;
       parentGuid: string;
       guids?: undefined;
     }
   | {
-      type: 'bookmarks/openAll';
-      where: 'panel' | 'tab';
+      type: 'bookmarks/prepareOpen';
+      requestId: string;
       guids: string[];
       parentGuid?: undefined;
     }
-  /** Save open tabs as bookmarks, in `tabIds` order, into `parentGuid` at `index` (null appends).
-   * Private tabs, closed tabs and privileged URLs are skipped. `guids` are client GUIDs matched
-   * to `tabIds` by position; a skipped tab leaves its slot unused. */
+  /** Save open tabs as bookmarks, in `tabIds` order, into `parentGuid` at `index` (null appends),
+   * as one step. Private tabs, closed tabs and privileged URLs are skipped. `requestId` comes back
+   * in `BookmarksChange.created` with one GUID per tab id, null for a skipped tab. */
   | {
       type: 'bookmarks/saveTabs';
       parentGuid: string;
       index: number | null;
       tabIds: number[];
-      guids?: string[];
+      requestId?: string;
     }
   /** Ask for the favicons of `urls` (the visible rows). The answer arrives as
    * `bookmarks/favicons`, from the cache or the parent process. */
@@ -739,10 +770,23 @@ export interface PlacesNode {
   lastModified: number;
   /** Bookmarks only; omitted when there are none. */
   tags?: string[];
-  /** Bookmarks only; omitted when there is none. */
+  /** Bookmarks only: the keyword single-keyword editing shows, the first of `keywords`. Omitted
+   * when there is none. */
   keyword?: string;
-  /** The keyword's POST data, kept opaque so a restore puts it back; never shown. Omitted when
+  /** Bookmarks only: every keyword of the URL (one per POST data), in Places' order. Omitted when
    * there is none. */
+  keywords?: PlacesKeyword[];
+  /** Bookmarks only: the page's last known character set, as Firefox stores it. Omitted when
+   * there is none. */
+  charset?: string;
+  /** Bookmarks only: true when Bento opens it (a web, file or about: page). A bookmarklet,
+   * `place:` query or other address is kept and edited but never opened. */
+  openable?: boolean;
+}
+
+/** One keyword of a URL. `postData` is opaque and never shown. */
+export interface PlacesKeyword {
+  keyword: string;
   postData?: string;
 }
 
@@ -752,6 +796,63 @@ export interface PlacesTag {
 }
 
 export type BookmarksViewMode = 'grid' | 'list';
+
+/** The Library's sort columns: `manual` is Places' own order, `visitDate` the most recent visit. */
+export type BookmarksSortKey =
+  'manual' | 'title' | 'tags' | 'url' | 'visitDate' | 'visitCount' | 'dateAdded' | 'lastModified';
+
+export interface BookmarksSort {
+  key: BookmarksSortKey;
+  /** Ignored for `manual`. */
+  direction: 'ascending' | 'descending';
+}
+
+/** History of one bookmarked URL. Only URLs with a visit are listed. */
+export interface BookmarkVisit {
+  url: string;
+  visitCount: number;
+  /** Milliseconds since the epoch; null when the history holds no date. */
+  lastVisitDate: number | null;
+}
+
+/** Whether Firefox's shared bookmark undo stack has a step to undo and to redo. */
+export interface BookmarksUndoState {
+  canUndo: boolean;
+  canRedo: boolean;
+}
+
+/** Where `bookmarks/open` and `bookmarks/openAll` open. */
+export type BookmarksOpenTarget =
+  | { where: 'panel' | 'tab' | 'window' | 'privateWindow'; cookieStoreId?: undefined }
+  | { where: 'containerTab'; cookieStoreId: string };
+
+/** A Firefox container (contextual identity). */
+export interface BookmarkContainer {
+  cookieStoreId: string;
+  name: string;
+  /** Firefox's container colour and icon names, such as "blue" and "fingerprint". */
+  color: string;
+  icon: string;
+}
+
+/** The answer to `bookmarks/prepareOpen`. */
+export interface BookmarksOpenPrepared {
+  requestId: string;
+  /** Bookmarks `bookmarks/openAll` would open, after the cap. */
+  count: number;
+  /** Firefox asks before opening more than this many (`browser.tabs.maxOpenBeforeWarn`); null
+   * when it never asks (`browser.tabs.warnOnOpen` is false). */
+  warnAbove: number | null;
+  /** Empty when containers are turned off. */
+  containers: BookmarkContainer[];
+}
+
+/** The GUIDs Places gave the nodes of a request (`bookmarks/create` and `bookmarks/saveTabs`), in
+ * request order; null where nothing was created. */
+export interface BookmarksCreated {
+  requestId: string;
+  guids: (string | null)[];
+}
 
 /** The favicon of a page as a data URI, or null when Firefox has none. The shell cannot load
  * `page-icon:` itself, so the parent process hands the pixels over. */
@@ -770,21 +871,20 @@ export const BOOKMARK_LIMITS = {
   /** Tags on one bookmark. */
   tags: 64,
   keyword: 100,
-  /** Nodes in `bookmarks/restore`. */
-  restore: 2_000,
-  /** What `bookmarks/restore` takes back, which Firefox may hold beyond the editing caps above:
-   * tags on one node, keyword length and POST data length. */
-  restoreTags: 1_000,
-  restoreKeyword: 1_000,
-  postData: 16_384,
-  /** GUIDs in `bookmarks/move` and `bookmarks/remove`. */
-  guids: 500,
+  /** A keyword Firefox already has, named as `previous`: it may be longer than one Bento makes. */
+  existingKeyword: 1_000,
+  /** GUIDs in `bookmarks/move` and `bookmarks/remove`, and URLs in `bookmarks/tag` and
+   * `bookmarks/untag`. One action is one undo step, so the cap is high. */
+  guids: 5_000,
   /** URLs in `bookmarks/favicons/request`. */
   favicons: 64,
   /** Tabs in `bookmarks/saveTabs`. */
-  saveTabs: 200,
-  /** Bookmarks one `bookmarks/openAll` opens, and GUIDs in its `guids` form. */
-  openAll: 50,
+  saveTabs: 500,
+  /** Bookmarks one `bookmarks/openAll` opens, and GUIDs in its `guids` form. Firefox has no cap
+   * but asks first (`BookmarksOpenPrepared.warnAbove`). */
+  openAll: 500,
+  /** Characters of a container's cookieStoreId. */
+  cookieStoreId: 100,
 } as const;
 
 /** The whole Bookmarks manager state, read from Firefox's Places. */
@@ -800,6 +900,14 @@ export interface BookmarksSnapshot {
   savedPanelsFolderGuid: string | null;
   /** Persisted by bento-tools. */
   viewMode: BookmarksViewMode;
+  /** Persisted by bento-tools, one for every folder. */
+  sort: BookmarksSort;
+  /** The history of the bookmarked URLs that have any. */
+  visits: BookmarkVisit[];
+  /** Firefox's `browser.bookmarks.showMobileBookmarks` (Sync sets it): show Mobile Bookmarks even
+   * when it is empty. */
+  showMobileRoot: boolean;
+  undo: BookmarksUndoState;
 }
 
 /** A partial patch to the mirrored snapshot; every field is optional. */
@@ -811,6 +919,13 @@ export interface BookmarksChange {
   tags?: PlacesTag[];
   defaultFolderGuid?: string;
   viewMode?: BookmarksViewMode;
+  sort?: BookmarksSort;
+  /** Replaces the entries of these URLs; one with no visit count and no date is dropped. */
+  visits?: BookmarkVisit[];
+  showMobileRoot?: boolean;
+  undo?: BookmarksUndoState;
+  /** Requests whose nodes this delta (or an earlier one) added. */
+  created?: BookmarksCreated[];
 }
 
 /** A pinned-panel entry. Identity is `(workspaceId, tabId)` while the
@@ -1137,6 +1252,8 @@ export type Event =
   | { type: 'bookmarks/changed'; change: BookmarksChange }
   /** Favicons for `bookmarks/favicons/request`, and for pages whose icon changed. */
   | { type: 'bookmarks/favicons'; entries: BookmarkFavicon[] }
+  /** The answer to `bookmarks/prepareOpen`, to the window that asked. */
+  | { type: 'bookmarks/openPrepared'; prepared: BookmarksOpenPrepared }
   | {
       type: 'externalMerge/sources';
       requestId: string;

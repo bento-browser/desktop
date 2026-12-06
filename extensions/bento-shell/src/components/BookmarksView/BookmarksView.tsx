@@ -10,7 +10,7 @@
 // bookmark form, the drawer and the undo toasts.
 //
 // There is no optimistic state: a change shows when the mirror reports it. What follows a create
-// (select the new folder and rename it) waits for the client GUID in the mirror (followups.ts).
+// (select the new folder and rename it) waits for its request's GUID in the mirror (followups.ts).
 // Everything a drag does has a menu or a key: Move to… in the right-click menu, Save here on an
 // open tab. The page's own right-click menu is replaced (contextMenuModel.ts); a text field keeps
 // the native one.
@@ -190,8 +190,13 @@ function ReadyView({
 
   // The tree indexes. Tags and favicons change without touching them, so memos below keep them.
   const data = useMemo(
-    () => ({ nodes: mirror.nodes, children: mirror.children, byUrl: mirror.byUrl }),
-    [mirror.nodes, mirror.children, mirror.byUrl],
+    () => ({
+      nodes: mirror.nodes,
+      children: mirror.children,
+      byUrl: mirror.byUrl,
+      created: mirror.created,
+    }),
+    [mirror.nodes, mirror.children, mirror.byUrl, mirror.created],
   );
   const location = useMemo(
     () => resolveLocation(data, roots, rawLocation),

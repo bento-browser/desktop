@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BOOKMARK_LIMITS, type BookmarksSnapshot, type PlacesNode } from '@shared/protocol';
 
-import { useBookmarksStore } from '../../state/bookmarks';
+import { resolveGuid, useBookmarksStore } from '../../state/bookmarks';
 import {
   LOAD_FAILED_SNAPSHOT,
   SAMPLE_SNAPSHOT,
@@ -103,13 +103,13 @@ describe('where a new bookmark goes', () => {
 });
 
 describe('the save ledger', () => {
-  it('creates the bookmark in the default folder with a client GUID', () => {
+  it('creates the bookmark in the default folder with a request id', () => {
     const snapshot = { ...SAMPLE_SNAPSHOT, defaultFolderGuid: node('Design').guid };
     const plan = createSaveLedger().plan(store(), snapshot, PAGE)!;
     expect(plan.actions).toEqual([
       {
         type: 'bookmarks/create',
-        guid: plan.guid,
+        requestId: plan.guid,
         parentGuid: node('Design').guid,
         nodeType: 'bookmark',
         title: 'Page A',
@@ -146,7 +146,7 @@ describe('the save ledger', () => {
     const first = ledger.plan(store(), SAMPLE_SNAPSHOT, PAGE)!;
     land(first.actions);
     expect(ledger.plan(store(), store().snapshot!, PAGE)).toEqual({
-      guid: first.guid,
+      guid: resolveGuid(store(), first.guid),
       actions: [],
     });
   });
@@ -202,13 +202,37 @@ describe('a popover save', () => {
     update();
     update();
     expect(creates(sent)).toHaveLength(1);
-    expect(onGuid).toHaveBeenCalledExactlyOnceWith(creates(sent)[0]!.guid);
+    const requestId = creates(sent)[0]!.requestId!;
+    expect(onGuid).toHaveBeenCalledExactlyOnceWith(requestId);
 
     land(sent);
     update();
     vi.advanceTimersByTime(SAVE_ACK_MS * 2);
     expect(close).not.toHaveBeenCalled();
-    expect(store().nodes.get(creates(sent)[0]!.guid!)?.url).toBe(PAGE.url);
+    // Once tools answers, the popover edits the GUID Places gave the bookmark.
+    const guid = resolveGuid(store(), requestId);
+    expect(guid).not.toBe(requestId);
+    expect(onGuid).toHaveBeenLastCalledWith(guid);
+    expect(store().nodes.get(guid)?.url).toBe(PAGE.url);
+  });
+
+  it('edits the new bookmark when the GUID answer comes after the node, in the hook-shaped data', () => {
+    const { sent, close, onGuid, created } = flow();
+    const hookData = () => {
+      const { nodes, children, byUrl, created: answers } = store();
+      return { nodes, children, byUrl, created: answers };
+    };
+    created.update(store().snapshot, hookData());
+    const change = fakeChange(store(), creates(sent)[0]!)!;
+    const { created: answer, ...node } = change;
+    store().applyChange(node);
+    created.update(store().snapshot, hookData());
+    store().applyChange({ created: answer });
+    created.update(store().snapshot, hookData());
+
+    vi.advanceTimersByTime(SAVE_ACK_MS * 2);
+    expect(close).not.toHaveBeenCalled();
+    expect(onGuid).toHaveBeenLastCalledWith(answer![0]!.guids[0]);
   });
 
   it('sends nothing for a page that is already bookmarked', () => {
@@ -233,7 +257,7 @@ describe('a popover save', () => {
     update();
     land(sent);
     update();
-    store().applyChange({ removed: [creates(sent)[0]!.guid!] });
+    store().applyChange({ removed: [resolveGuid(store(), creates(sent)[0]!.requestId!)] });
     update();
     expect(close).toHaveBeenCalledOnce();
   });

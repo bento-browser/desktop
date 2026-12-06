@@ -51,7 +51,7 @@ describe('PlacesMirror', () => {
 
   it('forgets a pending upsert of a node that is then removed', () => {
     const m = mirror();
-    m.setKeyword(ALPHA, 'a');
+    m.setKeywords(ALPHA, [{ keyword: 'a' }]);
     m.remove(DESIGN);
 
     const changes = m.takeChanges();

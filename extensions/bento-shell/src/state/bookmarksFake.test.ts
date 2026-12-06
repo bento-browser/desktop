@@ -1,13 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { PlacesNode } from '@shared/protocol';
-
 import {
   EMPTY_SNAPSHOT,
   SAMPLE_SNAPSHOT,
+  fakeBookmarksTools,
   fakeChange,
   type BookmarksAction,
 } from './__fixtures__/bookmarks';
-import { childrenOf, useBookmarksStore } from './bookmarks';
+import { childrenOf, createdGuids, resolveGuid, useBookmarksStore } from './bookmarks';
 
 const state = () => useBookmarksStore.getState();
 const { toolbar, menu, unfiled } = SAMPLE_SNAPSHOT.roots;
@@ -24,10 +23,10 @@ function run(action: BookmarksAction) {
 beforeEach(() => state().apply(SAMPLE_SNAPSHOT));
 
 describe('the fake tools follow the real store', () => {
-  it('creates with a client GUID, refuses one that exists, and shifts the siblings', () => {
+  it('creates, answers the request with the new GUID, and shifts the siblings', () => {
     const create: BookmarksAction = {
       type: 'bookmarks/create',
-      guid: 'clientguid01',
+      requestId: 'request00001',
       parentGuid: menu,
       index: 1,
       nodeType: 'bookmark',
@@ -38,8 +37,11 @@ describe('the fake tools follow the real store', () => {
     expect(run(create)).not.toBeNull();
     expect(titles(menu)).toEqual(['Reading', 'New', 'Recipes', 'Wikipedia']);
     expect(state().tags.find((tag) => tag.name === 'fresh')).toEqual({ name: 'fresh', count: 1 });
-    expect(run(create)).toBeNull();
-    expect(run({ ...create, guid: 'clientguid02', parentGuid: node('Aeon').guid })).toBeNull();
+    const [guid] = createdGuids(state(), 'request00001')!;
+    expect(state().nodes.get(guid!)).toMatchObject({ title: 'New', openable: true });
+    expect(resolveGuid(state(), 'request00001')).toBe(guid);
+    expect(resolveGuid(state(), 'unknown00001')).toBe('unknown00001');
+    expect(run({ ...create, parentGuid: node('Aeon').guid })).toBeNull();
   });
 
   it('moves several nodes in order, across folders, with the slot counted before the move', () => {
@@ -78,33 +80,36 @@ describe('the fake tools follow the real store', () => {
     ).toBeNull();
   });
 
-  it('removes a folder with its subtree and restores it where it was', () => {
+  it('removes a folder with its subtree, and undo and redo walk the step back and forth', () => {
+    const send = fakeBookmarksTools(SAMPLE_SNAPSHOT);
     const bento = node('Bento');
-    const subtree = SAMPLE_SNAPSHOT.nodes.filter(
-      (entry) => entry.guid === bento.guid || ['Design', 'Refero', 'Paper'].includes(entry.title),
-    );
     const before = titles(toolbar);
-    run({ type: 'bookmarks/remove', guids: [bento.guid] });
+    send({ type: 'bookmarks/remove', guids: [bento.guid] });
     expect(titles(toolbar)).toEqual(before.slice(1));
     expect(state().nodes.has(node('Refero').guid)).toBe(false);
     expect(state().tags.find((tag) => tag.name === 'design')).toBeUndefined();
-    run({ type: 'bookmarks/remove', guids: [toolbar] });
+    expect(state().snapshot?.undo).toEqual({ canUndo: true, canRedo: false });
+    send({ type: 'bookmarks/remove', guids: [toolbar] });
     expect(state().nodes.has(toolbar)).toBe(true);
 
-    const removedNodes = SAMPLE_SNAPSHOT.nodes.filter((entry) => {
-      for (
-        let at: PlacesNode | undefined = entry;
-        at;
-        at = SAMPLE_SNAPSHOT.nodes.find((n) => n.guid === at!.parentGuid)
-      ) {
-        if (at.guid === bento.guid) return true;
-      }
-      return false;
-    });
-    expect(subtree.length).toBeLessThan(removedNodes.length);
-    run({ type: 'bookmarks/restore', nodes: removedNodes });
+    send({ type: 'bookmarks/undo' });
     expect(titles(toolbar)).toEqual(before);
+    expect(state().nodes.has(node('Refero').guid)).toBe(true);
     expect(state().tags).toEqual(SAMPLE_SNAPSHOT.tags);
+    expect(state().snapshot?.undo).toEqual({ canUndo: false, canRedo: true });
+
+    send({ type: 'bookmarks/redo' });
+    expect(titles(toolbar)).toEqual(before.slice(1));
+    expect(state().snapshot?.undo).toEqual({ canUndo: true, canRedo: false });
+  });
+
+  it('tags and untags several pages, and renames a tag', () => {
+    run({ type: 'bookmarks/tag', urls: ['https://aeon.co/', 'https://lobste.rs/'], tags: ['x'] });
+    expect(state().tags.find((tag) => tag.name === 'x')).toEqual({ name: 'x', count: 2 });
+    run({ type: 'bookmarks/untag', urls: ['https://aeon.co/'], tags: ['x'] });
+    expect(state().tags.find((tag) => tag.name === 'x')).toEqual({ name: 'x', count: 1 });
+    run({ type: 'bookmarks/renameTag', from: 'x', to: 'y' });
+    expect(state().nodes.get(node('Lobsters').guid)?.tags).toEqual(['y']);
   });
 
   it('applies tags to every bookmark of the page and moves a keyword to its new page', () => {
@@ -120,10 +125,10 @@ describe('the fake tools follow the real store', () => {
     expect(state().nodes.get(node('Aeon').guid)?.keyword).toBeUndefined();
   });
 
-  it('sorts a folder: folders first, then titles, separators last', () => {
+  it('sorts a folder as Firefox does: each run between separators, folders first', () => {
+    run({ type: 'bookmarks/move', guids: [node('Bento').guid], parentGuid: toolbar, index: null });
     run({ type: 'bookmarks/sortByName', parentGuid: toolbar });
-    expect(titles(toolbar)).toEqual(['Bento', 'Climbing', 'Hacker News', 'MDN Web Docs', '']);
-    expect(childrenOf(state(), toolbar).at(-1)?.type).toBe('separator');
+    expect(titles(toolbar)).toEqual(['Climbing', '', 'Bento', 'Hacker News', 'MDN Web Docs']);
   });
 
   it('saves open tabs as bookmarks and records the default folder and the view mode', () => {
@@ -132,8 +137,13 @@ describe('the fake tools follow the real store', () => {
       parentGuid: unfiled,
       index: 0,
       tabIds: [101, 102, 999],
-      guids: ['tabguid00001', 'tabguid00002'],
+      requestId: 'request00002',
     });
+    expect(state().created.get('request00002')).toEqual([
+      expect.any(String),
+      expect.any(String),
+      null,
+    ]);
     expect(titles(unfiled).slice(0, 3)).toEqual([
       'Sign up | Etch',
       'Kilter Board app',

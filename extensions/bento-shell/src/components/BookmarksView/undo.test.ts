@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { captureForRestore, deletedToast, restoreAction, restoredTops } from './undo';
+import { captureForRestore, deletedToast, restoredTops } from './undo';
 import { ROOTS, byTitle, sampleMirror } from './testData';
 import type { BookmarksMirror } from './types';
 
@@ -30,7 +30,7 @@ describe('capturing what a delete takes', () => {
     }
   });
 
-  it('keeps tags, keywords, dates and indexes, which is what restore puts back', () => {
+  it('keeps tags, keywords, dates and indexes', () => {
     const [mdn] = captureForRestore(mirror, [byTitle('MDN Web Docs').guid]);
     expect(mdn).toMatchObject({ keyword: 'mdn', tags: ['docs'], index: 4, parentGuid: ROOTS.toolbar });
     expect(mdn!.dateAdded).toBeGreaterThan(0);
@@ -44,13 +44,6 @@ describe('capturing what a delete takes', () => {
     ]);
     expect(captured.filter((node) => node.title === 'Design')).toHaveLength(1);
     expect(restoredTops(captured)).toEqual([byTitle('Bento').guid]);
-  });
-
-  it('refuses to restore nothing, or more than restore takes', () => {
-    expect(restoreAction([])).toBeNull();
-    const [mdn] = captureForRestore(mirror, [byTitle('MDN Web Docs').guid]);
-    expect(restoreAction([mdn!])).toEqual({ type: 'bookmarks/restore', nodes: [mdn] });
-    expect(restoreAction(Array.from({ length: 2001 }, () => mdn!))).toBeNull();
   });
 });
 

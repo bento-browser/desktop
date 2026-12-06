@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { BOOKMARK_LIMITS, type BookmarksChange, type BookmarksSnapshot } from '@shared/protocol';
 
-import { childrenOf, useBookmarksStore } from '../../state/bookmarks';
+import { childrenOf, createdGuids, useBookmarksStore } from '../../state/bookmarks';
 import { MANY_SNAPSHOT, SAMPLE_SNAPSHOT, fakeChange } from '../../state/__fixtures__/bookmarks';
 import { settleFollowups, type Followup } from './followups';
 import { byTitle, ROOTS } from './testData';
@@ -86,12 +86,12 @@ describe('opening bookmarks', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('keeps the first 50 of a longer list, the most the wire accepts', () => {
+  it('keeps the first 500 of a longer list, the most the wire accepts', () => {
     const { actions, send } = setup();
     const guid = byTitle('Bento Browser').guid;
 
     actions.open(
-      Array.from({ length: 80 }, () => guid),
+      Array.from({ length: 600 }, () => guid),
       'panel',
     );
 
@@ -116,6 +116,22 @@ describe('opening bookmarks', () => {
   });
 });
 
+describe('created nodes', () => {
+  it('selects a new folder once both its node and the GUID answer arrived, in either order', () => {
+    const { actions, send, select, arrive, mirrorRef } = setup();
+
+    actions.create('folder', ROOTS.menu);
+    const [action] = send.mock.calls[0]!;
+    const change = fakeChange(mirrorRef.current, action)!;
+    const { created, ...node } = change;
+    arrive(node);
+    expect(select).not.toHaveBeenCalled();
+    arrive({ created });
+
+    expect(select).toHaveBeenCalledWith([created![0]!.guids[0]]);
+  });
+});
+
 describe('bulk actions', () => {
   const archive = () => {
     const folder = MANY_SNAPSHOT.nodes.find((node) => node.title === 'Archive');
@@ -124,24 +140,26 @@ describe('bulk actions', () => {
   const titlesIn = (parentGuid: string) =>
     childrenOf(useBookmarksStore.getState(), parentGuid).map((node) => node.title);
 
-  it('deletes more nodes than one action takes in runs, with one toast and one Undo', () => {
+  it('deletes a large selection as one step, whose Undo names that removal', () => {
     const { actions, send, toast } = setup(MANY_SNAPSHOT);
     const guids = archive();
 
     actions.remove(guids);
 
     const removes = send.mock.calls.flatMap(([a]) => (a.type === 'bookmarks/remove' ? [a] : []));
-    expect(removes.map((action) => action.guids.length)).toEqual([BOOKMARK_LIMITS.guids, 100]);
-    expect(removes.flatMap((action) => action.guids)).toEqual(guids);
+    expect(removes).toHaveLength(1);
+    expect(removes[0]!.guids).toEqual(guids);
     expect(toast).toHaveBeenCalledTimes(1);
     const shown = toast.mock.calls[0]![0];
     expect(shown.title).toBe('Deleted 600');
     shown.onUndo?.(false);
-    const restores = send.mock.calls.flatMap(([a]) => (a.type === 'bookmarks/restore' ? [a] : []));
-    expect(restores.map((action) => action.nodes.length)).toEqual([600]);
+    expect(send).toHaveBeenLastCalledWith({
+      type: 'bookmarks/undo',
+      requestId: removes[0]!.requestId,
+    });
   });
 
-  it('moves more nodes than one action takes in runs, appended in order', () => {
+  it('moves a large selection in one action, appended in order', () => {
     const { actions, send, settle } = setup(MANY_SNAPSHOT);
     const guids = archive();
 
@@ -149,61 +167,37 @@ describe('bulk actions', () => {
     settle([]);
 
     const moves = send.mock.calls.flatMap(([a]) => (a.type === 'bookmarks/move' ? [a] : []));
-    expect(moves.map((action) => [action.guids.length, action.index])).toEqual([
-      [BOOKMARK_LIMITS.guids, null],
-      [100, null],
-    ]);
+    expect(moves.map((action) => [action.guids.length, action.index])).toEqual([[600, null]]);
     expect(childrenOf(useBookmarksStore.getState(), ROOTS.unfiled).map((n) => n.guid)).toEqual(
       guids,
     );
   });
 
   it('saves more tabs than one action takes in runs, in tab order, and selects them all', () => {
-    const { actions, send, select, settle } = setup();
-    const tabs = tabsOf(450);
+    const { actions, send, select, settle, mirrorRef } = setup();
+    const tabs = tabsOf(1_100);
 
-    actions.saveTabs(
-      ROOTS.unfiled,
-      null,
-      tabs.map((tab) => tab.id),
-    );
+    // Tab 999 is not open, so it is skipped and has no bookmark.
+    actions.saveTabs(ROOTS.unfiled, null, [999, ...tabs.map((tab) => tab.id)]);
     settle(tabs);
 
     const saves = send.mock.calls.flatMap(([a]) => (a.type === 'bookmarks/saveTabs' ? [a] : []));
     expect(saves.map((action) => action.tabIds.length)).toEqual([
       BOOKMARK_LIMITS.saveTabs,
       BOOKMARK_LIMITS.saveTabs,
-      50,
+      101,
     ]);
-    expect(titlesIn(ROOTS.unfiled).slice(-450)).toEqual(tabs.map((tab) => tab.title));
-    expect(select).toHaveBeenLastCalledWith(saves.flatMap((action) => action.guids ?? []));
-  });
-
-  it('selects every saved bookmark when they show one update at a time, across runs', () => {
-    const { actions, send, select, arrive, mirrorRef } = setup();
-    const tabs = tabsOf(450);
-    const ids = tabs.map((tab) => tab.id);
-
-    // Tab 999 is not open, so its bookmark is skipped and never shows.
-    actions.saveTabs(ROOTS.unfiled, null, [...ids.slice(0, 300), 999, ...ids.slice(300)]);
-    // Tools inserts one bookmark at a time; each reaches the mirror in an update of its own.
-    for (const [action] of send.mock.calls) {
-      const created = new Set(action.type === 'bookmarks/saveTabs' ? (action.guids ?? []) : []);
-      for (const node of fakeChange(mirrorRef.current, action, tabs)?.upserts ?? []) {
-        if (created.has(node.guid)) arrive({ upserts: [node] });
-      }
-    }
-
-    const saved = send.mock.calls
-      .flatMap(([a]) => (a.type === 'bookmarks/saveTabs' ? (a.guids ?? []) : []))
-      .filter((guid) => mirrorRef.current.nodes.has(guid));
-    expect(saved).toHaveLength(450);
+    expect(titlesIn(ROOTS.unfiled).slice(-1_100)).toEqual(tabs.map((tab) => tab.title));
+    const saved = saves.flatMap(
+      (action) => createdGuids(mirrorRef.current, action.requestId!) ?? [],
+    );
+    expect(saved).toHaveLength(1_100);
     expect(select).toHaveBeenLastCalledWith(saved);
   });
 
   it('saves runs at a slot last run first, so they land in tab order', () => {
     const { actions, send, settle } = setup();
-    const tabs = tabsOf(250);
+    const tabs = tabsOf(600);
     const [first, ...rest] = titlesIn(ROOTS.toolbar);
 
     actions.saveTabs(
@@ -215,7 +209,7 @@ describe('bulk actions', () => {
 
     const saves = send.mock.calls.flatMap(([a]) => (a.type === 'bookmarks/saveTabs' ? [a] : []));
     expect(saves.map((action) => [action.tabIds[0], action.index])).toEqual([
-      [tabs[200]!.id, 1],
+      [tabs[500]!.id, 1],
       [tabs[0]!.id, 1],
     ]);
     expect(titlesIn(ROOTS.toolbar)).toEqual([first, ...tabs.map((tab) => tab.title), ...rest]);

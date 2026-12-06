@@ -6,6 +6,7 @@ import {
   bookmarkedTabIds,
   bookmarksForUrl,
   childrenOf,
+  createdGuids,
   newPlacesGuid,
   pathOf,
   urlKey,
@@ -23,7 +24,9 @@ beforeEach(() => {
     nodes: new Map(),
     children: new Map(),
     byUrl: new Map(),
+    created: new Map(),
     tags: [],
+    visits: new Map(),
     favicons: new Map(),
   });
 });
@@ -228,5 +231,47 @@ describe('bookmarks mirror: selectors', () => {
   it('makes a 12-character base64url GUID', () => {
     expect(newPlacesGuid()).toMatch(/^[A-Za-z0-9_-]{12}$/);
     expect(newPlacesGuid()).not.toBe(newPlacesGuid());
+  });
+});
+
+describe('bookmarks mirror: visits, sort, undo and created requests', () => {
+  it('keeps visits by URL, drops a URL that lost them, and carries the rest of a delta', () => {
+    state().apply({ ...SAMPLE_SNAPSHOT, visits: [] });
+    state().applyChange({
+      visits: [
+        { url: 'https://aeon.co/', visitCount: 2, lastVisitDate: 5 },
+        { url: 'https://lobste.rs/', visitCount: 1, lastVisitDate: null },
+      ],
+      sort: { key: 'visitCount', direction: 'descending' },
+      showMobileRoot: true,
+      undo: { canUndo: true, canRedo: false },
+    });
+    state().applyChange({
+      visits: [{ url: 'https://lobste.rs/', visitCount: 0, lastVisitDate: null }],
+    });
+
+    expect([...state().visits.keys()]).toEqual(['https://aeon.co/']);
+    expect(state().snapshot).toMatchObject({
+      visits: [{ url: 'https://aeon.co/', visitCount: 2, lastVisitDate: 5 }],
+      sort: { key: 'visitCount', direction: 'descending' },
+      showMobileRoot: true,
+      undo: { canUndo: true, canRedo: false },
+    });
+  });
+
+  it('answers a request with its GUIDs only once they are all in the mirror, across a snapshot', () => {
+    state().apply(SAMPLE_SNAPSHOT);
+    const aeon = node('Aeon').guid;
+    state().applyChange({
+      created: [{ requestId: 'request00001', guids: [aeon, null, 'notYetThere_'] }],
+    });
+    expect(createdGuids(state(), 'request00001')).toBeNull();
+
+    state().apply({
+      ...SAMPLE_SNAPSHOT,
+      nodes: [...SAMPLE_SNAPSHOT.nodes, { ...node('Aeon'), guid: 'notYetThere_', index: 9 }],
+    });
+    expect(createdGuids(state(), 'request00001')).toEqual([aeon, 'notYetThere_']);
+    expect(createdGuids(state(), 'unknown00001')).toBeNull();
   });
 });

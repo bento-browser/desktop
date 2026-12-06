@@ -149,7 +149,7 @@ describe('the moves of a drop', () => {
 
   it('lands nodes from another folder at a slot in dropped order', () => {
     const target = nodes('t', 10);
-    const moving = nodes('x', 601);
+    const moving = nodes('x', cap + 101);
 
     const moves = dropMoves(target, moving, 4);
 
@@ -201,25 +201,24 @@ describe('the moves of a drop', () => {
   });
 
   it('appends in dropped order, the last run first', () => {
-    const moving = folder.slice(0, 700);
+    const big = nodes('b', cap + 500);
+    const moving = big.slice(0, cap + 200);
 
-    const moves = dropMoves(folder, moving, null);
+    const moves = dropMoves(big, moving, null);
 
     expect(moves[0]).toEqual({ guids: moving.slice(cap), index: null });
-    expect(applied(folder, moves)).toEqual([...folder.slice(700), ...moving]);
+    expect(applied(big, moves)).toEqual([...big.slice(cap + 200), ...moving]);
   });
 
   it('sends one move as before up to the cap, and two from one past it', () => {
-    const moving = folder.slice(0, cap);
-    expect(dropMoves(folder, moving, 1100)).toEqual([{ guids: moving, index: 1100 }]);
+    const big = nodes('b', cap + 500);
+    const slot = cap + 400;
+    const moving = big.slice(0, cap);
+    expect(dropMoves(big, moving, slot)).toEqual([{ guids: moving, index: slot }]);
 
-    const past = folder.slice(0, cap + 1);
-    const moves = dropMoves(folder, past, 1100);
+    const past = big.slice(0, cap + 1);
+    const moves = dropMoves(big, past, slot);
     expect(moves.map((move) => move.guids.length)).toEqual([1, cap]);
-    expect(applied(folder, moves)).toEqual([
-      ...folder.slice(cap + 1, 1100),
-      ...past,
-      ...folder.slice(1100),
-    ]);
+    expect(applied(big, moves)).toEqual([...big.slice(cap + 1, slot), ...past, ...big.slice(slot)]);
   });
 });

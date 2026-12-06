@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { BookmarkFavicon, BookmarksChange, PlacesNode } from '@shared/protocol';
-import { PlacesBookmarksStore, sortedByName, type BookmarksEvent } from './PlacesBookmarksStore';
+import type {
+  BookmarkFavicon,
+  BookmarksChange,
+  BookmarksOpenPrepared,
+  PlacesNode,
+} from '@shared/protocol';
+import type { PlacesUrlMeta } from './global';
+import { PlacesBookmarksStore, type BookmarksEvent } from './PlacesBookmarksStore';
 import { PLACES_ROOTS } from './PlacesMirror';
 import {
   ALPHA,
@@ -53,9 +59,12 @@ afterEach(() => {
 });
 
 describe('init and snapshot', () => {
-  it('mirrors the tree, tags, default folder, saved panels folder and view mode', async () => {
+  it('mirrors the tree, tags, default folder, saved panels folder, view mode and sort', async () => {
     const { store, state } = await setup();
-    state.stored['bento.bookmarks.ui.v1'] = { viewMode: 'list' };
+    state.stored['bento.bookmarks.ui.v1'] = {
+      viewMode: 'list',
+      sort: { key: 'visitCount', direction: 'descending' },
+    };
     const fresh = new PlacesBookmarksStore({ savedPanelsFolderGuid: () => null });
     await fresh.init();
 
@@ -87,8 +96,44 @@ describe('init and snapshot', () => {
     expect(snapshot.defaultFolderGuid).toBe(toolbar);
     expect(snapshot.savedPanelsFolderGuid).toBe(SAVED_PANELS);
     expect(snapshot.viewMode).toBe('grid');
+    expect(snapshot.sort).toEqual({ key: 'manual', direction: 'ascending' });
+    expect(snapshot.undo).toEqual({ canUndo: false, canRedo: false });
+    expect(snapshot.showMobileRoot).toBe(false);
     expect(fresh.snapshot().viewMode).toBe('list');
+    expect(fresh.snapshot().sort).toEqual({ key: 'visitCount', direction: 'descending' });
     expect(fresh.snapshot().savedPanelsFolderGuid).toBeNull();
+  });
+
+  it('marks the bookmarks Bento opens, and keeps the others', async () => {
+    const { store } = await setup({
+      nodes: [
+        ...sampleTree(),
+        node('bookmarklet1', unfiled, 0, { url: 'javascript:alert(1)' }),
+        node('placeQuery01', unfiled, 1, { url: 'place:sort=8' }),
+      ],
+      tags: [],
+    });
+    const byGuid = new Map(store.snapshot().nodes.map((n) => [n.guid, n]));
+
+    expect(byGuid.get(ALPHA)!.openable).toBe(true);
+    expect(byGuid.get('bookmarklet1')).toMatchObject({ url: 'javascript:alert(1)' });
+    expect(byGuid.get('bookmarklet1')).not.toHaveProperty('openable');
+    expect(byGuid.get('placeQuery01')).not.toHaveProperty('openable');
+    expect(byGuid.get(DESIGN)).not.toHaveProperty('openable');
+  });
+
+  it('loads without visits or undo state when those reads fail', async () => {
+    const fake = installFakePlaces();
+    fake.bentoPlaces.getVisits.mockRejectedValueOnce(new Error('no such column'));
+    fake.bentoPlaces.getUndoState.mockRejectedValueOnce(new Error('gone'));
+    const store = new PlacesBookmarksStore({ savedPanelsFolderGuid: () => null });
+    await store.init();
+
+    expect(store.snapshot()).toMatchObject({
+      status: 'ready',
+      visits: [],
+      undo: { canUndo: false, canRedo: false },
+    });
   });
 
   it('is loadFailed with no data when Places cannot be read, and requestSnapshot retries', async () => {
@@ -102,7 +147,7 @@ describe('init and snapshot', () => {
     expect(store.snapshot()).toMatchObject({ status: 'loadFailed', nodes: [], tags: [] });
     await store.create({ parentGuid: toolbar, nodeType: 'folder', title: 'x' });
     await store.remove({ guids: [ALPHA] });
-    expect(fake.bentoPlaces.insert).not.toHaveBeenCalled();
+    expect(fake.bentoPlaces.create).not.toHaveBeenCalled();
     expect(fake.bentoPlaces.remove).not.toHaveBeenCalled();
 
     const snapshot = await store.requestSnapshot();
@@ -243,57 +288,64 @@ describe('live structure events', () => {
 
   it('keeps the keyword Firefox moves before it reports a new URL, then takes what Places holds', async () => {
     const { store, deltas, bookmarks, bentoPlaces, placesChanged } = await setup();
-    let answer: (meta: { tags: string[]; keyword: string | null; postData?: string }) => void;
+    let answer: (meta: PlacesUrlMeta) => void;
     bentoPlaces.fetchUrlMeta.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     const gamma = () => store.snapshot().nodes.find((n) => n.guid === GAMMA)!;
+    const moved = [{ keyword: 'g', postData: 'q=%s' }];
 
     // keywords.reassign clears the new URL's keywords, then reports the moved one, then the URL.
     const url = 'https://moved.test/';
-    placesChanged.fire({ kind: 'keyword', guid: GAMMA, url, keyword: '' });
-    placesChanged.fire({ kind: 'keyword', guid: GAMMA, url, keyword: 'g', postData: 'q=%s' });
+    placesChanged.fire({ kind: 'keyword', guid: GAMMA, url, keywords: [] });
+    placesChanged.fire({ kind: 'keyword', guid: GAMMA, url, keywords: moved });
     bookmarks.onChanged.fire(GAMMA, { title: 'Gamma', url });
     await deltas();
-    expect(gamma()).toMatchObject({ url, keyword: 'g', postData: 'q=%s' });
+    expect(gamma()).toMatchObject({ url, keyword: 'g', keywords: moved });
 
-    // A tags change after the URL change is newer than the answer and stays.
+    // A tags change after the URL change is newer than the answer and stays; the charset is the
+    // new page's.
     placesChanged.fire({ kind: 'tags', guid: GAMMA, url, tags: ['later'], lastModified: 9 });
-    answer!({ tags: ['stale'], keyword: 'g', postData: 'q=%s' });
+    answer!({ tags: ['stale'], keywords: moved, charset: 'windows-1252' });
     await deltas();
-    expect(gamma()).toMatchObject({ url, tags: ['later'], keyword: 'g', postData: 'q=%s' });
+    expect(gamma()).toMatchObject({
+      url,
+      tags: ['later'],
+      keyword: 'g',
+      keywords: moved,
+      charset: 'windows-1252',
+    });
   });
 
   it('keeps a field that changed and changed back while the new URL was being read', async () => {
     const { store, deltas, bookmarks, bentoPlaces, placesChanged } = await setup();
-    type Meta = { tags: string[]; keyword: string | null; postData?: string };
-    const answers: ((meta: Meta) => void)[] = [];
+    const answers: ((meta: PlacesUrlMeta) => void)[] = [];
     bentoPlaces.fetchUrlMeta.mockImplementation(
       () => new Promise((resolve) => answers.push(resolve)),
     );
     const gamma = () => store.snapshot().nodes.find((n) => n.guid === GAMMA)!;
+    const k = [{ keyword: 'k', postData: 'k=%s' }];
 
-    // Tags change and change back; the stale answer's tags stay out, its keyword goes in.
+    // Tags change and change back; the stale answer's tags stay out, its keywords go in.
     const first = 'https://first.test/';
     bookmarks.onChanged.fire(GAMMA, { title: 'Gamma', url: first });
     placesChanged.fire({ kind: 'tags', guid: GAMMA, url: first, tags: ['temporary'] });
     placesChanged.fire({ kind: 'tags', guid: GAMMA, url: first, tags: ['ui', 'ref'] });
-    answers[0]!({ tags: ['stale'], keyword: 'k', postData: 'k=%s' });
+    answers[0]!({ tags: ['stale'], keywords: k });
     await deltas();
-    expect(gamma()).toMatchObject({ tags: ['ui', 'ref'], keyword: 'k', postData: 'k=%s' });
+    expect(gamma()).toMatchObject({ tags: ['ui', 'ref'], keyword: 'k', keywords: k });
 
-    // The keyword and its POST data do the same; the answer's tags go in.
+    // The keywords do the same; the answer's tags go in.
     const second = 'https://second.test/';
     bookmarks.onChanged.fire(GAMMA, { title: 'Gamma', url: second });
-    placesChanged.fire({ kind: 'keyword', guid: GAMMA, url: second, keyword: 'temporary' });
     placesChanged.fire({
       kind: 'keyword',
       guid: GAMMA,
       url: second,
-      keyword: 'k',
-      postData: 'k=%s',
+      keywords: [{ keyword: 'temporary' }],
     });
-    answers[1]!({ tags: ['fresh'], keyword: 'stale', postData: 'stale=%s' });
+    placesChanged.fire({ kind: 'keyword', guid: GAMMA, url: second, keywords: k });
+    answers[1]!({ tags: ['fresh'], keywords: [{ keyword: 'stale' }] });
     await deltas();
-    expect(gamma()).toMatchObject({ tags: ['fresh'], keyword: 'k', postData: 'k=%s' });
+    expect(gamma()).toMatchObject({ tags: ['fresh'], keyword: 'k', keywords: k });
   });
 });
 
@@ -308,8 +360,13 @@ describe('changes only bentoPlaces reports', () => {
       tags: ['ref', 'new'],
       lastModified: 1_800_000_000_000,
     });
-    placesChanged.fire({ kind: 'keyword', guid: BETA, url: 'https://beta.test/', keyword: 'b' });
-    placesChanged.fire({ kind: 'keyword', guid: GAMMA, url: 'https://gamma.test/', keyword: '' });
+    placesChanged.fire({
+      kind: 'keyword',
+      guid: BETA,
+      url: 'https://beta.test/',
+      keywords: [{ keyword: 'b' }],
+    });
+    placesChanged.fire({ kind: 'keyword', guid: GAMMA, url: 'https://gamma.test/', keywords: [] });
     placesChanged.fire({ kind: 'time', guid: ALPHA, dateAdded: 5, lastModified: 6 });
     const [change] = await deltas();
 
@@ -319,7 +376,8 @@ describe('changes only bentoPlaces reports', () => {
       keyword: 'b',
       lastModified: 1_800_000_000_000,
     });
-    expect(byGuid.get(GAMMA)!.keyword).toBeUndefined();
+    expect(byGuid.get(GAMMA)).not.toHaveProperty('keyword');
+    expect(byGuid.get(GAMMA)).not.toHaveProperty('keywords');
     expect(byGuid.get(ALPHA)).toMatchObject({ dateAdded: 5, lastModified: 6 });
     expect(change!.tags).toEqual([
       { name: 'new', count: 1 },
@@ -328,19 +386,20 @@ describe('changes only bentoPlaces reports', () => {
     ]);
   });
 
-  it("keeps a keyword's POST data beside it and drops it with the keyword", async () => {
+  it('keeps every keyword of a URL, shows the first, and drops them all when none is left', async () => {
     const { store, deltas, placesChanged } = await setup();
     const beta = () => store.snapshot().nodes.find((n) => n.guid === BETA)!;
     const url = 'https://beta.test/';
+    const keywords = [{ keyword: 'b', postData: 'q=%s' }, { keyword: 'bb' }];
 
-    placesChanged.fire({ kind: 'keyword', guid: BETA, url, keyword: 'b', postData: 'q=%s' });
+    placesChanged.fire({ kind: 'keyword', guid: BETA, url, keywords });
     await deltas();
-    expect(beta()).toMatchObject({ keyword: 'b', postData: 'q=%s' });
+    expect(beta()).toMatchObject({ keyword: 'b', keywords });
 
-    placesChanged.fire({ kind: 'keyword', guid: BETA, url, keyword: '' });
+    placesChanged.fire({ kind: 'keyword', guid: BETA, url, keywords: [] });
     await deltas();
     expect(beta()).not.toHaveProperty('keyword');
-    expect(beta()).not.toHaveProperty('postData');
+    expect(beta()).not.toHaveProperty('keywords');
   });
 
   it('holds a change for a node it does not have yet until the node is created, briefly', async () => {
@@ -355,8 +414,7 @@ describe('changes only bentoPlaces reports', () => {
       kind: 'keyword',
       guid: 'syncBookmark',
       url,
-      keyword: 'sk',
-      postData: 'q=%s',
+      keywords: [{ keyword: 'sk', postData: 'q=%s' }],
     });
     expect(await deltas()).toEqual([]);
     created('syncBookmark', unfiled, 0, { url });
@@ -364,7 +422,7 @@ describe('changes only bentoPlaces reports', () => {
     expect(find('syncBookmark')).toMatchObject({
       tags: ['s'],
       keyword: 'sk',
-      postData: 'q=%s',
+      keywords: [{ keyword: 'sk', postData: 'q=%s' }],
       lastModified: 1_700_000_000_001, // the tags came from the creation, which set it
     });
 
@@ -388,7 +446,12 @@ describe('changes only bentoPlaces reports', () => {
     const url = 'https://sync.test/';
 
     placesChanged.fire({ kind: 'tags', guid: 'syncBookmark', url, tags: ['old'] });
-    placesChanged.fire({ kind: 'keyword', guid: 'syncBookmark', url, keyword: 'old' });
+    placesChanged.fire({
+      kind: 'keyword',
+      guid: 'syncBookmark',
+      url,
+      keywords: [{ keyword: 'old' }],
+    });
     await vi.advanceTimersByTimeAsync(1_001);
     placesChanged.fire({ kind: 'tags', guid: 'syncBookmark', url, tags: ['fresh'] });
     created('syncBookmark', unfiled, 0, { url });
@@ -405,7 +468,7 @@ describe('changes only bentoPlaces reports', () => {
     const [change] = await deltas();
 
     const twin = store.snapshot().nodes.find((n) => n.guid === 'twinOfGamma_')!;
-    expect(twin).toMatchObject({ tags: ['ui', 'ref'], keyword: 'g' });
+    expect(twin).toMatchObject({ tags: ['ui', 'ref'], keyword: 'g', keywords: [{ keyword: 'g' }] });
     // One URL, so the counts do not change.
     expect(change!.tags).toBeUndefined();
   });
@@ -549,7 +612,11 @@ describe('bursts and restores', () => {
         index: 0,
         node: { id: '', title: '' },
       });
-      return { nodes: structuredClone(state.nodes), defaultFolderGuid: toolbar };
+      return {
+        nodes: structuredClone(state.nodes),
+        defaultFolderGuid: toolbar,
+        showMobileRoot: false,
+      };
     });
     created('orphan000001', 'unknownFoldr', 0);
     await vi.advanceTimersByTimeAsync(5_000);
@@ -569,19 +636,19 @@ describe('bursts and restores', () => {
 });
 
 describe('writes', () => {
-  it('creates with the client GUID, refuses a GUID that exists, and writes nothing for bad input', async () => {
-    const { store, bentoPlaces } = await setup();
+  it('creates through Places, says which GUID a request got, and writes nothing for bad input', async () => {
+    const { store, bentoPlaces, deltas } = await setup();
 
     await store.create({
-      guid: 'clientGuid01',
+      requestId: 'request00001',
       parentGuid: toolbar,
       index: 1,
       nodeType: 'bookmark',
       title: 'New',
-      url: 'https://new.test/',
+      url: 'javascript:alert(1)',
       tags: ['x'],
+      keyword: 'n',
     });
-    await store.create({ guid: ALPHA, parentGuid: toolbar, nodeType: 'folder', title: 'dup' });
     await store.create({ parentGuid: 'root________', nodeType: 'folder' });
     await store.create({ parentGuid: toolbar, nodeType: 'bookmark' });
     await store.create({
@@ -591,40 +658,60 @@ describe('writes', () => {
       url: 'https://ignored.test/',
     });
 
-    expect(bentoPlaces.insert.mock.calls).toEqual([
+    expect(bentoPlaces.create.mock.calls).toEqual([
       [
         {
-          guid: 'clientGuid01',
           parentGuid: toolbar,
           index: 1,
           type: 'bookmark',
           title: 'New',
-          url: 'https://new.test/',
+          url: 'javascript:alert(1)',
           tags: ['x'],
+          keyword: 'n',
         },
       ],
       [{ parentGuid: toolbar, type: 'separator' }],
     ]);
+    const changes = await deltas();
+    expect(changes.flatMap((change) => change.created ?? [])).toEqual([
+      { requestId: 'request00001', guids: ['inserted____'] },
+    ]);
   });
 
-  it('runs writes in arrival order, so a follow-up can name a node an earlier action created', async () => {
+  it('keeps a request GUID answer for the delta after a full read', async () => {
+    const { store, events, bentoPlaces, placesChanged } = await setup();
+    bentoPlaces.create.mockImplementationOnce(async () => {
+      placesChanged.fire({ kind: 'restore', phase: 'success' });
+      return 'inserted____';
+    });
+
+    await store.create({ requestId: 'request00001', parentGuid: toolbar, nodeType: 'folder' });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(events.map((event) => event.type)).toEqual(['bookmarks/snapshot', 'bookmarks/changed']);
+    expect(events[1]).toMatchObject({
+      change: { created: [{ requestId: 'request00001', guids: ['inserted____'] }] },
+    });
+  });
+
+  it('runs writes in arrival order', async () => {
     const { store, bentoPlaces } = await setup();
     const order: string[] = [];
-    bentoPlaces.insert.mockImplementationOnce(async () => {
+    bentoPlaces.create.mockImplementationOnce(async () => {
       await vi.advanceTimersByTimeAsync(50);
-      order.push('insert');
-      return 'clientGuid01';
+      order.push('create');
+      return 'inserted____';
     });
-    bentoPlaces.moveToFolder.mockImplementationOnce(async () => void order.push('move'));
+    bentoPlaces.move.mockImplementationOnce(async () => void order.push('move'));
 
-    void store.create({ guid: 'clientGuid01', parentGuid: toolbar, nodeType: 'folder' });
-    await store.move({ guids: ['clientGuid01'], parentGuid: menu, index: null });
+    void store.create({ parentGuid: toolbar, nodeType: 'folder' });
+    await store.move({ guids: [ALPHA], parentGuid: menu, index: null });
 
-    expect(order).toEqual(['insert', 'move']);
+    expect(order).toEqual(['create', 'move']);
   });
 
-  it('updates through browser.bookmarks and refuses a root', async () => {
-    const { store, bookmarks } = await setup();
+  it('edits title and URL in one call and refuses a root, a separator and a folder URL', async () => {
+    const { store, bentoPlaces } = await setup();
 
     await store.update({ guid: ALPHA, title: 'A', url: 'https://a.test/' });
     await store.update({ guid: DESIGN, title: 'D' });
@@ -632,7 +719,7 @@ describe('writes', () => {
     await store.update({ guid: SEPARATOR, title: 'nope' });
     await store.update({ guid: DESIGN, url: 'https://folder.test/' });
 
-    expect(bookmarks.update.mock.calls).toEqual([
+    expect(bentoPlaces.edit.mock.calls).toEqual([
       [ALPHA, { title: 'A', url: 'https://a.test/' }],
       [DESIGN, { title: 'D' }],
     ]);
@@ -645,7 +732,7 @@ describe('writes', () => {
     await store.move({ guids: [BETA], parentGuid: menu, index: 1 });
     await store.move({ guids: [toolbar], parentGuid: menu, index: 0 });
 
-    expect(bentoPlaces.moveToFolder.mock.calls).toEqual([
+    expect(bentoPlaces.move.mock.calls).toEqual([
       [[GAMMA, ALPHA], menu, -1],
       [[BETA], menu, 1],
     ]);
@@ -660,81 +747,40 @@ describe('writes', () => {
     expect(bentoPlaces.remove.mock.calls).toEqual([[[DESIGN, GAMMA]]]);
   });
 
-  it('restores through insertTree and refuses nodes whose GUIDs exist', async () => {
-    const { store, bentoPlaces } = await setup();
-    const gone = [node('goneFolder01', unfiled, 0, { type: 'folder' })];
-
-    await store.restore({ nodes: gone });
-    await store.restore({ nodes: [...gone, node(ALPHA, unfiled, 1)] });
-
-    expect(bentoPlaces.insertTree.mock.calls).toEqual([[gone]]);
-  });
-
-  it("puts a restored node's own modified time in the mirror, whenever onCreated arrives", async () => {
-    const { store, deltas, bentoPlaces, created } = await setup();
-    const find = (guid: string) => store.snapshot().nodes.find((n) => n.guid === guid);
-    const first = node('restored0001', unfiled, 0, { dateAdded: 1_000, lastModified: 5_000 });
-    const second = node('restored0002', unfiled, 1, { dateAdded: 2_000, lastModified: 6_000 });
-
-    // onCreated carries the added time only; here it arrives before insertTree resolves.
-    bentoPlaces.insertTree.mockImplementationOnce(
-      async () => void created(first.guid, unfiled, 0, { url: first.url, dateAdded: 1_000 }),
-    );
-    await store.restore({ nodes: [first] });
-    await deltas();
-    expect(find(first.guid)).toMatchObject({ dateAdded: 1_000, lastModified: 5_000 });
-
-    // And here after.
-    await store.restore({ nodes: [second] });
-    created(second.guid, unfiled, 1, { url: second.url, dateAdded: 2_000 });
-    await deltas();
-    expect(find(second.guid)).toMatchObject({ dateAdded: 2_000, lastModified: 6_000 });
-  });
-
-  it('sets tags and keywords through the experiment, naming the keyword the mirror shows', async () => {
+  it('tags only bookmarked URLs, and sets keywords on a bookmark of the URL', async () => {
     const { store, bentoPlaces } = await setup();
 
     await store.setTags({ url: 'https://beta.test/', tags: ['a', 'b'] });
+    await store.setTags({ url: 'https://nowhere.test/', tags: ['a'] });
+    await store.tag({ urls: ['https://beta.test/', 'https://gamma.test/'], tags: ['t'] });
+    await store.tag({ urls: ['https://beta.test/', 'https://nowhere.test/'], tags: ['t'] });
+    await store.untag({ urls: ['https://alpha.test/'], tags: ['ui'] });
+    await store.renameTag({ from: 'ui', to: 'design' });
     await store.setKeyword({ url: 'https://beta.test/', keyword: null });
     await store.setKeyword({ url: 'https://gamma.test/', keyword: 'h' });
+    await store.setKeyword({ url: 'https://gamma.test/', keyword: null, previous: 'gg' });
 
-    expect(bentoPlaces.setTags).toHaveBeenCalledWith('https://beta.test/', ['a', 'b']);
+    expect(bentoPlaces.setTags.mock.calls).toEqual([['https://beta.test/', ['a', 'b']]]);
+    expect(bentoPlaces.tag.mock.calls).toEqual([
+      [['https://beta.test/', 'https://gamma.test/'], ['t']],
+    ]);
+    expect(bentoPlaces.untag.mock.calls).toEqual([[['https://alpha.test/'], ['ui']]]);
+    expect(bentoPlaces.renameTag.mock.calls).toEqual([['ui', 'design']]);
+    // No keyword to remove for Beta; Gamma's shown keyword is the one replaced by default.
     expect(bentoPlaces.setKeyword.mock.calls).toEqual([
-      ['https://beta.test/', null, null],
-      ['https://gamma.test/', 'h', 'g'],
+      [GAMMA, 'https://gamma.test/', 'h', 'g'],
+      [GAMMA, 'https://gamma.test/', null, 'gg'],
     ]);
   });
 
-  it('sorts folders first, then bookmarks, separators last, and skips a folder already in order', async () => {
-    const g = (prefix: string, n: number) =>
-      `${prefix}${String(n).padStart(12 - prefix.length, '0')}`;
-    const kids = [
-      node(g('bk', 10), unfiled, 0, { title: 'item 10' }),
-      node(g('sep', 1), unfiled, 1, { type: 'separator' }),
-      node(g('bk', 2), unfiled, 2, { title: 'Item 2' }),
-      node(g('fo', 1), unfiled, 3, { type: 'folder', title: 'zeta' }),
-      node(g('bk', 3), unfiled, 4, { title: 'apple' }),
-      node(g('sep', 2), unfiled, 5, { type: 'separator' }),
-      node(g('fo', 2), unfiled, 6, { type: 'folder', title: 'Alpha' }),
-    ];
-    const { store, bentoPlaces } = await setup({ nodes: [...sampleTree(), ...kids], tags: [] });
+  it("sorts a folder with Firefox's Sort by Name and refuses what is not a folder", async () => {
+    const { store, bentoPlaces } = await setup();
 
-    await store.sortByName({ parentGuid: unfiled });
-    expect(bentoPlaces.reorder).toHaveBeenCalledWith(unfiled, [
-      g('fo', 2),
-      g('fo', 1),
-      g('bk', 3),
-      g('bk', 2),
-      g('bk', 10),
-      g('sep', 1),
-      g('sep', 2),
-    ]);
-
-    // Design is already in order (Alpha, Beta).
-    bentoPlaces.reorder.mockClear();
     await store.sortByName({ parentGuid: DESIGN });
-    expect(bentoPlaces.reorder).not.toHaveBeenCalled();
-    expect(sortedByName(kids)[0]!.guid).toBe(g('fo', 2));
+    await store.sortByName({ parentGuid: ALPHA });
+    await store.sortByName({ parentGuid: 'root________' });
+
+    expect(bentoPlaces.sortByName.mock.calls).toEqual([[DESIGN]]);
   });
 
   it('sets the default folder and sends it as a delta', async () => {
@@ -747,14 +793,22 @@ describe('writes', () => {
     expect(store.snapshot().defaultFolderGuid).toBe(unfiled);
   });
 
-  it('persists the view mode and sends it as a delta', async () => {
+  it('persists the view mode and the sort together and sends each as a delta', async () => {
     const { store, deltas, state } = await setup();
 
     await store.setViewMode({ mode: 'list' });
-
-    expect(state.stored['bento.bookmarks.ui.v1']).toEqual({ viewMode: 'list' });
     expect(await deltas()).toEqual([{ viewMode: 'list' }]);
-    expect(store.snapshot().viewMode).toBe('list');
+    await store.setSort({ sort: { key: 'lastModified', direction: 'descending' } });
+    expect(await deltas()).toEqual([{ sort: { key: 'lastModified', direction: 'descending' } }]);
+
+    expect(state.stored['bento.bookmarks.ui.v1']).toEqual({
+      viewMode: 'list',
+      sort: { key: 'lastModified', direction: 'descending' },
+    });
+    expect(store.snapshot()).toMatchObject({
+      viewMode: 'list',
+      sort: { key: 'lastModified', direction: 'descending' },
+    });
   });
 
   it('refreshes the default folder when a snapshot is requested', async () => {
@@ -768,9 +822,168 @@ describe('writes', () => {
   });
 });
 
+describe('undo and redo', () => {
+  it('sends where the shared undo stack stands after each write, undo and redo', async () => {
+    const { store, deltas } = await setup();
+
+    await store.move({ guids: [ALPHA], parentGuid: menu, index: null });
+    expect(await deltas()).toEqual([{ undo: { canUndo: true, canRedo: false } }]);
+    await store.undo({});
+    expect(await deltas()).toEqual([{ undo: { canUndo: false, canRedo: true } }]);
+    await store.redo();
+    expect(await deltas()).toEqual([{ undo: { canUndo: true, canRedo: false } }]);
+    expect(store.snapshot().undo).toEqual({ canUndo: true, canRedo: false });
+  });
+
+  it('reads the stack again after a delta, since a Library edit or undo causes one', async () => {
+    const { store, deltas, stack, bentoPlaces, removed } = await setup();
+    stack.undo.push(99); // the Library edited
+    bentoPlaces.getUndoState.mockClear();
+
+    removed(BETA, DESIGN, 1);
+    await vi.advanceTimersByTimeAsync(1); // the undo read settles after the first delta
+    const changes = await deltas();
+    expect(bentoPlaces.getUndoState).toHaveBeenCalledTimes(1);
+    expect(changes).toEqual([{ removed: [BETA] }, { undo: { canUndo: true, canRedo: false } }]);
+    expect(store.snapshot().undo.canUndo).toBe(true);
+  });
+
+  it('undoes a removal by its request only while it is the top step', async () => {
+    const { store, bentoPlaces } = await setup();
+
+    await store.remove({ guids: [BETA], requestId: 'removal00001' });
+    await store.move({ guids: [ALPHA], parentGuid: menu, index: null });
+    await store.undo({ requestId: 'removal00001' });
+    await store.undo({ requestId: 'unknown00001' });
+    expect(bentoPlaces.undo.mock.calls).toEqual([[1]]);
+    expect(bentoPlaces.undo.mock.results[0]!.value).resolves.toBe(false);
+
+    await store.undo({}); // the move
+    await store.undo({ requestId: 'removal00001' });
+    expect(bentoPlaces.undo.mock.calls).toEqual([[1], [null], [1]]);
+    expect(store.snapshot().undo).toEqual({ canUndo: false, canRedo: true });
+  });
+
+  it('applies a multi-node undo with the restored modified times, and redo removes them again', async () => {
+    const { store, deltas, placesChanged, created, removed } = await setup();
+    const find = (guid: string) => store.snapshot().nodes.find((n) => n.guid === guid);
+    await store.remove({ guids: [DESIGN] });
+    removed(DESIGN, toolbar, 0);
+    await deltas();
+
+    // Places' undo puts the folder back first, then its children, with their old dates; onCreated
+    // knows only the added time, the `added` change brings the modified time (here, before the
+    // folder's onCreated).
+    await store.undo({});
+    placesChanged.fire({ kind: 'added', guid: DESIGN, dateAdded: 1_000, lastModified: 9_000 });
+    created(DESIGN, toolbar, 0, {
+      type: 'folder',
+      url: undefined,
+      title: 'Design',
+      dateAdded: 1_000,
+    });
+    created(ALPHA, DESIGN, 0, { url: 'https://alpha.test/', title: 'Alpha', dateAdded: 2_000 });
+    created(BETA, DESIGN, 1, { url: 'https://beta.test/', title: 'Beta', dateAdded: 3_000 });
+    placesChanged.fire({
+      kind: 'added',
+      guid: ALPHA,
+      dateAdded: 2_000,
+      lastModified: 8_000,
+      url: 'https://alpha.test/',
+      keywords: [],
+      charset: 'Shift_JIS',
+      visitCount: 3,
+      lastVisitDate: 7_000,
+    });
+    const [change] = await deltas();
+
+    expect(new Set(change!.upserts!.map((n) => n.guid))).toEqual(
+      new Set([DESIGN, ALPHA, BETA, SEPARATOR, GAMMA]),
+    );
+    expect(find(DESIGN)).toMatchObject({ index: 0, lastModified: 9_000 });
+    expect(find(ALPHA)).toMatchObject({
+      parentGuid: DESIGN,
+      dateAdded: 2_000,
+      lastModified: 8_000,
+      charset: 'Shift_JIS',
+    });
+    expect(find(BETA)).toMatchObject({ parentGuid: DESIGN, index: 1 });
+    expect(change!.visits).toEqual([
+      { url: 'https://alpha.test/', visitCount: 3, lastVisitDate: 7_000 },
+    ]);
+
+    await store.redo();
+    removed(DESIGN, toolbar, 0);
+    const [redone] = await deltas();
+    expect([...redone!.removed!].sort()).toEqual([ALPHA, BETA, DESIGN].sort());
+    expect(find(DESIGN)).toBeUndefined();
+  });
+});
+
+describe('visits and Mobile Bookmarks', () => {
+  it('reads the visits with the tree and follows visits to bookmarked pages only', async () => {
+    const fake = installFakePlaces();
+    fake.state.visits = [{ url: 'https://alpha.test/', visitCount: 2, lastVisitDate: 5 }];
+    const store = new PlacesBookmarksStore({ savedPanelsFolderGuid: () => null });
+    const events: BookmarksEvent[] = [];
+    store.onEvent((event) => events.push(event));
+    await store.init();
+    expect(store.snapshot().visits).toEqual(fake.state.visits);
+
+    fake.placesChanged.fire({
+      kind: 'visit',
+      url: 'https://beta.test/',
+      visitCount: 1,
+      lastVisitDate: 9,
+    });
+    fake.placesChanged.fire({
+      kind: 'visit',
+      url: 'https://elsewhere.test/',
+      visitCount: 1,
+      lastVisitDate: 9,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(events).toEqual([
+      {
+        type: 'bookmarks/changed',
+        change: { visits: [{ url: 'https://beta.test/', visitCount: 1, lastVisitDate: 9 }] },
+      },
+    ]);
+  });
+
+  it('reads the visits again when history is cleared and reports the pages that lost them', async () => {
+    const { store, deltas, state, placesChanged } = await setup();
+    placesChanged.fire({
+      kind: 'visit',
+      url: 'https://alpha.test/',
+      visitCount: 4,
+      lastVisitDate: 9,
+    });
+    await deltas();
+
+    state.visits = [];
+    placesChanged.fire({ kind: 'visitsChanged' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await deltas()).toEqual([
+      { visits: [{ url: 'https://alpha.test/', visitCount: 0, lastVisitDate: null }] },
+    ]);
+    expect(store.snapshot().visits).toEqual([]);
+  });
+
+  it('shows Mobile Bookmarks when Sync sets the pref', async () => {
+    const { store, deltas, placesChanged } = await setup();
+
+    placesChanged.fire({ kind: 'mobile', show: true });
+
+    expect(await deltas()).toEqual([{ showMobileRoot: true }]);
+    expect(store.snapshot().showMobileRoot).toBe(true);
+  });
+});
+
 describe('saveTabs', () => {
-  it('saves savable tabs in order with client GUIDs by position, skipping the rest', async () => {
-    const { store, state, bentoPlaces } = await setup();
+  it('saves savable tabs in order as one call, with a GUID or null per tab id', async () => {
+    const { store, state, bentoPlaces, deltas } = await setup();
     state.tabs.set(1, { id: 1, url: 'https://one.test/', title: 'One' });
     state.tabs.set(2, { id: 2, url: 'moz-extension://x/shell.html', title: 'Shell' });
     state.tabs.set(3, { id: 3, url: 'https://three.test/', title: '  ' });
@@ -783,103 +996,73 @@ describe('saveTabs', () => {
       parentGuid: DESIGN,
       index: 1,
       tabIds: [1, 2, 3, 4, 5, 6, 99, 7, 1],
-      guids: [
-        'guidForTab01',
-        'guidForTab02',
-        'guidForTab03',
-        'guidForTab04',
-        'guidForTab05',
-        'guidForTab06',
-        'guidForTab99',
-        'guidForTab07',
-        'guidDupTab01',
-      ],
+      requestId: 'request00001',
     });
 
-    expect(bentoPlaces.insert.mock.calls.map(([info]) => info)).toEqual([
+    expect(bentoPlaces.createBookmarks.mock.calls).toEqual([
+      [
+        DESIGN,
+        1,
+        [
+          { title: 'One', url: 'https://one.test/' },
+          { title: 'https://three.test/', url: 'https://three.test/' },
+          { title: 'Settings', url: 'about:preferences' },
+          { title: 'File', url: 'file:///tmp/a.html' },
+        ],
+      ],
+    ]);
+    const [change] = await deltas();
+    expect(change!.created).toEqual([
       {
-        guid: 'guidForTab01',
-        parentGuid: DESIGN,
-        index: 1,
-        type: 'bookmark',
-        title: 'One',
-        url: 'https://one.test/',
-      },
-      {
-        guid: 'guidForTab03',
-        parentGuid: DESIGN,
-        index: 2,
-        type: 'bookmark',
-        title: 'https://three.test/',
-        url: 'https://three.test/',
-      },
-      {
-        guid: 'guidForTab05',
-        parentGuid: DESIGN,
-        index: 3,
-        type: 'bookmark',
-        title: 'Settings',
-        url: 'about:preferences',
-      },
-      {
-        guid: 'guidForTab07',
-        parentGuid: DESIGN,
-        index: 4,
-        type: 'bookmark',
-        title: 'File',
-        url: 'file:///tmp/a.html',
+        requestId: 'request00001',
+        guids: [
+          'inserted0000',
+          null,
+          'inserted0001',
+          null,
+          'inserted0002',
+          null,
+          null,
+          'inserted0003',
+          null,
+        ],
       },
     ]);
   });
 
-  it('appends for a null index and generates no GUID when none is given', async () => {
+  it('appends for a null index and calls nothing when no tab can be saved', async () => {
     const { store, state, bentoPlaces } = await setup();
     state.tabs.set(1, { id: 1, url: 'https://one.test/', title: 'One' });
+    state.tabs.set(2, { id: 2, url: 'chrome://browser/content/' });
 
     await store.saveTabs({ parentGuid: DESIGN, index: null, tabIds: [1] });
+    await store.saveTabs({ parentGuid: DESIGN, index: null, tabIds: [2] });
 
-    expect(bentoPlaces.insert.mock.calls[0]![0]).toEqual({
-      parentGuid: DESIGN,
-      type: 'bookmark',
-      title: 'One',
-      url: 'https://one.test/',
-    });
-  });
-
-  it('saves nothing when a client GUID exists or repeats', async () => {
-    const { store, state, bentoPlaces } = await setup();
-    state.tabs.set(1, { id: 1, url: 'https://one.test/' });
-    state.tabs.set(2, { id: 2, url: 'https://two.test/' });
-
-    await store.saveTabs({ parentGuid: DESIGN, index: null, tabIds: [1], guids: [ALPHA] });
-    await store.saveTabs({
-      parentGuid: DESIGN,
-      index: null,
-      tabIds: [1, 2],
-      guids: ['sameGuid0001', 'sameGuid0001'],
-    });
-
-    expect(bentoPlaces.insert).not.toHaveBeenCalled();
+    expect(bentoPlaces.createBookmarks.mock.calls).toEqual([
+      [DESIGN, -1, [{ title: 'One', url: 'https://one.test/' }]],
+    ]);
   });
 });
 
-describe('open and openAll', () => {
-  it('opens a page bookmark and nothing else', async () => {
+describe('opening', () => {
+  it('opens an openable bookmark and nothing else', async () => {
     const { store, created } = await setup();
     created('placeQuery01', unfiled, 0, { url: 'place:sort=8&maxResults=10' });
-    const opened: [string, boolean][] = [];
-    const opener = (url: string, first: boolean) => void opened.push([url, first]);
+    created('bookmarklet1', unfiled, 1, { url: 'javascript:void(0)' });
+    const opened: string[][] = [];
+    const sink = (urls: string[]) => void opened.push(urls);
 
-    await store.open(GAMMA, opener);
-    await store.open(DESIGN, opener);
-    await store.open(SEPARATOR, opener);
-    await store.open('placeQuery01', opener);
+    await store.open(GAMMA, sink);
+    await store.open(DESIGN, sink);
+    await store.open(SEPARATOR, sink);
+    await store.open('placeQuery01', sink);
+    await store.open('bookmarklet1', sink);
 
-    expect(opened).toEqual([['https://gamma.test/', true]]);
+    expect(opened).toEqual([['https://gamma.test/']]);
   });
 
-  it('opens the direct bookmark children one at a time, skipping privileged URLs, up to 50', async () => {
-    const kids = Array.from({ length: 60 }, (_, i) =>
+  it("opens a folder's or a list's openable bookmarks in order, up to 500, in one call", async () => {
+    const kids = Array.from({ length: 510 }, (_, i) =>
       node(`open${String(i).padStart(8, '0')}`, menu, i, {
         url:
           i === 1
@@ -890,74 +1073,49 @@ describe('open and openAll', () => {
       }),
     );
     const { store } = await setup({ nodes: [...sampleTree(), ...kids], tags: [] });
-    const active: string[] = [];
-    const log: string[] = [];
-    let busy = false;
-    const opener = async (url: string, first: boolean) => {
-      expect(busy).toBe(false); // the previous open has finished
-      busy = true;
-      await vi.advanceTimersByTimeAsync(1);
-      busy = false;
-      log.push(url);
-      if (first) active.push(url);
-    };
+    const opened: string[][] = [];
+    const sink = (urls: string[]) => void opened.push(urls);
 
-    await store.openAll(menu, opener);
-    await store.openAll(toolbar, opener); // Gamma only: Design is a folder
+    await store.openAll({ parentGuid: menu }, sink);
+    await store.openAll({ guids: [GAMMA, DESIGN, 'unknownGuid1', SEPARATOR, ALPHA] }, sink);
 
-    expect(log).toHaveLength(51);
-    expect(log.slice(0, 3)).toEqual(['https://p0.test/', 'https://p3.test/', 'https://p4.test/']);
-    expect(log.at(-1)).toBe('https://gamma.test/');
-    expect(active).toEqual(['https://p0.test/', 'https://gamma.test/']);
-  });
-});
-
-describe('openGuids', () => {
-  it('opens the listed page bookmarks in that order, one at a time, skipping the rest', async () => {
-    const { store } = await setup({
-      nodes: [
-        ...sampleTree(),
-        node('bookmarkJs01', toolbar, 3, { url: 'javascript:void(0)' }),
-        node('bookmarkChr01', toolbar, 4, { url: 'chrome://browser/content/' }),
-      ],
-      tags: [],
-    });
-    const log: [string, boolean][] = [];
-    let busy = false;
-    const opener = async (url: string, first: boolean) => {
-      expect(busy).toBe(false); // the previous open has finished
-      busy = true;
-      await vi.advanceTimersByTimeAsync(1);
-      busy = false;
-      log.push([url, first]);
-    };
-
-    await store.openGuids(
-      [GAMMA, 'bookmarkJs01', DESIGN, 'unknownGuid1', 'bookmarkChr01', ALPHA, SEPARATOR, BETA],
-      opener,
-    );
-
-    expect(log).toEqual([
-      ['https://gamma.test/', true],
-      ['https://alpha.test/', false],
-      ['https://beta.test/', false],
+    expect(opened[0]).toHaveLength(500);
+    expect(opened[0]!.slice(0, 3)).toEqual([
+      'https://p0.test/',
+      'https://p3.test/',
+      'https://p4.test/',
     ]);
+    expect(opened[1]).toEqual(['https://gamma.test/', 'https://alpha.test/']);
   });
 
-  it('opens at most 50', async () => {
-    const kids = Array.from({ length: 60 }, (_, i) =>
-      node(`open${String(i).padStart(8, '0')}`, menu, i, { url: `https://p${i}.test/` }),
-    );
-    const { store } = await setup({ nodes: [...sampleTree(), ...kids], tags: [] });
-    const opened: string[] = [];
+  it('answers prepareOpen with the count, the warning threshold and the containers', async () => {
+    const { store, bentoPlaces } = await setup();
+    const answers: BookmarksOpenPrepared[] = [];
 
-    await store.openGuids(
-      kids.map((kid) => kid.guid),
-      (url) => void opened.push(url),
-    );
+    await store.prepareOpen('request00001', { parentGuid: DESIGN }, (p) => answers.push(p));
+    bentoPlaces.getOpenOptions.mockResolvedValueOnce({
+      warnOnOpen: false,
+      maxOpenBeforeWarn: 15,
+      containers: [],
+    });
+    await store.prepareOpen('request00002', { guids: [GAMMA] }, (p) => answers.push(p));
 
-    expect(opened).toHaveLength(50);
-    expect(opened.at(-1)).toBe('https://p49.test/');
+    expect(answers).toEqual([
+      {
+        requestId: 'request00001',
+        count: 2,
+        warnAbove: 15,
+        containers: [
+          {
+            cookieStoreId: 'firefox-container-1',
+            name: 'Personal',
+            color: 'blue',
+            icon: 'fingerprint',
+          },
+        ],
+      },
+      { requestId: 'request00002', count: 1, warnAbove: null, containers: [] },
+    ]);
   });
 });
 

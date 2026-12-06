@@ -1,7 +1,7 @@
 // Things to do once an action the view sent shows in the mirror: select the folder that was just
 // created and start its rename, scroll to the bookmark that was just saved. Create actions carry
-// client GUIDs, so each follow-up names the GUID it waits for, and a mirror that holds it is the
-// proof. Other changes never trigger one.
+// request ids, so each follow-up names the request (or, for an undo, the GUIDs) it waits for, and
+// a mirror that holds its nodes is the proof (`createdGuids`). Other changes never trigger one.
 
 import type { BookmarksData } from '../../state/bookmarks';
 

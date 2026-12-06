@@ -3,8 +3,9 @@
 // of a removed folder, so every edit here keeps the indexes dense (0..n-1) itself and records what
 // changed. `takeChanges` hands those records over once, for one coalesced delta.
 
-import type { PlacesNode, PlacesTag } from '@shared/protocol';
+import type { PlacesKeyword, PlacesNode, PlacesTag } from '@shared/protocol';
 import type { PlacesUrlMeta } from './global';
+import { isPageUrl } from './urls';
 
 /** The well-known GUIDs of Places' roots. */
 export const PLACES_ROOTS = {
@@ -43,6 +44,22 @@ export interface MetaRevision {
 const sameStrings = (a: readonly string[] | undefined, b: readonly string[] | undefined) =>
   (a?.length ?? 0) === (b?.length ?? 0) && (a ?? []).every((value, at) => value === b?.[at]);
 
+const sameKeywords = (a: readonly PlacesKeyword[] | undefined, b: readonly PlacesKeyword[]) =>
+  (a?.length ?? 0) === b.length &&
+  b.every(
+    (entry, at) => entry.keyword === a?.[at]?.keyword && entry.postData === a?.[at]?.postData,
+  );
+
+/** A node with `openable` set from its URL: only a web, file or about: bookmark opens. */
+function withOpenable(node: PlacesNode): PlacesNode {
+  const openable = node.type === 'bookmark' && isPageUrl(node.url);
+  if (openable === (node.openable === true)) return node;
+  const next = { ...node };
+  if (openable) next.openable = true;
+  else delete next.openable;
+  return next;
+}
+
 export class PlacesMirror {
   readonly #nodes = new Map<string, PlacesNode>();
   /** Child GUIDs of each folder in index order. */
@@ -52,7 +69,7 @@ export class PlacesMirror {
   readonly #upserts = new Set<string>();
   readonly #removed = new Set<string>();
   #tagsDirty = false;
-  /** Each `setTags` and `setKeyword` call takes the next number from one counter, so a late
+  /** Each `setTags` and `setKeywords` call takes the next number from one counter, so a late
    * `fetchUrlMeta` answer can tell whether a field changed after it was asked for, also when the
    * change was reverted meanwhile. Never part of a node. */
   readonly #revisions = new Map<string, MetaRevision>();
@@ -65,7 +82,8 @@ export class PlacesMirror {
     this.#byUrl.clear();
     this.#revisions.clear();
     this.takeChanges();
-    for (const node of list) {
+    for (const raw of list) {
+      const node = withOpenable(raw);
       this.#nodes.set(node.guid, node);
       this.#addUrl(node);
       if (node.parentGuid !== null) this.#listOf(node.parentGuid).push(node.guid);
@@ -99,6 +117,17 @@ export class PlacesMirror {
       if (keyword) return keyword;
     }
     return undefined;
+  }
+
+  /** One bookmark of `url`, if any. */
+  bookmarkOf(url: string): PlacesNode | undefined {
+    for (const guid of this.#byUrl.get(url) ?? []) return this.#nodes.get(guid);
+    return undefined;
+  }
+
+  /** Every bookmarked URL. */
+  bookmarkUrls(): IterableIterator<string> {
+    return this.#byUrl.keys();
   }
 
   revisionOf(guid: string): MetaRevision {
@@ -237,14 +266,16 @@ export class PlacesMirror {
   }
 
   /**
-   * The tags and keyword Places holds for a bookmark's URL after the URL changed. `asked` is
-   * `revisionOf(guid)` when they were asked for: a field changed since then is newer and stays.
+   * The tags, keywords and charset Places holds for a bookmark's URL after the URL changed.
+   * `asked` is `revisionOf(guid)` when they were asked for: a field changed since then is newer
+   * and stays.
    */
   applyUrlMeta(guid: string, url: string, meta: PlacesUrlMeta, asked: MetaRevision): void {
     if (this.#nodes.get(guid)?.url !== url) return;
     const now = this.revisionOf(guid);
     if (now.tags === asked.tags) this.setTags(guid, meta.tags);
-    if (now.keyword === asked.keyword) this.setKeyword(guid, meta.keyword ?? '', meta.postData);
+    if (now.keyword === asked.keyword) this.setKeywords(guid, meta.keywords);
+    this.setCharset(guid, meta.charset);
   }
 
   /** Without `lastModified` the node keeps its own. */
@@ -260,18 +291,29 @@ export class PlacesMirror {
     this.#put(next);
   }
 
-  /** '' removes the keyword and its POST data. */
-  setKeyword(guid: string, keyword: string, postData?: string): void {
+  /** Every keyword of the bookmark's URL, in Places' order; the first is the one shown. */
+  setKeywords(guid: string, keywords: readonly PlacesKeyword[]): void {
     const node = this.#nodes.get(guid);
     if (node?.type !== 'bookmark') return;
     this.#bump(guid, 'keyword');
-    const data = (keyword && postData) || undefined;
-    if ((node.keyword ?? '') === keyword && node.postData === data) return;
+    if (sameKeywords(node.keywords, keywords)) return;
     const next: PlacesNode = { ...node };
     delete next.keyword;
-    delete next.postData;
-    if (keyword) next.keyword = keyword;
-    if (data) next.postData = data;
+    delete next.keywords;
+    if (keywords.length) {
+      next.keyword = keywords[0]!.keyword;
+      next.keywords = keywords.map((entry) => ({ ...entry }));
+    }
+    this.#put(next);
+  }
+
+  /** undefined removes it. */
+  setCharset(guid: string, charset: string | undefined): void {
+    const node = this.#nodes.get(guid);
+    if (node?.type !== 'bookmark' || node.charset === charset) return;
+    const next: PlacesNode = { ...node };
+    if (charset) next.charset = charset;
+    else delete next.charset;
     this.#put(next);
   }
 
@@ -322,10 +364,11 @@ export class PlacesMirror {
       this.#removeUrl(previous);
       if (previous.tags?.length) this.#tagsDirty = true;
     }
-    this.#nodes.set(node.guid, node);
-    this.#addUrl(node);
-    if (node.tags?.length) this.#tagsDirty = true;
-    this.#upserts.add(node.guid);
+    const stored = withOpenable(node);
+    this.#nodes.set(stored.guid, stored);
+    this.#addUrl(stored);
+    if (stored.tags?.length) this.#tagsDirty = true;
+    this.#upserts.add(stored.guid);
   }
 
   /** Takes a node out of its parent's child list and shifts the siblings after it back. */
@@ -349,7 +392,8 @@ export class PlacesMirror {
     }
   }
 
-  /** A new bookmark carries the tags and keyword that other bookmarks at its URL already have. */
+  /** A new bookmark carries the tags, keywords and charset that other bookmarks at its URL
+   * already have. */
   #withUrlMetadata(node: PlacesNode): PlacesNode {
     if (node.type !== 'bookmark' || !node.url) return node;
     for (const guid of this.#byUrl.get(node.url) ?? []) {
@@ -358,7 +402,8 @@ export class PlacesMirror {
       const next = { ...node };
       if (twin.tags?.length) next.tags = [...twin.tags];
       if (twin.keyword) next.keyword = twin.keyword;
-      if (twin.postData) next.postData = twin.postData;
+      if (twin.keywords) next.keywords = twin.keywords.map((entry) => ({ ...entry }));
+      if (twin.charset) next.charset = twin.charset;
       return next;
     }
     return node;

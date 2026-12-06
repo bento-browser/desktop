@@ -1,25 +1,6 @@
 [
   {
     "namespace": "bentoPlaces",
-    "types": [
-      {
-        "id": "PlacesNode",
-        "type": "object",
-        "properties": {
-          "guid": { "type": "string" },
-          "parentGuid": { "type": "string", "optional": true },
-          "index": { "type": "integer", "minimum": 0 },
-          "type": { "type": "string", "enum": ["bookmark", "folder", "separator"] },
-          "title": { "type": "string" },
-          "url": { "type": "string", "optional": true },
-          "dateAdded": { "type": "number", "minimum": 0 },
-          "lastModified": { "type": "number", "minimum": 0 },
-          "tags": { "type": "array", "items": { "type": "string" }, "optional": true },
-          "keyword": { "type": "string", "optional": true },
-          "postData": { "type": "string", "optional": true }
-        }
-      }
-    ],
     "events": [
       {
         "name": "onChanged",
@@ -31,15 +12,42 @@
             "properties": {
               "kind": {
                 "type": "string",
-                "enum": ["tags", "keyword", "favicon", "time", "restore", "resync"]
+                "enum": [
+                  "tags",
+                  "keyword",
+                  "added",
+                  "favicon",
+                  "time",
+                  "restore",
+                  "resync",
+                  "visit",
+                  "visitsChanged",
+                  "mobile"
+                ]
               },
               "guid": { "type": "string", "optional": true },
               "url": { "type": "string", "optional": true },
               "tags": { "type": "array", "items": { "type": "string" }, "optional": true },
-              "keyword": { "type": "string", "optional": true },
-              "postData": { "type": "string", "optional": true },
+              "keywords": {
+                "type": "array",
+                "optional": true,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "keyword": { "type": "string" },
+                    "postData": { "type": "string", "optional": true }
+                  }
+                }
+              },
+              "charset": { "type": "string", "optional": true },
               "dateAdded": { "type": "number", "optional": true },
               "lastModified": { "type": "number", "optional": true },
+              "visitCount": { "type": "number", "optional": true },
+              "lastVisitDate": {
+                "choices": [{ "type": "number" }, { "type": "null" }],
+                "optional": true
+              },
+              "show": { "type": "boolean", "optional": true },
               "phase": {
                 "type": "string",
                 "enum": ["begin", "success", "failed"],
@@ -51,20 +59,18 @@
       }
     ],
     "functions": [
+      { "name": "getTree", "type": "function", "async": true, "parameters": [] },
+      { "name": "fetchTags", "type": "function", "async": true, "parameters": [] },
       {
-        "name": "getTree",
+        "name": "getVisits",
         "type": "function",
         "async": true,
-        "parameters": []
+        "parameters": [
+          { "name": "urls", "type": "array", "items": { "type": "string" }, "optional": true }
+        ]
       },
       {
-        "name": "fetchTags",
-        "type": "function",
-        "async": true,
-        "parameters": []
-      },
-      {
-        "name": "insert",
+        "name": "create",
         "type": "function",
         "async": true,
         "parameters": [
@@ -72,7 +78,6 @@
             "name": "info",
             "type": "object",
             "properties": {
-              "guid": { "type": "string", "optional": true },
               "parentGuid": { "type": "string" },
               "index": { "type": "integer", "minimum": 0, "optional": true },
               "type": { "type": "string", "enum": ["bookmark", "folder", "separator"] },
@@ -85,14 +90,38 @@
         ]
       },
       {
-        "name": "insertTree",
+        "name": "createBookmarks",
         "type": "function",
         "async": true,
         "parameters": [
+          { "name": "parentGuid", "type": "string" },
+          { "name": "index", "type": "integer", "minimum": -1 },
           {
-            "name": "nodes",
+            "name": "items",
             "type": "array",
-            "items": { "$ref": "PlacesNode" }
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": { "type": "string" },
+                "url": { "type": "string" }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "edit",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "guid", "type": "string" },
+          {
+            "name": "changes",
+            "type": "object",
+            "properties": {
+              "title": { "type": "string", "optional": true },
+              "url": { "type": "string", "optional": true }
+            }
           }
         ]
       },
@@ -100,40 +129,23 @@
         "name": "remove",
         "type": "function",
         "async": true,
-        "parameters": [
-          {
-            "name": "guids",
-            "type": "array",
-            "items": { "type": "string" }
-          }
-        ]
+        "parameters": [{ "name": "guids", "type": "array", "items": { "type": "string" } }]
       },
       {
-        "name": "moveToFolder",
+        "name": "move",
         "type": "function",
         "async": true,
         "parameters": [
-          {
-            "name": "guids",
-            "type": "array",
-            "items": { "type": "string" }
-          },
+          { "name": "guids", "type": "array", "items": { "type": "string" } },
           { "name": "parentGuid", "type": "string" },
           { "name": "index", "type": "integer", "minimum": -1 }
         ]
       },
       {
-        "name": "reorder",
+        "name": "sortByName",
         "type": "function",
         "async": true,
-        "parameters": [
-          { "name": "parentGuid", "type": "string" },
-          {
-            "name": "guids",
-            "type": "array",
-            "items": { "type": "string" }
-          }
-        ]
+        "parameters": [{ "name": "guid", "type": "string" }]
       },
       {
         "name": "setTags",
@@ -141,11 +153,34 @@
         "async": true,
         "parameters": [
           { "name": "url", "type": "string" },
-          {
-            "name": "tags",
-            "type": "array",
-            "items": { "type": "string" }
-          }
+          { "name": "tags", "type": "array", "items": { "type": "string" } }
+        ]
+      },
+      {
+        "name": "tag",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "urls", "type": "array", "items": { "type": "string" } },
+          { "name": "tags", "type": "array", "items": { "type": "string" } }
+        ]
+      },
+      {
+        "name": "untag",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "urls", "type": "array", "items": { "type": "string" } },
+          { "name": "tags", "type": "array", "items": { "type": "string" } }
+        ]
+      },
+      {
+        "name": "renameTag",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "from", "type": "string" },
+          { "name": "to", "type": "string" }
         ]
       },
       {
@@ -153,23 +188,28 @@
         "type": "function",
         "async": true,
         "parameters": [
+          { "name": "guid", "type": "string" },
           { "name": "url", "type": "string" },
           { "name": "keyword", "type": "string", "optional": true },
           { "name": "previous", "type": "string", "optional": true }
         ]
       },
       {
+        "name": "undo",
+        "type": "function",
+        "async": true,
+        "parameters": [{ "name": "expectId", "type": "integer", "optional": true }]
+      },
+      { "name": "redo", "type": "function", "async": true, "parameters": [] },
+      { "name": "getUndoState", "type": "function", "async": true, "parameters": [] },
+      {
         "name": "fetchUrlMeta",
         "type": "function",
         "async": true,
         "parameters": [{ "name": "url", "type": "string" }]
       },
-      {
-        "name": "getDefaultFolder",
-        "type": "function",
-        "async": true,
-        "parameters": []
-      },
+      { "name": "getOpenOptions", "type": "function", "async": true, "parameters": [] },
+      { "name": "getDefaultFolder", "type": "function", "async": true, "parameters": [] },
       {
         "name": "setDefaultFolder",
         "type": "function",
@@ -181,11 +221,7 @@
         "type": "function",
         "async": true,
         "parameters": [
-          {
-            "name": "urls",
-            "type": "array",
-            "items": { "type": "string" }
-          },
+          { "name": "urls", "type": "array", "items": { "type": "string" } },
           { "name": "width", "type": "integer" }
         ]
       }

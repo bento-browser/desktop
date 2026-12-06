@@ -1,9 +1,9 @@
 // Fake Bookmarks manager data for Ladle stories and tests: a small Firefox bookmark tree, and
 // `useFakeBookmarks`, which stands in for bento-tools. It answers the `bookmarks/*` actions the
 // way the real store does, as `bookmarks/changed` deltas applied to the real mirror
-// (`state/bookmarks.ts`), so reordering, moving, deleting and undoing work in a story. Client
-// GUIDs follow the same rule (a create with a GUID that exists is refused). Nothing here reaches
-// the tools port.
+// (`state/bookmarks.ts`), so reordering, moving, deleting, undoing and redoing work in a story.
+// A create or save answers its request id in `created`, as tools does. Nothing here reaches the
+// tools port.
 
 import { useState } from 'react';
 import type {
@@ -95,10 +95,20 @@ function nodesOf(parentGuid: string, specs: Spec[], clock = { n: 0 }): PlacesNod
         title,
         url,
         ...(spec.tags ? { tags: spec.tags } : {}),
-        ...(spec.keyword ? { keyword: spec.keyword } : {}),
+        ...(spec.keyword ? { keyword: spec.keyword, keywords: [{ keyword: spec.keyword }] } : {}),
+        ...(isOpenableUrl(url) ? { openable: true } : {}),
       },
     ];
   });
+}
+
+/** What tools opens: a web, file or about: page (bento-tools `places/urls.ts`). */
+function isOpenableUrl(url: string | undefined): boolean {
+  try {
+    return ['http:', 'https:', 'file:', 'about:'].includes(new URL(url ?? '').protocol);
+  } catch {
+    return false;
+  }
 }
 
 /** Tag counts as Firefox reports them: bookmarks of one URL count once, names ignore case. */
@@ -165,6 +175,14 @@ function snapshotOf(
       ? SAVED_PANELS_GUID
       : null,
     viewMode: 'grid',
+    sort: { key: 'manual', direction: 'ascending' },
+    visits: nodes.flatMap((node, at) =>
+      node.type === 'bookmark' && node.url && at % 3 === 0
+        ? [{ url: node.url, visitCount: (at % 7) + 1, lastVisitDate: BASE_TIME + at * DAY }]
+        : [],
+    ),
+    showMobileRoot: false,
+    undo: { canUndo: false, canRedo: false },
   };
 }
 
@@ -313,8 +331,14 @@ function withUrlFields(
 }
 
 const dropEmpty = (node: PlacesNode): PlacesNode => {
-  const { tags, keyword, ...rest } = node;
-  return { ...rest, ...(tags?.length ? { tags } : {}), ...(keyword ? { keyword } : {}) };
+  const { tags, keyword, keywords, ...rest } = node;
+  delete rest.openable;
+  return {
+    ...rest,
+    ...(tags?.length ? { tags } : {}),
+    ...(keyword ? { keyword, keywords: keywords?.length ? keywords : [{ keyword }] } : {}),
+    ...(node.type === 'bookmark' && isOpenableUrl(node.url) ? { openable: true } : {}),
+  };
 };
 
 /**
@@ -341,9 +365,9 @@ export function fakeChange(
 
   switch (action.type) {
     case 'bookmarks/create': {
-      const guid = action.guid ?? newPlacesGuid();
+      const guid = newPlacesGuid();
       const parent = data.nodes.get(action.parentGuid);
-      if (data.nodes.has(guid) || parent?.type !== 'folder') return null;
+      if (parent?.type !== 'folder') return null;
       const list = siblings(action.parentGuid);
       const at = Math.min(action.index ?? list.length, list.length);
       const now = Date.now();
@@ -355,12 +379,16 @@ export function fakeChange(
         title: action.nodeType === 'separator' ? '' : (action.title ?? ''),
         ...(action.nodeType === 'bookmark' && action.url ? { url: action.url } : {}),
         ...(action.nodeType === 'bookmark' && action.tags ? { tags: action.tags } : {}),
+        ...(action.nodeType === 'bookmark' && action.keyword ? { keyword: action.keyword } : {}),
         dateAdded: now,
         lastModified: now,
       });
       // The siblings after the new node shift down by one.
       const shifted = placed(action.parentGuid, [...list.slice(0, at), node, ...list.slice(at)]);
-      return withTags({ upserts: [node, ...shifted] });
+      return withTags({
+        upserts: [node, ...shifted],
+        ...(action.requestId ? { created: [{ requestId: action.requestId, guids: [guid] }] } : {}),
+      });
     }
     case 'bookmarks/update': {
       const node = data.nodes.get(action.guid);
@@ -426,56 +454,79 @@ export function fakeChange(
       const removed = [...new Set(action.guids.flatMap(below))];
       return withTags({ removed, ...(upserts.length ? { upserts } : {}) });
     }
-    case 'bookmarks/restore': {
-      if (action.nodes.length === 0 || action.nodes.some((node) => data.nodes.has(node.guid))) {
-        return null;
-      }
-      const incoming = new Set(action.nodes.map((node) => node.guid));
-      const top = action.nodes
-        .filter((node) => !incoming.has(node.parentGuid ?? ''))
-        .sort((a, b) => a.index - b.index);
-      if (top.some((node) => !isFolder(data, node.parentGuid ?? ''))) return null;
-      const shifted = new Map<string, PlacesNode[]>();
-      for (const node of top) {
-        const parentGuid = node.parentGuid!;
-        const list = shifted.get(parentGuid) ?? [...siblings(parentGuid)];
-        list.splice(Math.min(node.index, list.length), 0, node);
-        shifted.set(parentGuid, list);
-      }
-      const upserts = new Map(action.nodes.map((node) => [node.guid, dropEmpty(node)]));
-      for (const [parentGuid, list] of shifted) {
-        for (const node of placed(parentGuid, list)) upserts.set(node.guid, dropEmpty(node));
-      }
-      return withTags({ upserts: [...upserts.values()] });
-    }
     case 'bookmarks/setTags': {
       const upserts = withUrlFields(data, action.url, () => ({
         tags: action.tags.length ? action.tags : undefined,
       })).map(dropEmpty);
       return upserts.length ? withTags({ upserts }) : null;
     }
+    case 'bookmarks/tag':
+    case 'bookmarks/untag': {
+      const adding = action.type === 'bookmarks/tag';
+      const upserts = action.urls
+        .flatMap((url) =>
+          withUrlFields(data, url, (node) => {
+            const kept = (node.tags ?? []).filter(
+              (tag) => !action.tags.some((t) => t.toLowerCase() === tag.toLowerCase()),
+            );
+            return { tags: adding ? [...kept, ...action.tags] : kept };
+          }),
+        )
+        .map(dropEmpty);
+      return upserts.length ? withTags({ upserts }) : null;
+    }
+    case 'bookmarks/renameTag': {
+      const from = action.from.toLowerCase();
+      const upserts = [...data.nodes.values()]
+        .filter((node) => node.tags?.some((tag) => tag.toLowerCase() === from))
+        .map((node) =>
+          dropEmpty({
+            ...node,
+            tags: [
+              ...new Set(node.tags!.map((tag) => (tag.toLowerCase() === from ? action.to : tag))),
+            ],
+          }),
+        );
+      return upserts.length ? withTags({ upserts }) : null;
+    }
+    case 'bookmarks/setSort':
+      return { sort: action.sort };
     case 'bookmarks/setKeyword': {
       const upserts = withUrlFields(data, action.url, () => ({
         keyword: action.keyword ?? undefined,
+        keywords: action.keyword ? [{ keyword: action.keyword }] : undefined,
       })).map(dropEmpty);
       // A keyword names one page: whoever had it loses it.
       if (action.keyword) {
         for (const node of data.nodes.values()) {
           if (node.keyword === action.keyword && node.url !== action.url) {
-            upserts.push(dropEmpty({ ...node, keyword: undefined }));
+            upserts.push(dropEmpty({ ...node, keyword: undefined, keywords: undefined }));
           }
         }
       }
       return upserts.length ? { upserts } : null;
     }
     case 'bookmarks/sortByName': {
+      // Firefox's order: each run between separators sorted, folders first, then by title.
       if (!isFolder(data, action.parentGuid)) return null;
-      const list = siblings(action.parentGuid);
-      const sorted = [
-        ...list.filter((node) => node.type === 'folder').sort(byTitle),
-        ...list.filter((node) => node.type === 'bookmark').sort(byTitle),
-        ...list.filter((node) => node.type === 'separator'),
-      ];
+      const sorted: PlacesNode[] = [];
+      let run: PlacesNode[] = [];
+      const flush = () => {
+        sorted.push(
+          ...run.filter((node) => node.type === 'folder').sort(byTitle),
+          ...run.filter((node) => node.type !== 'folder').sort(byTitle),
+        );
+        run = [];
+      };
+      for (const node of siblings(action.parentGuid)) {
+        if (node.type !== 'separator') {
+          run.push(node);
+          continue;
+        }
+        flush();
+        sorted.push(node);
+      }
+      flush();
       const upserts = placed(action.parentGuid, sorted);
       return upserts.length ? { upserts } : null;
     }
@@ -492,30 +543,47 @@ export function fakeChange(
       const list = siblings(action.parentGuid);
       const at = Math.min(action.index ?? list.length, list.length);
       const now = Date.now();
-      const saved = action.tabIds.flatMap((tabId, i): PlacesNode[] => {
+      const saved = action.tabIds.flatMap((tabId): PlacesNode[] => {
         const tab = tabs.find((entry) => entry.id === tabId);
         if (!tab) return [];
         return [
           {
-            guid: action.guids?.[i] ?? newPlacesGuid(),
+            guid: newPlacesGuid(),
             parentGuid: action.parentGuid,
             // Placed below with the siblings: -1 is never a node's real index.
             index: -1,
             type: 'bookmark',
             title: tab.title,
             url: tab.url,
+            ...(isOpenableUrl(tab.url) ? { openable: true } : {}),
             dateAdded: now,
             lastModified: now,
           },
         ];
       });
-      if (!saved.length || saved.some((node) => data.nodes.has(node.guid))) return null;
+      if (!saved.length) return null;
+      const savedFor = new Map(
+        action.tabIds
+          .filter((tabId) => tabs.some((entry) => entry.id === tabId))
+          .map((tabId, i) => [tabId, saved[i]!.guid]),
+      );
       return {
         upserts: placed(action.parentGuid, [...list.slice(0, at), ...saved, ...list.slice(at)]),
+        ...(action.requestId
+          ? {
+              created: [
+                {
+                  requestId: action.requestId,
+                  guids: action.tabIds.map((tabId) => savedFor.get(tabId) ?? null),
+                },
+              ],
+            }
+          : {}),
       };
     }
     default:
-      // requestSnapshot, open, openAll and favicons/request answer outside the mirror.
+      // requestSnapshot, undo, redo, open, openAll, prepareOpen and favicons/request answer
+      // outside this function.
       return null;
   }
 }
@@ -530,15 +598,31 @@ export function fakeFavicons(urls: readonly string[]): BookmarkFavicon[] {
 
 /**
  * Seeds the real mirror with `initial` and returns the `send` that edits it as the real store
- * would. A `requestSnapshot` after a failed load finds the sample tree. An open is counted on
- * <body> (`data-last-open`) so a story can show that one was requested.
+ * would, with an undo stack (one step per change, as Firefox's). A `requestSnapshot` after a
+ * failed load finds the sample tree. An open is counted on <body> (`data-last-open`) so a story
+ * can show that one was requested.
  */
-export function useFakeBookmarks(
+export function fakeBookmarksTools(
   initial: BookmarksSnapshot = SAMPLE_SNAPSHOT,
   tabs: readonly { id: number; title: string; url: string }[] = SAMPLE_TABS,
-) {
-  useState(() => useBookmarksStore.getState().apply(initial));
-  const [send] = useState(() => (action: BookmarksAction) => {
+): (action: BookmarksAction) => void {
+  useBookmarksStore.getState().apply(initial);
+  // The undo stack: the node lists before each change, and after each undone one.
+  const undone: PlacesNode[][] = [];
+  const done: PlacesNode[][] = [];
+  const stackState = () => ({ canUndo: done.length > 0, canRedo: undone.length > 0 });
+  /** Moves the mirror to `nodes`, as a delta. */
+  const travel = (nodes: PlacesNode[]) => {
+    const store = useBookmarksStore.getState();
+    const target = new Map(nodes.map((node) => [node.guid, node]));
+    store.applyChange({
+      removed: [...store.nodes.keys()].filter((guid) => !target.has(guid)),
+      upserts: nodes.filter((node) => store.nodes.get(node.guid) !== node),
+      tags: countTags(nodes),
+      undo: stackState(),
+    });
+  };
+  return (action: BookmarksAction) => {
     const store = useBookmarksStore.getState();
     switch (action.type) {
       case 'bookmarks/requestSnapshot':
@@ -555,12 +639,40 @@ export function useFakeBookmarks(
       case 'bookmarks/favicons/request':
         store.applyFavicons(fakeFavicons(action.urls));
         return;
+      case 'bookmarks/undo': {
+        const before = done.pop();
+        if (!before) return;
+        undone.push([...store.nodes.values()]);
+        travel(before);
+        return;
+      }
+      case 'bookmarks/redo': {
+        const after = undone.pop();
+        if (!after) return;
+        done.push([...store.nodes.values()]);
+        travel(after);
+        return;
+      }
       default: {
         if (store.snapshot?.status !== 'ready') return;
         const change = fakeChange(store, action, tabs);
-        if (change) store.applyChange(change);
+        if (!change) return;
+        if (change.upserts || change.removed) {
+          done.push([...store.nodes.values()]);
+          undone.length = 0;
+          change.undo = stackState();
+        }
+        store.applyChange(change);
       }
     }
-  });
+  };
+}
+
+/** `fakeBookmarksTools` for a story: seeded once, the same `send` on every render. */
+export function useFakeBookmarks(
+  initial: BookmarksSnapshot = SAMPLE_SNAPSHOT,
+  tabs: readonly { id: number; title: string; url: string }[] = SAMPLE_TABS,
+) {
+  const [send] = useState(() => fakeBookmarksTools(initial, tabs));
   return { send };
 }

@@ -3,37 +3,48 @@
 //
 // Firefox is the source of truth. Reads come from the `bentoPlaces` experiment (one `getTree`) and
 // stay current through `browser.bookmarks` events (create, remove, move, title, url) and
-// `bentoPlaces.onChanged` (tags, keywords, times, favicons, restores). Places reports no sibling
-// reindex and nothing for the descendants of a removed folder, so `PlacesMirror` shifts indexes and
-// drops subtrees itself. The store never special-cases its own writes: the events they cause are
-// how the mirror learns of them.
+// `bentoPlaces.onChanged` (tags, keywords, times, favicons, visits, restores). Places reports no
+// sibling reindex and nothing for the descendants of a removed folder, so `PlacesMirror` shifts
+// indexes and drops subtrees itself. The store never special-cases its own writes: the events they
+// cause are how the mirror learns of them.
+//
+// Writes: every edit is one step of Firefox's shared undo stack (PlacesTransactions), so the
+// Library's Undo undoes a Bento edit and Bento's undoes a Library edit. Places has no event for the
+// stack itself, so the store reads where it stands after each of its writes, each undo and redo,
+// each delta it sends (a Library edit causes one) and each full read, and sends `undo` when it
+// changed. Places chooses the GUIDs of new nodes; a request's `requestId` comes back beside them in
+// `created`, and its undo step is remembered so `bookmarks/undo` can name it.
 //
 // Deltas: changes made in one macrotask leave as one `bookmarks/changed`. A burst (more than 50
 // structure events in 500 ms, or a restore or import beginning) is not applied event by event:
 // the store goes quiet on the mirror, and once the events stop (or the restore ends) it reads the
-// whole tree again and sends a fresh `bookmarks/snapshot`. A structure event for a node the mirror
-// does not have, and Sync giving a node a new GUID (`resync`), take the same quiet read: Sync
-// reports removals before moves, so an event can name a node the mirror already dropped. A tags,
-// keyword or time change for an unknown node is held briefly instead, because Sync reports a new
-// bookmark's tags and keyword beside its creation and they can arrive before `onCreated`.
+// whole tree again and sends a fresh `bookmarks/snapshot`. An undo or redo of a large step is such
+// a burst. A structure event for a node the mirror does not have, and Sync giving a node a new GUID
+// (`resync`), take the same quiet read: Sync reports removals before moves, so an event can name a
+// node the mirror already dropped. A tags, keyword, time or `added` change for an unknown node is
+// held briefly instead, because it can arrive before the node's `onCreated`.
 //
 // Loading: `init()` reads the tree once; when that fails the store is `loadFailed`, every action
 // is refused (logged, nothing written) and `requestSnapshot` tries again. Writes run one at a time
-// in arrival order, so an action that names a node an earlier one created (a client GUID) finds it.
+// in arrival order.
 
 import { BOOKMARK_LIMITS } from '@shared/protocol';
 import type {
   Action,
   BookmarkFavicon,
+  BookmarkVisit,
   BookmarksChange,
+  BookmarksCreated,
+  BookmarksOpenPrepared,
   BookmarksSnapshot,
+  BookmarksSort,
   BookmarksViewMode,
   Event,
   PlacesNode,
   PlacesNodeType,
   PlacesTag,
 } from '@shared/protocol';
-import type { PlacesChangeEvent } from './global';
+import type { PlacesChangeEvent, PlacesUndoState } from './global';
 import { FaviconCache } from './FaviconCache';
 import { PLACES_ROOTS, PlacesMirror, TAGS_ROOT, isRootGuid } from './PlacesMirror';
 import { isPageUrl } from './urls';
@@ -52,16 +63,18 @@ type Fields<T extends BookmarksAction['type']> = Omit<
   'type'
 >;
 
-/** Opens one URL in the asking window's active workspace. `first` is true for the first URL of
- * an open-all, which is the one that takes focus. */
-export type UrlOpener = (url: string, first: boolean) => Promise<void> | void;
+/** Opens the URLs of one open action, in order, all in one place (panels, tabs, a window). */
+export type UrlSink = (urls: string[]) => Promise<void> | void;
+
+/** A folder's direct children, or a list of bookmarks. */
+export type OpenSource = { parentGuid: string; guids?: undefined } | { guids: string[] };
 
 type Status = 'loading' | 'ready' | 'loadFailed';
 
-/** The changes that name one bookmark and can arrive before its `onCreated`. */
-type MetaEvent = Extract<PlacesChangeEvent, { kind: 'tags' | 'keyword' | 'time' }>;
+/** The changes that name one node and can arrive before its `onCreated`. */
+type MetaEvent = Extract<PlacesChangeEvent, { kind: 'tags' | 'keyword' | 'time' | 'added' }>;
 
-/** storage.local key of the manager's own preferences (the view mode). */
+/** storage.local key of the manager's own preferences (view mode and sort). */
 const UI_KEY = 'bento.bookmarks.ui.v1';
 /** More than this many structure events inside `BURST_WINDOW_MS` is a burst. */
 const BURST_EVENTS = 50;
@@ -76,25 +89,22 @@ const FAVICON_CACHE_SIZE = 2_000;
 const FAVICON_WIDTH = 32;
 /** The most URLs one `getFavicons` call takes. */
 const FAVICON_BATCH = 64;
+/** Requests whose undo step is remembered for `bookmarks/undo`, oldest dropped first. */
+const MAX_REMEMBERED_STEPS = 200;
 
-const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+export const DEFAULT_SORT: BookmarksSort = { key: 'manual', direction: 'ascending' };
+const SORT_KEYS = new Set<string>([
+  'manual',
+  'title',
+  'tags',
+  'url',
+  'visitDate',
+  'visitCount',
+  'dateAdded',
+  'lastModified',
+]);
 
-/**
- * The order `bookmarks/sortByName` gives a folder: folders first, then bookmarks, each by title
- * (a bookmark without one by its URL), then separators in their existing relative order.
- */
-export function sortedByName(children: readonly PlacesNode[]): PlacesNode[] {
-  const label = (node: PlacesNode) => node.title || node.url || '';
-  const named = (type: PlacesNodeType) =>
-    children
-      .filter((node) => node.type === type)
-      .sort((a, b) => collator.compare(label(a), label(b)));
-  return [
-    ...named('folder'),
-    ...named('bookmark'),
-    ...children.filter((n) => n.type === 'separator'),
-  ];
-}
+const NO_UNDO: PlacesUndoState = { canUndo: false, canRedo: false, undoId: null };
 
 const sameTags = (a: readonly PlacesTag[], b: readonly PlacesTag[]) =>
   a.length === b.length &&
@@ -106,6 +116,18 @@ function nodeTypeOf(node: browser.bookmarks.BookmarkTreeNode): PlacesNodeType {
   }
   return node.url ? 'bookmark' : 'folder';
 }
+
+function storedSort(value: unknown): BookmarksSort | null {
+  if (!value || typeof value !== 'object') return null;
+  const { key, direction } = value as Record<string, unknown>;
+  return typeof key === 'string' &&
+    SORT_KEYS.has(key) &&
+    (direction === 'ascending' || direction === 'descending')
+    ? ({ key, direction } as BookmarksSort)
+    : null;
+}
+
+const hasVisit = (visit: BookmarkVisit) => visit.visitCount > 0 || visit.lastVisitDate !== null;
 
 export interface PlacesBookmarksDeps {
   /** The "Saved panels" folder's GUID, or null while there is none. Read for every snapshot. */
@@ -122,6 +144,11 @@ export class PlacesBookmarksStore {
   #tags: PlacesTag[] = [];
   #defaultFolderGuid: string = PLACES_ROOTS.toolbar;
   #viewMode: BookmarksViewMode = 'grid';
+  #sort: BookmarksSort = DEFAULT_SORT;
+  #showMobileRoot = false;
+  #undo: PlacesUndoState = NO_UNDO;
+  /** The history of bookmarked URLs that have any, by URL. */
+  readonly #visits = new Map<string, BookmarkVisit>();
   #listening = false;
 
   /** The read of the whole tree that is running, if any. */
@@ -143,6 +170,15 @@ export class PlacesBookmarksStore {
   #loads = 0;
   #sendDefaultFolder = false;
   #sendViewMode = false;
+  #sendSort = false;
+  #sendMobile = false;
+  #sendUndo = false;
+  /** Visit entries changed since the last delta, by URL. */
+  readonly #visitChanges = new Map<string, BookmarkVisit>();
+  /** Requests whose GUIDs have not gone out. A snapshot does not carry them, so they survive one. */
+  #created: BookmarksCreated[] = [];
+  /** The undo step each request made, by request id. */
+  readonly #steps = new Map<string, number>();
   #writes: Promise<void> = Promise.resolve();
 
   constructor(deps: PlacesBookmarksDeps) {
@@ -151,7 +187,7 @@ export class PlacesBookmarksStore {
 
   // ---- Loading and state ----------------------------------------------------------------
 
-  /** Reads the tree, the tags and the view mode and starts following Places. Resolves when that
+  /** Reads the tree, the tags and the preferences and starts following Places. Resolves when that
    * has settled and never rejects. When Places cannot be read the store is `loadFailed`; a later
    * call (or `requestSnapshot`) tries again. A no-op once loaded. */
   init(): Promise<void> {
@@ -171,6 +207,12 @@ export class PlacesBookmarksStore {
       defaultFolderGuid: ready ? this.#defaultFolderGuid : PLACES_ROOTS.toolbar,
       savedPanelsFolderGuid: ready ? this.#deps.savedPanelsFolderGuid() : null,
       viewMode: this.#viewMode,
+      sort: this.#sort,
+      visits: ready
+        ? [...this.#visits.values()].filter((visit) => this.#mirror.hasBookmarkUrl(visit.url))
+        : [],
+      showMobileRoot: ready && this.#showMobileRoot,
+      undo: { canUndo: this.#undo.canUndo, canRedo: this.#undo.canRedo },
     };
   }
 
@@ -194,30 +236,36 @@ export class PlacesBookmarksStore {
   // ---- Actions --------------------------------------------------------------------------
   //
   // Every action waits for the load, is refused (logged) while the store is `loadFailed`, and
-  // never rejects. Writes run in arrival order; `open`, `openAll`, `openGuids` and
-  // `requestFavicons` do not wait for earlier writes.
+  // never rejects. Writes run in arrival order; opening and `requestFavicons` do not wait for
+  // earlier writes.
 
   create(info: Fields<'bookmarks/create'>): Promise<void> {
-    return this.#write('create', async () => {
-      if (info.guid && this.#mirror.has(info.guid))
-        return this.#refuse('create', 'the GUID exists');
-      if (info.parentGuid === PLACES_ROOTS.root || info.parentGuid === TAGS_ROOT) {
-        return this.#refuse('create', 'that folder holds no bookmarks');
-      }
-      if (info.nodeType === 'bookmark' && !info.url) return this.#refuse('create', 'no URL');
-      const bookmark = info.nodeType === 'bookmark';
-      await browser.bentoPlaces.insert({
-        ...(info.guid ? { guid: info.guid } : {}),
-        parentGuid: info.parentGuid,
-        ...(info.index !== undefined ? { index: info.index } : {}),
-        type: info.nodeType,
-        ...(info.nodeType !== 'separator' && info.title !== undefined ? { title: info.title } : {}),
-        ...(bookmark && info.url ? { url: info.url } : {}),
-        ...(bookmark && info.tags?.length ? { tags: info.tags } : {}),
-      });
-    });
+    return this.#write(
+      'create',
+      async () => {
+        if (info.parentGuid === PLACES_ROOTS.root || info.parentGuid === TAGS_ROOT) {
+          return this.#refuse('create', 'that folder holds no bookmarks');
+        }
+        if (info.nodeType === 'bookmark' && !info.url) return this.#refuse('create', 'no URL');
+        const bookmark = info.nodeType === 'bookmark';
+        const guid = await browser.bentoPlaces.create({
+          parentGuid: info.parentGuid,
+          ...(info.index !== undefined ? { index: info.index } : {}),
+          type: info.nodeType,
+          ...(info.nodeType !== 'separator' && info.title !== undefined
+            ? { title: info.title }
+            : {}),
+          ...(bookmark && info.url ? { url: info.url } : {}),
+          ...(bookmark && info.tags?.length ? { tags: info.tags } : {}),
+          ...(bookmark && info.keyword ? { keyword: info.keyword } : {}),
+        });
+        if (info.requestId) this.#announceCreated({ requestId: info.requestId, guids: [guid] });
+      },
+      info.requestId,
+    );
   }
 
+  /** Title and URL in one step. */
   update({ guid, title, url }: Fields<'bookmarks/update'>): Promise<void> {
     return this.#write('update', async () => {
       if (isRootGuid(guid)) return this.#refuse('update', 'a root cannot be edited');
@@ -228,7 +276,7 @@ export class PlacesBookmarksStore {
       const changes: { title?: string; url?: string } = {};
       if (title !== undefined) changes.title = title;
       if (url !== undefined) changes.url = url;
-      if (Object.keys(changes).length) await browser.bookmarks.update(guid, changes);
+      if (Object.keys(changes).length) await browser.bentoPlaces.edit(guid, changes);
     });
   }
 
@@ -236,67 +284,89 @@ export class PlacesBookmarksStore {
     return this.#write('move', async () => {
       if (guids.some(isRootGuid)) return this.#refuse('move', 'a root cannot move');
       if (!guids.length) return;
-      await browser.bentoPlaces.moveToFolder([...new Set(guids)], parentGuid, index ?? -1);
+      await browser.bentoPlaces.move([...new Set(guids)], parentGuid, index ?? -1);
     });
   }
 
-  /** Removes nodes (a folder with its subtree). Nodes inside another listed folder are left out
-   * of the call, since the folder takes them. */
-  remove({ guids }: Fields<'bookmarks/remove'>): Promise<void> {
-    return this.#write('remove', async () => {
-      if (guids.some(isRootGuid)) return this.#refuse('remove', 'a root cannot be removed');
-      const listed = new Set(guids);
-      const top = [...listed].filter((guid) => !this.#mirror.hasAncestorIn(guid, listed));
-      if (top.length) await browser.bentoPlaces.remove(top);
-    });
-  }
-
-  /** Undo of a removal: puts the subtree back with its GUIDs, dates, tags and keywords. */
-  restore({ nodes }: Fields<'bookmarks/restore'>): Promise<void> {
-    return this.#write('restore', async () => {
-      if (nodes.some((node) => this.#mirror.has(node.guid))) {
-        return this.#refuse('restore', 'a GUID exists');
-      }
-      if (!nodes.length) return;
-      await browser.bentoPlaces.insertTree(nodes);
-      // `onCreated` carries only the added time, which the mirror takes as the modified time too;
-      // a later delete and Undo would write that back. A read under way has the right times.
-      if (this.#reading || this.#bulk) return;
-      for (const node of nodes) {
-        // insertTree never sets a modified time before the added time.
-        const lastModified = Math.max(node.lastModified, node.dateAdded);
-        this.#applyOrHold({
-          kind: 'time',
-          guid: node.guid,
-          dateAdded: node.dateAdded,
-          lastModified,
-        });
-      }
-      this.#scheduleFlush();
-    });
-  }
-
-  setTags({ url, tags }: Fields<'bookmarks/setTags'>): Promise<void> {
-    return this.#write('setTags', () => browser.bentoPlaces.setTags(url, tags));
-  }
-
-  /** Replaces the keyword the manager shows for the URL, which need not be the URL's first in
-   * Places (a URL can hold one keyword per POST data). */
-  setKeyword({ url, keyword }: Fields<'bookmarks/setKeyword'>): Promise<void> {
-    return this.#write('setKeyword', () =>
-      browser.bentoPlaces.setKeyword(url, keyword, this.#mirror.keywordOf(url) ?? null),
+  /** Removes nodes (a folder with its subtree) as one step. Nodes inside another listed folder are
+   * left out of the call, since the folder takes them. */
+  remove({ guids, requestId }: Fields<'bookmarks/remove'>): Promise<void> {
+    return this.#write(
+      'remove',
+      async () => {
+        if (guids.some(isRootGuid)) return this.#refuse('remove', 'a root cannot be removed');
+        const listed = new Set(guids);
+        const top = [...listed].filter((guid) => !this.#mirror.hasAncestorIn(guid, listed));
+        if (top.length) await browser.bentoPlaces.remove(top);
+      },
+      requestId,
     );
+  }
+
+  /** Refused for a URL without a bookmark: Places would create one to tag. */
+  setTags({ url, tags }: Fields<'bookmarks/setTags'>): Promise<void> {
+    return this.#write('setTags', async () => {
+      if (!this.#mirror.hasBookmarkUrl(url)) return this.#refuse('setTags', 'not bookmarked');
+      await browser.bentoPlaces.setTags(url, tags);
+    });
+  }
+
+  tag({ urls, tags }: Fields<'bookmarks/tag'>): Promise<void> {
+    return this.#write('tag', async () => {
+      if (!urls.length || !tags.length) return;
+      if (!urls.every((url) => this.#mirror.hasBookmarkUrl(url))) {
+        return this.#refuse('tag', 'a URL is not bookmarked');
+      }
+      await browser.bentoPlaces.tag([...new Set(urls)], tags);
+    });
+  }
+
+  untag({ urls, tags }: Fields<'bookmarks/untag'>): Promise<void> {
+    return this.#write('untag', async () => {
+      if (!urls.length || !tags.length) return;
+      await browser.bentoPlaces.untag([...new Set(urls)], tags);
+    });
+  }
+
+  renameTag({ from, to }: Fields<'bookmarks/renameTag'>): Promise<void> {
+    return this.#write('renameTag', () => browser.bentoPlaces.renameTag(from, to));
+  }
+
+  /** Replaces `previous`, or the keyword the manager shows for the URL, which need not be the
+   * URL's first in Places (a URL can hold one keyword per POST data). */
+  setKeyword({ url, keyword, previous }: Fields<'bookmarks/setKeyword'>): Promise<void> {
+    return this.#write('setKeyword', async () => {
+      const bookmark = this.#mirror.bookmarkOf(url);
+      if (!bookmark) return this.#refuse('setKeyword', 'not bookmarked');
+      const replaced = previous ?? this.#mirror.keywordOf(url) ?? null;
+      if (keyword === null && replaced === null) return;
+      await browser.bentoPlaces.setKeyword(bookmark.guid, url, keyword, replaced);
+    });
   }
 
   sortByName({ parentGuid }: Fields<'bookmarks/sortByName'>): Promise<void> {
     return this.#write('sortByName', async () => {
-      const children = this.#mirror
-        .childrenOf(parentGuid)
-        .flatMap((guid) => this.#mirror.get(guid) ?? []);
-      const ordered = sortedByName(children).map((node) => node.guid);
-      if (ordered.some((guid, at) => guid !== children[at]?.guid)) {
-        await browser.bentoPlaces.reorder(parentGuid, ordered);
+      if (this.#mirror.get(parentGuid)?.type !== 'folder' || parentGuid === PLACES_ROOTS.root) {
+        return this.#refuse('sortByName', 'not a folder');
       }
+      await browser.bentoPlaces.sortByName(parentGuid);
+    });
+  }
+
+  /** Undoes the top step; with `requestId`, only while that request's step is the top one. */
+  undo({ requestId }: Fields<'bookmarks/undo'>): Promise<void> {
+    return this.#write('undo', async () => {
+      const expected = requestId === undefined ? null : this.#steps.get(requestId);
+      if (expected === undefined) return this.#refuse('undo', 'that step is not known');
+      if (!(await browser.bentoPlaces.undo(expected))) {
+        this.#refuse('undo', 'nothing to undo, or another step is on top');
+      }
+    });
+  }
+
+  redo(): Promise<void> {
+    return this.#write('redo', async () => {
+      if (!(await browser.bentoPlaces.redo())) this.#refuse('redo', 'nothing to redo');
     });
   }
 
@@ -314,85 +384,103 @@ export class PlacesBookmarksStore {
       this.#viewMode = mode;
       this.#sendViewMode = true;
       this.#scheduleFlush();
-      await browser.storage.local.set({ [UI_KEY]: { viewMode: mode } });
+      await this.#storeUi();
+    });
+  }
+
+  setSort({ sort }: Fields<'bookmarks/setSort'>): Promise<void> {
+    return this.#write('setSort', async () => {
+      this.#sort = { key: sort.key, direction: sort.direction };
+      this.#sendSort = true;
+      this.#scheduleFlush();
+      await this.#storeUi();
     });
   }
 
   /**
    * Saves open tabs as bookmarks, in `tabIds` order, at `index` of the folder (appended when
-   * null). Closed and private tabs and tabs on anything but a web, file or about: page are skipped;
-   * a skipped tab leaves its client GUID unused and does not shift the others. A repeated tab id
-   * counts once. A GUID that exists or repeats refuses the whole action.
+   * null), as one step. Closed and private tabs and tabs on anything but a web, file or about:
+   * page are skipped, and a repeated tab id counts once; a skipped tab takes no slot and gets a
+   * null GUID in `created`.
    */
-  saveTabs({ parentGuid, index, tabIds, guids }: Fields<'bookmarks/saveTabs'>): Promise<void> {
-    return this.#write('saveTabs', async () => {
-      if (
-        guids &&
-        (new Set(guids).size !== guids.length || guids.some((g) => this.#mirror.has(g)))
-      ) {
-        return this.#refuse('saveTabs', 'a GUID exists or repeats');
-      }
-      const slots = new Map<number, number>();
-      tabIds.forEach((tabId, slot) => {
-        if (!slots.has(tabId)) slots.set(tabId, slot);
-      });
-      const tabs = await Promise.all(
-        [...slots.keys()].map((tabId) => browser.tabs.get(tabId).catch(() => null)),
-      );
-      const slotOf = [...slots.values()];
-      let saved = 0;
-      for (const [at, tab] of tabs.entries()) {
-        if (!tab || tab.incognito || !isPageUrl(tab.url)) continue;
-        const guid = guids?.[slotOf[at]!];
-        await browser.bentoPlaces.insert({
-          ...(guid ? { guid } : {}),
-          parentGuid,
-          ...(index !== null ? { index: index + saved } : {}),
-          type: 'bookmark',
-          title: tab.title?.trim() || tab.url,
-          url: tab.url,
-        });
-        saved++;
-      }
-    });
-  }
-
-  /** Opens a bookmark through `opener`; nothing happens for a folder, a separator, or a URL that
-   * is not a web, file or about: page. */
-  open(guid: string, opener: UrlOpener): Promise<void> {
-    return this.#whenReady('open', async () => {
-      const node = this.#mirror.get(guid);
-      if (node?.type !== 'bookmark' || !isPageUrl(node.url)) {
-        return this.#refuse('open', 'not a page bookmark');
-      }
-      await opener(node.url, true);
-    });
-  }
-
-  /** Opens the direct bookmark children of a folder, in order, through `opener` one at a time. */
-  openAll(parentGuid: string, opener: UrlOpener): Promise<void> {
-    return this.#whenReady('openAll', () =>
-      this.#openInOrder(this.#mirror.childrenOf(parentGuid), opener),
+  saveTabs({ parentGuid, index, tabIds, requestId }: Fields<'bookmarks/saveTabs'>): Promise<void> {
+    return this.#write(
+      'saveTabs',
+      async () => {
+        const unique = [...new Set(tabIds)];
+        const tabs = await Promise.all(
+          unique.map((tabId) => browser.tabs.get(tabId).catch(() => null)),
+        );
+        const saved = new Map<number, { title: string; url: string }>();
+        for (const [at, tab] of tabs.entries()) {
+          if (!tab || tab.incognito || !isPageUrl(tab.url)) continue;
+          saved.set(unique[at]!, { title: tab.title?.trim() || tab.url, url: tab.url });
+        }
+        const guids = saved.size
+          ? await browser.bentoPlaces.createBookmarks(parentGuid, index ?? -1, [...saved.values()])
+          : [];
+        const guidOf = new Map([...saved.keys()].map((tabId, at) => [tabId, guids[at] ?? null]));
+        if (requestId) {
+          const given = new Set<number>();
+          this.#announceCreated({
+            requestId,
+            guids: tabIds.map((tabId) => {
+              if (given.has(tabId)) return null;
+              given.add(tabId);
+              return guidOf.get(tabId) ?? null;
+            }),
+          });
+        }
+      },
+      requestId,
     );
   }
 
-  /** Opens the listed bookmarks in that order, like `openAll`. A GUID that is unknown or not a
-   * page bookmark is skipped. */
-  openGuids(guids: readonly string[], opener: UrlOpener): Promise<void> {
-    return this.#whenReady('openAll', () => this.#openInOrder(guids, opener));
-  }
-
-  /** Opens the page bookmarks among `guids` one at a time, so each panel or tab is in place before
-   * the next is created. Bookmarks that are not web, file or about: pages are skipped; at most
-   * `BOOKMARK_LIMITS.openAll` are opened. */
-  async #openInOrder(guids: readonly string[], opener: UrlOpener): Promise<void> {
-    const urls = guids
+  /** The URLs an open of `source` opens, in order: the `openable` bookmarks, at most
+   * `BOOKMARK_LIMITS.openAll`. */
+  #urlsOf(source: OpenSource): string[] {
+    const guids = source.guids ?? this.#mirror.childrenOf(source.parentGuid);
+    return guids
       .flatMap((guid) => {
         const node = this.#mirror.get(guid);
-        return node?.type === 'bookmark' && isPageUrl(node.url) ? [node.url] : [];
+        return node?.type === 'bookmark' && node.openable && node.url ? [node.url] : [];
       })
       .slice(0, BOOKMARK_LIMITS.openAll);
-    for (const [at, url] of urls.entries()) await opener(url, at === 0);
+  }
+
+  /** Opens one bookmark through `sink`; refused for a node that is not an `openable` bookmark. */
+  open(guid: string, sink: UrlSink): Promise<void> {
+    return this.#whenReady('open', async () => {
+      const urls = this.#urlsOf({ guids: [guid] });
+      if (!urls.length) return this.#refuse('open', 'not an openable bookmark');
+      await sink(urls);
+    });
+  }
+
+  /** Opens the `openable` bookmarks of `source` through `sink`. */
+  openAll(source: OpenSource, sink: UrlSink): Promise<void> {
+    return this.#whenReady('openAll', async () => {
+      const urls = this.#urlsOf(source);
+      if (urls.length) await sink(urls);
+    });
+  }
+
+  /** What an open of `source` would open, when Firefox would ask first, and the containers. */
+  prepareOpen(
+    requestId: string,
+    source: OpenSource,
+    reply: (prepared: BookmarksOpenPrepared) => void,
+  ): Promise<void> {
+    return this.#whenReady('prepareOpen', async () => {
+      const count = this.#urlsOf(source).length;
+      const options = await browser.bentoPlaces.getOpenOptions();
+      reply({
+        requestId,
+        count,
+        warnAbove: options.warnOnOpen ? options.maxOpenBeforeWarn : null,
+        containers: options.containers,
+      });
+    });
   }
 
   /**
@@ -422,9 +510,21 @@ export class PlacesBookmarksStore {
 
   // ---- Running actions ------------------------------------------------------------------
 
-  /** Runs a write once the load has settled and the writes before it are done. */
-  #write(label: string, task: () => Promise<void>): Promise<void> {
-    this.#writes = this.#writes.then(() => this.#whenReady(label, task));
+  /** Runs a write once the load has settled and the writes before it are done, then reads where
+   * the undo stack stands. A write that added a step under `requestId` remembers it. */
+  #write(label: string, task: () => Promise<void>, requestId?: string): Promise<void> {
+    this.#writes = this.#writes.then(() =>
+      this.#whenReady(label, async () => {
+        const before = this.#undo.undoId;
+        try {
+          await task();
+        } finally {
+          await this.#refreshUndo();
+          const after = this.#undo.undoId;
+          if (requestId && after !== null && after !== before) this.#rememberStep(requestId, after);
+        }
+      }),
+    );
     return this.#writes;
   }
 
@@ -445,6 +545,38 @@ export class PlacesBookmarksStore {
 
   #refuse(label: string, why: string): void {
     console.warn(`[bento-tools] bookmarks/${label} refused: ${why}`);
+  }
+
+  #rememberStep(requestId: string, undoId: number): void {
+    this.#steps.delete(requestId);
+    this.#steps.set(requestId, undoId);
+    if (this.#steps.size > MAX_REMEMBERED_STEPS) {
+      this.#steps.delete(this.#steps.keys().next().value!);
+    }
+  }
+
+  #announceCreated(created: BookmarksCreated): void {
+    this.#created.push(created);
+    this.#scheduleFlush();
+  }
+
+  async #storeUi(): Promise<void> {
+    await browser.storage.local.set({ [UI_KEY]: { viewMode: this.#viewMode, sort: this.#sort } });
+  }
+
+  /** Reads where the shared undo stack stands, and sends `undo` when it changed. Never rejects. */
+  async #refreshUndo(): Promise<void> {
+    try {
+      const next = await browser.bentoPlaces.getUndoState();
+      const changed = next.canUndo !== this.#undo.canUndo || next.canRedo !== this.#undo.canRedo;
+      this.#undo = next;
+      if (changed && this.#status === 'ready') {
+        this.#sendUndo = true;
+        this.#scheduleFlush();
+      }
+    } catch {
+      // Keeps the last known state.
+    }
   }
 
   // ---- Reading the tree -----------------------------------------------------------------
@@ -471,14 +603,25 @@ export class PlacesBookmarksStore {
       this.#listen();
       for (let pass = 1; ; pass++) {
         this.#staleRead = false;
-        const [tree, tags] = await Promise.all([
+        // The visits are one more query on Places' read connection, beside the tree's.
+        const [tree, tags, visits, undo] = await Promise.all([
           browser.bentoPlaces.getTree(),
           browser.bentoPlaces.fetchTags(),
+          // Without visits or the undo state the manager still works, so neither fails the load.
+          browser.bentoPlaces.getVisits(null).catch((err: unknown) => {
+            console.warn('[bento-tools] bookmarks: reading visits failed:', err);
+            return [];
+          }),
+          browser.bentoPlaces.getUndoState().catch(() => NO_UNDO),
         ]);
         this.#mirror.load(tree.nodes);
         this.#loads++;
         this.#tags = tags;
         this.#defaultFolderGuid = tree.defaultFolderGuid;
+        this.#showMobileRoot = tree.showMobileRoot;
+        this.#undo = undo;
+        this.#visits.clear();
+        for (const visit of visits) this.#visits.set(visit.url, visit);
         if (!this.#staleRead) break;
         // Events arrived during the read; it may predate them. Read again, and if they keep
         // coming wait for quiet instead.
@@ -487,11 +630,12 @@ export class PlacesBookmarksStore {
           break;
         }
       }
-      if (!loaded) await this.#loadViewMode();
+      if (!loaded) await this.#loadUi();
       this.#status = 'ready';
       this.#needsRead = false;
       this.#dropPending();
       if (announce) this.#emit({ type: 'bookmarks/snapshot', snapshot: this.snapshot() });
+      if (this.#created.length) this.#scheduleFlush();
     } catch (err) {
       console.error('[bento-tools] PlacesBookmarksStore: reading the bookmarks failed:', err);
       // A failed re-read keeps the last tree; a failed first read leaves nothing to show.
@@ -500,13 +644,14 @@ export class PlacesBookmarksStore {
     }
   }
 
-  async #loadViewMode(): Promise<void> {
+  async #loadUi(): Promise<void> {
     try {
       const stored: unknown = (await browser.storage.local.get(UI_KEY))[UI_KEY];
-      const mode = (stored as { viewMode?: unknown } | undefined)?.viewMode;
-      if (mode === 'grid' || mode === 'list') this.#viewMode = mode;
+      const { viewMode, sort } = (stored ?? {}) as { viewMode?: unknown; sort?: unknown };
+      if (viewMode === 'grid' || viewMode === 'list') this.#viewMode = viewMode;
+      this.#sort = storedSort(sort) ?? DEFAULT_SORT;
     } catch {
-      // Unreadable preferences leave the default.
+      // Unreadable preferences leave the defaults.
     }
   }
 
@@ -603,6 +748,7 @@ export class PlacesBookmarksStore {
       type,
       title: type === 'separator' ? '' : bookmark.title,
       dateAdded,
+      // An undo restores an older modified time; the `added` change brings it.
       lastModified: bookmark.dateGroupModified ?? dateAdded,
     };
     if (type === 'bookmark') node.url = bookmark.url;
@@ -648,8 +794,31 @@ export class PlacesBookmarksStore {
       case 'resync':
         if (this.#accepts(false)) this.#resync();
         return;
+      case 'visit':
+        this.#visited({
+          url: event.url,
+          visitCount: event.visitCount,
+          lastVisitDate: event.lastVisitDate,
+        });
+        return;
+      case 'visitsChanged':
+        this.#refetchVisits(event.url);
+        return;
+      case 'mobile':
+        if (this.#status !== 'ready' || event.show === this.#showMobileRoot) return;
+        this.#showMobileRoot = event.show;
+        this.#sendMobile = true;
+        this.#scheduleFlush();
+        return;
       default:
         if (!this.#accepts(false)) return;
+        if (event.kind === 'added' && event.url && event.visitCount !== undefined) {
+          this.#visited({
+            url: event.url,
+            visitCount: event.visitCount,
+            lastVisitDate: event.lastVisitDate ?? null,
+          });
+        }
         this.#applyOrHold(event);
         this.#scheduleFlush();
     }
@@ -661,10 +830,17 @@ export class PlacesBookmarksStore {
         this.#mirror.setTags(event.guid, event.tags, event.lastModified);
         break;
       case 'keyword':
-        this.#mirror.setKeyword(event.guid, event.keyword, event.postData);
+        this.#mirror.setKeywords(event.guid, event.keywords);
         break;
       case 'time':
         this.#mirror.setTimes(event.guid, event.dateAdded, event.lastModified);
+        break;
+      case 'added':
+        if (event.lastModified !== undefined) {
+          this.#mirror.setTimes(event.guid, event.dateAdded, event.lastModified);
+        }
+        if (event.keywords) this.#mirror.setKeywords(event.guid, event.keywords);
+        if (event.url !== undefined) this.#mirror.setCharset(event.guid, event.charset);
         break;
     }
   }
@@ -697,9 +873,9 @@ export class PlacesBookmarksStore {
   }
 
   /**
-   * Gives a bookmark whose URL changed the tags and keyword Places holds for the new URL. Firefox
-   * moves the keyword (and reports it) before it reports the URL, so the node keeps what it has
-   * until the answer arrives.
+   * Gives a bookmark whose URL changed the tags, keywords, charset and visits Places holds for the
+   * new URL. Firefox moves the keyword (and reports it) before it reports the URL, so the node keeps
+   * what it has until the answer arrives.
    */
   #fetchUrlMeta(guid: string, url: string): void {
     if (!this.#mirror.has(guid)) return;
@@ -714,7 +890,44 @@ export class PlacesBookmarksStore {
         this.#scheduleFlush();
       })
       .catch((err: unknown) =>
-        console.warn("[bento-tools] bookmarks: reading a URL's tags and keyword failed:", err),
+        console.warn("[bento-tools] bookmarks: reading a URL's tags and keywords failed:", err),
+      );
+    this.#refetchVisits(url);
+  }
+
+  // ---- Visits ---------------------------------------------------------------------------
+
+  /** A visit to a page: kept when the page is bookmarked. */
+  #visited(visit: BookmarkVisit): void {
+    if (this.#status !== 'ready' || !this.#mirror.hasBookmarkUrl(visit.url)) return;
+    const known = this.#visits.get(visit.url);
+    if (known?.visitCount === visit.visitCount && known.lastVisitDate === visit.lastVisitDate) {
+      return;
+    }
+    if (hasVisit(visit)) this.#visits.set(visit.url, visit);
+    else this.#visits.delete(visit.url);
+    this.#visitChanges.set(visit.url, visit);
+    this.#scheduleFlush();
+  }
+
+  /** Reads the visits of one bookmarked URL again, or of all of them without `url` (history was
+   * cleared or pages were removed). */
+  #refetchVisits(url?: string): void {
+    if (this.#status !== 'ready') return;
+    if (url !== undefined && !this.#mirror.hasBookmarkUrl(url)) return;
+    const loads = this.#loads;
+    browser.bentoPlaces
+      .getVisits(url === undefined ? null : [url])
+      .then((visits) => {
+        if (loads !== this.#loads) return;
+        const found = new Map(visits.map((visit) => [visit.url, visit]));
+        const urls = url === undefined ? [...this.#visits.keys(), ...found.keys()] : [url];
+        for (const each of new Set(urls)) {
+          this.#visited(found.get(each) ?? { url: each, visitCount: 0, lastVisitDate: null });
+        }
+      })
+      .catch((err: unknown) =>
+        console.warn('[bento-tools] bookmarks: reading visits failed:', err),
       );
   }
 
@@ -753,7 +966,8 @@ export class PlacesBookmarksStore {
     }, 0);
   }
 
-  /** Sends what changed since the last flush as one `bookmarks/changed`. */
+  /** Sends what changed since the last flush as one `bookmarks/changed`. A delta with node
+   * changes may come from a Library edit or undo, so the undo stack is read again after it. */
   #flush(): void {
     this.#dropExpiredHeld();
     const { upserts, removed, tagsDirty } = this.#mirror.takeChanges();
@@ -769,20 +983,34 @@ export class PlacesBookmarksStore {
     }
     if (this.#sendDefaultFolder) change.defaultFolderGuid = this.#defaultFolderGuid;
     if (this.#sendViewMode) change.viewMode = this.#viewMode;
+    if (this.#sendSort) change.sort = this.#sort;
+    if (this.#sendMobile) change.showMobileRoot = this.#showMobileRoot;
+    if (this.#sendUndo) change.undo = { canUndo: this.#undo.canUndo, canRedo: this.#undo.canRedo };
+    if (this.#visitChanges.size) change.visits = [...this.#visitChanges.values()];
+    if (this.#created.length) change.created = this.#created;
+    this.#clearFlags();
+    this.#created = [];
+    if (Object.keys(change).length) this.#emit({ type: 'bookmarks/changed', change });
+    if (upserts.length || removed.length) void this.#refreshUndo();
+  }
+
+  #clearFlags(): void {
     this.#sendDefaultFolder = false;
     this.#sendViewMode = false;
-    if (Object.keys(change).length) this.#emit({ type: 'bookmarks/changed', change });
+    this.#sendSort = false;
+    this.#sendMobile = false;
+    this.#sendUndo = false;
+    this.#visitChanges.clear();
   }
 
   /** Forgets the delta that has not gone out and the held changes: a snapshot is about to carry
-   * them. */
+   * them. Created requests stay: a snapshot does not carry them. */
   #dropPending(): void {
     if (this.#flushTimer !== null) clearTimeout(this.#flushTimer);
     this.#flushTimer = null;
     this.#held.clear();
     this.#mirror.takeChanges();
-    this.#sendDefaultFolder = false;
-    this.#sendViewMode = false;
+    this.#clearFlags();
   }
 
   #emit(event: BookmarksEvent): void {

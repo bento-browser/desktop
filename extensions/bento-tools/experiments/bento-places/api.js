@@ -6,17 +6,20 @@
 // collide, so this file keeps its names inside a function (as bento-tab-state does).
 (function (global) {
   // Firefox's bookmarks (Places) as the Bookmarks manager needs them, for what the WebExtension
-  // `bookmarks` API lacks: tags, keywords, favicons as data, the default save folder, one-call
-  // reads and moves, and restoring a deleted subtree with its GUIDs and dates. Structure events
-  // (create, remove, move, title, url) are not repeated here; tools takes them from
-  // `browser.bookmarks`, and `bookmark-added` is read only for the tags and keyword Sync gives a
-  // new bookmark. Everything returned is plain JSON, and a GUID is the id of a node.
+  // `bookmarks` API lacks: tags, every keyword, charsets, favicons as data, visit counts, the
+  // default save folder, and edits that go on Firefox's shared undo stack (PlacesTransactions),
+  // so Undo in the Library undoes a Bento edit and the other way round. Structure events (create,
+  // remove, move, title, url) are not repeated here; tools takes them from `browser.bookmarks`,
+  // and `bookmark-added` is read for what a new or restored bookmark carries beyond them.
+  // Everything returned is plain JSON, and a GUID is the id of a node.
   const { ExtensionError } = ChromeUtils.importESModule(
     'resource://gre/modules/ExtensionUtils.sys.mjs',
   );
   const lazy = {};
   ChromeUtils.defineESModuleGetters(lazy, {
     PlacesUtils: 'resource://gre/modules/PlacesUtils.sys.mjs',
+    PlacesTransactions: 'resource://gre/modules/PlacesTransactions.sys.mjs',
+    ContextualIdentityService: 'resource://gre/modules/ContextualIdentityService.sys.mjs',
   });
 
   // These caps repeat BOOKMARK_LIMITS in extensions/_shared/protocol.ts (this file cannot import
@@ -26,19 +29,20 @@
   const MAX_TAG_LENGTH = 100;
   const MAX_TAGS = 64;
   const MAX_KEYWORD_LENGTH = 100;
-  const MAX_GUIDS = 500;
-  const MAX_RESTORE_NODES = 2_000;
-  // A restore puts back what Firefox held, which can exceed the editing caps above.
-  const MAX_RESTORE_TAGS = 1_000;
-  const MAX_RESTORE_KEYWORD_LENGTH = 1_000;
-  const MAX_POST_DATA_LENGTH = 16_384;
-  // A folder reordered in one call: the store sends every child.
-  const MAX_REORDER_GUIDS = 20_000;
+  const MAX_EXISTING_KEYWORD_LENGTH = 1_000;
+  const MAX_GUIDS = 5_000;
+  const MAX_NEW_BOOKMARKS = 500;
   const MAX_FAVICON_URLS = 64;
   // Places keeps an icon to 64 KB; a data URL is a third longer. Anything bigger is dropped.
   const MAX_FAVICON_DATA_URL_LENGTH = 128 * 1024;
+  // The charsets of removed bookmarks kept for an undo, oldest dropped first.
+  const MAX_REMEMBERED_CHARSETS = 10_000;
 
   const DEFAULT_LOCATION_PREF = 'browser.bookmarks.defaultLocation';
+  const MOBILE_PREF = 'browser.bookmarks.showMobileBookmarks';
+  const WARN_ON_OPEN_PREF = 'browser.tabs.warnOnOpen';
+  const MAX_OPEN_PREF = 'browser.tabs.maxOpenBeforeWarn';
+  const CONTAINERS_PREF = 'privacy.userContext.enabled';
   const RESTORE_TOPICS = new Map([
     ['bookmarks-restore-begin', 'begin'],
     ['bookmarks-restore-success', 'success'],
@@ -51,8 +55,23 @@
     'bookmark-keyword-changed',
     'favicon-changed',
     'bookmark-time-changed',
+    'page-visited',
+    'page-removed',
+    'history-cleared',
   ];
-  const NODE_TYPES = ['bookmark', 'folder', 'separator'];
+
+  // The visit count and last visit of bookmarked pages: one read of the pages the bookmarks
+  // point at (tag entries point at the same pages). Dates are microseconds.
+  const VISITS_SQL = `
+    SELECT h.url, h.visit_count, h.last_visit_date
+    FROM moz_places h
+    WHERE h.id IN (SELECT fk FROM moz_bookmarks WHERE type = 1)
+      AND (h.visit_count > 0 OR h.last_visit_date NOT NULL)`;
+  const VISITS_OF_URLS_SQL = `
+    SELECT h.url, h.visit_count, h.last_visit_date
+    FROM moz_places h
+    WHERE h.url_hash IN (SELECT hash(value) FROM carray(:urls))
+      AND h.url IN carray(:urls)`;
 
   const fail = (message) => {
     throw new ExtensionError(`bentoPlaces: ${message}`);
@@ -81,30 +100,41 @@
     return value;
   }
 
-  // The nsIURI for a page URL: throws for anything Firefox cannot parse.
-  function uriOf(url) {
+  // A URL as Places stores it: anything that parses, bookmarklets and place: queries included.
+  function requireUrl(url) {
     if (typeof url !== 'string' || !url || url.length > MAX_URL_LENGTH) {
       fail(`url must be a string of 1 to ${MAX_URL_LENGTH} characters`);
     }
     try {
-      return Services.io.newURI(url);
+      return new URL(url).href;
     } catch {
       return fail('url is not a valid URL');
     }
   }
 
+  function requireUrls(value) {
+    if (!Array.isArray(value) || !value.length || value.length > MAX_GUIDS) {
+      fail(`urls must be an array of 1 to ${MAX_GUIDS}`);
+    }
+    return value.map(requireUrl);
+  }
+
+  function requireIndex(value) {
+    if (value == null) return -1;
+    if (!Number.isInteger(value) || value < -1) fail('index must be -1 or a non-negative integer');
+    return value;
+  }
+
   // Tags as Firefox stores them: trimmed, 1 to 100 characters, no comma (its own UI splits a
   // tag list on commas). Repeats that differ only in case collapse to the first.
-  function normalizeTags(value, max = MAX_TAGS) {
-    if (!Array.isArray(value) || value.length > max)
-      fail(`tags must be an array of at most ${max}`);
+  function normalizeTags(value, { allowEmpty = true } = {}) {
+    if (!Array.isArray(value) || value.length > MAX_TAGS || (!allowEmpty && !value.length)) {
+      fail(`tags must be an array of ${allowEmpty ? 0 : 1} to ${MAX_TAGS}`);
+    }
     const seen = new Set();
     const tags = [];
     for (const raw of value) {
-      const tag = typeof raw === 'string' ? raw.trim() : '';
-      if (!tag || tag.length > MAX_TAG_LENGTH || tag.includes(',')) {
-        fail(`a tag must be 1 to ${MAX_TAG_LENGTH} characters with no comma`);
-      }
+      const tag = normalizeTag(raw);
       const key = tag.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
@@ -113,15 +143,19 @@
     return tags;
   }
 
+  function normalizeTag(raw) {
+    const tag = typeof raw === 'string' ? raw.trim() : '';
+    if (!tag || tag.length > MAX_TAG_LENGTH || tag.includes(',')) {
+      fail(`a tag must be 1 to ${MAX_TAG_LENGTH} characters with no comma`);
+    }
+    return tag;
+  }
+
   function normalizeKeyword(value, max = MAX_KEYWORD_LENGTH) {
     const keyword = typeof value === 'string' ? value.trim().toLowerCase() : '';
     if (!keyword || keyword.length > max) fail(`keyword must be 1 to ${max} characters`);
     return keyword;
   }
-
-  // What keywords.insert takes. Places wants no postData property at all when there is none.
-  const keywordEntry = (keyword, url, postData) =>
-    postData ? { keyword, url, postData } : { keyword, url };
 
   // Places' comma-separated tag list as an array.
   const splitTags = (csv) =>
@@ -129,6 +163,22 @@
       .split(',')
       .map((tag) => tag.trim())
       .filter(Boolean);
+
+  const hrefOf = (url) => (typeof url === 'string' ? url : url?.href);
+
+  // Every keyword of a URL, in the order Places lists them (oldest first). Keywords are cached
+  // by Places, so this reads no database.
+  async function keywordsOf(url) {
+    const found = [];
+    await lazy.PlacesUtils.keywords.fetch({ url }, (entry) => {
+      found.push(
+        entry.postData
+          ? { keyword: entry.keyword, postData: entry.postData }
+          : { keyword: entry.keyword },
+      );
+    });
+    return found;
+  }
 
   // --- Tree --------------------------------------------------------------------------------
 
@@ -151,8 +201,8 @@
   }
 
   // One promiseBookmarksTree item as a PlacesNode. Dates there are microseconds. Tags arrive as
-  // one comma-separated string, which is why a tag cannot contain a comma. A keyword's POST data
-  // comes along so that a restore can put it back.
+  // one comma-separated string, which is why a tag cannot contain a comma. The item carries only
+  // the URL's first keyword; getTree adds the others.
   function nodeOf(item, parentGuid, types) {
     const type = types[item.type];
     if (!type) return null;
@@ -170,10 +220,8 @@
       node.url = item.uri;
       const tags = splitTags(item.tags);
       if (tags.length) node.tags = tags;
-      if (item.keyword) {
-        node.keyword = item.keyword;
-        if (item.postData) node.postData = item.postData;
-      }
+      if (item.keyword) node.keyword = item.keyword;
+      if (item.charset) node.charset = item.charset;
     }
     return node;
   }
@@ -195,6 +243,37 @@
     }
     return nodes;
   }
+
+  // Gives each bookmark with a keyword the URL's full list: one cache lookup per such URL.
+  async function addKeywords(nodes) {
+    const byUrl = new Map();
+    for (const node of nodes) {
+      if (!node.keyword) continue;
+      if (!byUrl.has(node.url)) byUrl.set(node.url, keywordsOf(node.url));
+      node.keywords = [...(await byUrl.get(node.url))];
+      if (node.keywords.length) node.keyword = node.keywords[0].keyword;
+      else {
+        delete node.keyword;
+        delete node.keywords;
+      }
+    }
+  }
+
+  const readBoolPref = (name, fallback) => {
+    try {
+      return Services.prefs.getBoolPref(name, fallback);
+    } catch {
+      return fallback;
+    }
+  };
+
+  const readIntPref = (name, fallback) => {
+    try {
+      return Services.prefs.getIntPref(name, fallback);
+    } catch {
+      return fallback;
+    }
+  };
 
   // --- Default save folder -----------------------------------------------------------------
 
@@ -220,205 +299,6 @@
     }
   }
 
-  // --- Writes ------------------------------------------------------------------------------
-
-  const placesInsertType = {
-    bookmark: () => lazy.PlacesUtils.bookmarks.TYPE_BOOKMARK,
-    folder: () => lazy.PlacesUtils.bookmarks.TYPE_FOLDER,
-    separator: () => lazy.PlacesUtils.bookmarks.TYPE_SEPARATOR,
-  };
-
-  // What Bookmarks.insert takes for one node: a title only on bookmarks and folders, a URL only
-  // on bookmarks. The schema hands an optional property that was left out over as null.
-  function insertParams(info) {
-    const type =
-      placesInsertType[info.type]?.() ?? fail('type is not a bookmark, folder or separator');
-    const params = { parentGuid: requireGuid(info.parentGuid, 'parentGuid'), type };
-    if (info.guid != null) params.guid = requireGuid(info.guid);
-    if (info.index != null) {
-      if (!Number.isInteger(info.index) || info.index < 0)
-        fail('index must be a non-negative integer');
-      params.index = info.index;
-    }
-    if (info.type !== 'separator' && info.title != null) params.title = requireTitle(info.title);
-    if (info.type === 'bookmark') params.url = uriOf(info.url).spec;
-    return params;
-  }
-
-  // Tags and the keyword of one bookmark, applied after it exists.
-  async function applyTagsAndKeyword(url, tags, keyword) {
-    const { tagging, keywords } = lazy.PlacesUtils;
-    if (tags?.length) tagging.tagURI(uriOf(url), tags);
-    if (keyword) await keywords.insert({ keyword, url });
-  }
-
-  async function insertNode(raw) {
-    if (!raw || typeof raw !== 'object') fail('info must be an object');
-    const tags = raw.tags == null ? undefined : normalizeTags(raw.tags);
-    const keyword = raw.keyword == null ? undefined : normalizeKeyword(raw.keyword);
-    if (raw.type !== 'bookmark' && (tags?.length || keyword))
-      fail('only a bookmark has tags or a keyword');
-    const params = insertParams(raw);
-    const created = await lazy.PlacesUtils.bookmarks.insert(params);
-    await applyTagsAndKeyword(params.url, tags, keyword);
-    return created.guid;
-  }
-
-  // The nodes to restore, checked and ordered so that every parent comes before its children and
-  // siblings come in index order. A node whose parent is not in the list is a top-level node and
-  // its parent must already exist. Tags and keywords take the restore caps.
-  function planRestore(rawNodes) {
-    if (!Array.isArray(rawNodes) || rawNodes.length > MAX_RESTORE_NODES) {
-      fail(`nodes must be an array of at most ${MAX_RESTORE_NODES}`);
-    }
-    const byGuid = new Map();
-    for (const raw of rawNodes) {
-      if (!raw || typeof raw !== 'object') fail('a node must be an object');
-      const node = {
-        guid: requireGuid(raw.guid),
-        parentGuid: requireGuid(raw.parentGuid, 'parentGuid'),
-        index:
-          Number.isInteger(raw.index) && raw.index >= 0
-            ? raw.index
-            : fail('index must be a non-negative integer'),
-        type: NODE_TYPES.includes(raw.type)
-          ? raw.type
-          : fail('type is not a bookmark, folder or separator'),
-        title: raw.type === 'separator' ? '' : requireTitle(raw.title ?? ''),
-        dateAdded:
-          Number.isFinite(raw.dateAdded) && raw.dateAdded >= 0
-            ? raw.dateAdded
-            : fail('dateAdded must be a time'),
-        lastModified:
-          Number.isFinite(raw.lastModified) && raw.lastModified >= 0
-            ? raw.lastModified
-            : fail('lastModified must be a time'),
-      };
-      if (node.type === 'bookmark') {
-        node.url = uriOf(raw.url).spec;
-        node.tags = raw.tags == null ? [] : normalizeTags(raw.tags, MAX_RESTORE_TAGS);
-        node.keyword =
-          raw.keyword == null ? '' : normalizeKeyword(raw.keyword, MAX_RESTORE_KEYWORD_LENGTH);
-        node.postData = raw.postData ?? '';
-        if (typeof node.postData !== 'string' || node.postData.length > MAX_POST_DATA_LENGTH) {
-          fail(`postData must be a string of at most ${MAX_POST_DATA_LENGTH} characters`);
-        }
-        if (node.postData && !node.keyword) fail('POST data needs a keyword');
-      } else if (raw.url != null || raw.tags?.length || raw.keyword || raw.postData) {
-        fail('only a bookmark has a URL, tags or a keyword');
-      }
-      if (byGuid.has(node.guid)) fail('a GUID appears twice');
-      byGuid.set(node.guid, node);
-    }
-
-    const childrenOf = new Map();
-    const topLevel = [];
-    for (const node of byGuid.values()) {
-      const list = byGuid.has(node.parentGuid) ? (childrenOf.get(node.parentGuid) ?? []) : topLevel;
-      list.push(node);
-      if (list !== topLevel) childrenOf.set(node.parentGuid, list);
-    }
-    const byIndex = (a, b) => a.index - b.index;
-    // Top-level nodes of one parent go back in ascending index order, so each lands where it was
-    // once the ones before it are in place.
-    topLevel.sort((a, b) =>
-      a.parentGuid < b.parentGuid ? -1 : a.parentGuid > b.parentGuid ? 1 : a.index - b.index,
-    );
-    const ordered = [];
-    const queue = [...topLevel];
-    while (queue.length) {
-      const node = queue.shift();
-      ordered.push(node);
-      queue.push(...(childrenOf.get(node.guid)?.sort(byIndex) ?? []));
-    }
-    // A cycle never reaches the top level, so some nodes stay unvisited.
-    if (ordered.length !== byGuid.size) fail('nodes contain a cycle');
-    return { ordered, childrenOf };
-  }
-
-  async function restoreNodes(rawNodes) {
-    const { ordered, childrenOf } = planRestore(rawNodes);
-    const { bookmarks, tagging, keywords } = lazy.PlacesUtils;
-    for (const node of ordered) {
-      const params = {
-        guid: node.guid,
-        parentGuid: node.parentGuid,
-        index: node.index,
-        type: placesInsertType[node.type](),
-        dateAdded: new Date(node.dateAdded),
-        lastModified: new Date(Math.max(node.lastModified, node.dateAdded)),
-      };
-      if (node.type !== 'separator') params.title = node.title;
-      if (node.type === 'bookmark') params.url = node.url;
-      await bookmarks.insert(params);
-    }
-    // Tags and keywords belong to a URL: once per URL, after every bookmark of it exists. A
-    // keyword goes back with its POST data; without it, insert would erase the data the keyword
-    // still has when another bookmark of the URL kept it.
-    const tagsByUrl = new Map();
-    for (const node of ordered) {
-      if (node.type !== 'bookmark') continue;
-      if (node.tags.length) tagsByUrl.set(node.url, node.tags);
-      if (node.keyword) await keywords.insert(keywordEntry(node.keyword, node.url, node.postData));
-    }
-    for (const [url, tags] of tagsByUrl) tagging.tagURI(uriOf(url), tags);
-    // Adding a child sets its folder's last modified time to the child's added time. Put the
-    // folders that got children back.
-    for (const node of ordered) {
-      if (node.type !== 'folder' || !childrenOf.has(node.guid)) continue;
-      await bookmarks.update({
-        guid: node.guid,
-        lastModified: new Date(Math.max(node.lastModified, node.dateAdded)),
-      });
-    }
-  }
-
-  async function setTags(url, rawTags) {
-    const uri = uriOf(url);
-    const wanted = normalizeTags(rawTags);
-    const { tagging } = lazy.PlacesUtils;
-    const current = tagging.getTagsForURI(uri);
-    const wantedKeys = new Set(wanted.map((tag) => tag.toLowerCase()));
-    const remove = current.filter((tag) => !wantedKeys.has(tag.toLowerCase()));
-    // A tag that differs only in case is added again: tagURI renames the tag to the new casing.
-    const add = wanted.filter((tag) => !current.includes(tag));
-    if (remove.length) tagging.untagURI(uri, remove);
-    if (add.length) tagging.tagURI(uri, add);
-  }
-
-  // A URL can carry several keywords when they differ by POST data. The edit replaces the one the
-  // manager shows, `previous`, or the URL's first when `previous` names none of its keywords:
-  // the keywords with its POST data are replaced, the URL ends up with one of them, and a new
-  // keyword takes that POST data over. Firefox lists a URL's keywords in the order they were
-  // added, so after a rename the first is another POST variant, not the one shown.
-  async function setKeyword(url, rawKeyword, rawPrevious) {
-    const { keywords } = lazy.PlacesUtils;
-    uriOf(url);
-    const keyword = rawKeyword == null ? null : normalizeKeyword(rawKeyword);
-    const previous = typeof rawPrevious === 'string' ? rawPrevious.trim().toLowerCase() : '';
-    const entries = [];
-    await keywords.fetch({ url }, (entry) => entries.push(entry));
-    const anchor = (previous && entries.find((entry) => entry.keyword === previous)) || entries[0];
-    const postData = anchor?.postData || '';
-    for (const old of entries) {
-      if ((old.postData || '') === postData && old.keyword !== keyword) {
-        await keywords.remove(old.keyword);
-      }
-    }
-    if (keyword) await keywords.insert(keywordEntry(keyword, url, postData));
-  }
-
-  // The tags and keyword a URL has now. A bookmark whose URL changed takes them: Firefox moves the
-  // keyword before it reports the new URL.
-  async function fetchUrlMeta(url) {
-    const uri = uriOf(url);
-    const { tagging, keywords } = lazy.PlacesUtils;
-    const entry = await keywords.fetch({ url });
-    const meta = { tags: tagging.getTagsForURI(uri), keyword: entry?.keyword ?? null };
-    if (entry?.postData) meta.postData = entry.postData;
-    return meta;
-  }
-
   async function setDefaultFolder(guid) {
     const { bookmarks } = lazy.PlacesUtils;
     requireGuid(guid);
@@ -435,6 +315,218 @@
     if (folder?.type !== bookmarks.TYPE_FOLDER)
       fail('the default folder must be an existing folder');
     Services.prefs.setStringPref(DEFAULT_LOCATION_PREF, guid);
+  }
+
+  // --- Edits on the shared undo stack ------------------------------------------------------
+  //
+  // Every write is a PlacesTransactions transaction, or one batch of them, so it is one step of
+  // the undo stack the Library's Undo and Redo use. A single transaction rejects when it fails; a
+  // batch logs a failed member and goes on, so only a missing creation result shows a failure.
+
+  const PT = () => lazy.PlacesTransactions;
+
+  // One step: a single transaction, or a batch when there are several.
+  async function transact(transactions, name) {
+    if (!transactions.length) return [];
+    if (transactions.length === 1) return [await transactions[0].transact()];
+    return PT().batch(transactions, name);
+  }
+
+  // The transaction that creates one node.
+  function creation(info) {
+    const parentGuid = requireGuid(info.parentGuid, 'parentGuid');
+    const index = requireIndex(info.index);
+    switch (info.type) {
+      case 'bookmark': {
+        const params = { parentGuid, index, url: requireUrl(info.url) };
+        if (info.title != null) params.title = requireTitle(info.title);
+        if (info.tags?.length) params.tags = info.tags;
+        return PT().NewBookmark(params);
+      }
+      case 'folder':
+        return PT().NewFolder({ parentGuid, index, title: requireTitle(info.title ?? '') });
+      case 'separator':
+        return PT().NewSeparator({ parentGuid, index });
+      default:
+        return fail('type is not a bookmark, folder or separator');
+    }
+  }
+
+  async function createNode(raw) {
+    if (!raw || typeof raw !== 'object') fail('info must be an object');
+    const tags = raw.tags == null ? undefined : normalizeTags(raw.tags);
+    const keyword = raw.keyword == null ? undefined : normalizeKeyword(raw.keyword);
+    if (raw.type !== 'bookmark' && (tags?.length || keyword))
+      fail('only a bookmark has tags or a keyword');
+    const created = creation({ ...raw, tags });
+    if (!keyword) return created.transact();
+    const [guid] = await PT().batch(
+      [created, (results) => PT().EditKeyword({ guid: results[0], keyword })],
+      'bento-create',
+    );
+    return guid ?? fail('the bookmark could not be created');
+  }
+
+  // Several bookmarks in one folder as one step, in order from `index` (-1 appends). Resolves to
+  // one GUID per item, null for one that failed.
+  async function createBookmarks(parentGuid, index, items) {
+    if (!Array.isArray(items) || !items.length || items.length > MAX_NEW_BOOKMARKS) {
+      fail(`items must be an array of 1 to ${MAX_NEW_BOOKMARKS}`);
+    }
+    const from = requireIndex(index);
+    const transactions = items.map((item, at) =>
+      creation({
+        type: 'bookmark',
+        parentGuid,
+        index: from === -1 ? -1 : from + at,
+        title: item?.title,
+        url: item?.url,
+      }),
+    );
+    const results = await transact(transactions, 'bento-save-tabs');
+    return results.map((guid) => (isGuid(guid) ? guid : null));
+  }
+
+  async function editNode(guid, changes) {
+    requireGuid(guid);
+    const transactions = [];
+    if (changes?.title != null) {
+      transactions.push(PT().EditTitle({ guid, title: requireTitle(changes.title) }));
+    }
+    if (changes?.url != null)
+      transactions.push(PT().EditUrl({ guid, url: requireUrl(changes.url) }));
+    await transact(transactions, 'bento-edit');
+  }
+
+  // The charsets removed bookmarks had, by GUID, so an undo that finds the page's charset gone
+  // (expiration drops an orphaned page) can put it back. Places' own undo ignores charsets.
+  const removedCharsets = new Map();
+
+  function rememberCharsets(item) {
+    const pending = [item];
+    for (let next = pending.pop(); next; next = pending.pop()) {
+      if (next.charset && next.uri) {
+        removedCharsets.delete(next.guid);
+        removedCharsets.set(next.guid, { url: next.uri, charset: next.charset });
+        if (removedCharsets.size > MAX_REMEMBERED_CHARSETS) {
+          removedCharsets.delete(removedCharsets.keys().next().value);
+        }
+      }
+      pending.push(...(next.children ?? []));
+    }
+  }
+
+  async function removeNodes(guids) {
+    requireGuids(guids, MAX_GUIDS);
+    if (!guids.length) return;
+    for (const guid of guids) {
+      try {
+        rememberCharsets(await lazy.PlacesUtils.promiseBookmarksTree(guid));
+      } catch {
+        // Nothing to remember; Remove reports a missing node itself.
+      }
+    }
+    await PT().Remove({ guids }).transact();
+  }
+
+  // `index` is the drop slot in the target folder as it is before the move, the way the Library
+  // drops; -1 appends.
+  async function moveNodes(guids, parentGuid, index) {
+    requireGuids(guids, MAX_GUIDS);
+    requireGuid(parentGuid, 'parentGuid');
+    if (!guids.length) return;
+    await PT()
+      .Move({ guids, newParentGuid: parentGuid, newIndex: requireIndex(index) })
+      .transact();
+  }
+
+  // Replaces the tags of a URL as one step: the ones it loses, then the ones it gains. A tag
+  // that differs only in case is added again: tagging renames the tag to the new casing.
+  async function setTags(url, rawTags) {
+    const href = requireUrl(url);
+    const wanted = normalizeTags(rawTags);
+    const current = lazy.PlacesUtils.tagging.getTagsForURI(Services.io.newURI(href));
+    const wantedKeys = new Set(wanted.map((tag) => tag.toLowerCase()));
+    const remove = current.filter((tag) => !wantedKeys.has(tag.toLowerCase()));
+    const add = wanted.filter((tag) => !current.includes(tag));
+    const transactions = [];
+    if (remove.length) transactions.push(PT().Untag({ urls: [href], tags: remove }));
+    if (add.length) transactions.push(PT().Tag({ urls: [href], tags: add }));
+    await transact(transactions, 'bento-set-tags');
+  }
+
+  // Replaces one keyword of the bookmark's URL: `previous` when it is one of them, else adds one.
+  // Places' EditKeyword keeps the replaced keyword's POST data; '' removes `previous`.
+  async function setKeyword(guid, url, rawKeyword, rawPrevious) {
+    requireGuid(guid);
+    const href = requireUrl(url);
+    const keyword = rawKeyword == null ? '' : normalizeKeyword(rawKeyword);
+    let previous =
+      rawPrevious == null ? '' : normalizeKeyword(rawPrevious, MAX_EXISTING_KEYWORD_LENGTH);
+    if (previous) {
+      // EditKeyword moves the new keyword to whatever URL `previous` names, so it must be this one.
+      const entry = await lazy.PlacesUtils.keywords.fetch(previous);
+      if (hrefOf(entry?.url) !== href) previous = '';
+    }
+    if (keyword === previous) return;
+    const params = { guid, keyword };
+    if (previous) params.oldKeyword = previous;
+    await PT().EditKeyword(params).transact();
+  }
+
+  // Undo history entries keep their identity while they move between the undo and redo sides,
+  // so a number per entry names one step.
+  const entryIds = new WeakMap();
+  let nextEntryId = 1;
+
+  function entryId(entry) {
+    if (!entry) return null;
+    if (!entryIds.has(entry)) entryIds.set(entry, nextEntryId++);
+    return entryIds.get(entry);
+  }
+
+  function undoState() {
+    return {
+      canUndo: Boolean(PT().topUndoEntry),
+      canRedo: Boolean(PT().topRedoEntry),
+      undoId: entryId(PT().topUndoEntry),
+    };
+  }
+
+  // --- History of bookmarked pages ---------------------------------------------------------
+
+  function visitOf(row) {
+    const last = row.getResultByName('last_visit_date');
+    return {
+      url: row.getResultByName('url'),
+      visitCount: row.getResultByName('visit_count') ?? 0,
+      lastVisitDate: last ? Math.trunc(last / 1000) : null,
+    };
+  }
+
+  async function getVisits(urls) {
+    const db = await lazy.PlacesUtils.promiseDBConnection();
+    if (urls == null) return (await db.executeCached(VISITS_SQL)).map(visitOf);
+    if (!Array.isArray(urls) || urls.length > MAX_GUIDS) {
+      fail(`urls must be an array of at most ${MAX_GUIDS}`);
+    }
+    if (!urls.length) return [];
+    const rows = await db.executeCached(VISITS_OF_URLS_SQL, { urls: urls.map(requireUrl) });
+    return rows.map(visitOf);
+  }
+
+  // --- Opening -----------------------------------------------------------------------------
+
+  // Firefox's public containers when containers are on, as WebExtension cookie store ids.
+  function containers() {
+    if (!readBoolPref(CONTAINERS_PREF, false)) return [];
+    const service = lazy.ContextualIdentityService;
+    return service.getPublicIdentities().map((identity) => ({
+      cookieStoreId: `firefox-container-${identity.userContextId}`,
+      name: service.getUserContextLabel(identity.userContextId),
+      color: identity.color ?? '',
+      icon: identity.icon ?? '',
+    }));
   }
 
   // --- Favicons ----------------------------------------------------------------------------
@@ -474,7 +566,10 @@
   // first listener and stops with the last.
   const listeners = new Set();
   let watching = false;
-  // Payloads leave in the order Places reported them, also when one waits for a keyword lookup.
+  // Between the restore topics an import rewrites many bookmarks; tools reads the tree again
+  // afterwards, so no per-bookmark lookups are made meanwhile.
+  let restoring = false;
+  // Payloads leave in the order Places reported them, also when one waits for a lookup.
   let queue = Promise.resolve();
 
   const emit = (payload) => {
@@ -491,27 +586,47 @@
       );
   };
 
-  // A keyword change with the keyword's POST data, which the event does not carry.
-  async function withPostData(payload) {
-    try {
-      const entry = await lazy.PlacesUtils.keywords.fetch({
-        keyword: payload.keyword,
-        url: payload.url,
+  // The page's charset, put back from what a removal remembered when an undo finds it gone.
+  async function charsetOnAdd(guid, url) {
+    const { PlacesUtils } = lazy;
+    const page = await PlacesUtils.history.fetch(url, { includeAnnotations: true });
+    let charset = page?.annotations?.get(PlacesUtils.CHARSET_ANNO) ?? null;
+    const remembered = removedCharsets.get(guid);
+    removedCharsets.delete(guid);
+    if (!charset && remembered?.url === url) {
+      await PlacesUtils.history.update({
+        url,
+        annotations: new Map([[PlacesUtils.CHARSET_ANNO, remembered.charset]]),
       });
-      if (entry?.postData) payload.postData = entry.postData;
-    } catch {
-      // Sent without it.
+      charset = remembered.charset;
     }
+    return charset;
+  }
+
+  // What a new or restored node carries beyond what browser.bookmarks reports: its modified time
+  // (an undo restores the old one), and for a bookmark every keyword, the charset and the visits.
+  async function addedOf(event) {
+    const payload = { kind: 'added', guid: event.guid, dateAdded: event.dateAdded };
+    const item = await lazy.PlacesUtils.bookmarks.fetch(event.guid);
+    if (item?.lastModified) payload.lastModified = item.lastModified.getTime();
+    if (event.itemType !== lazy.PlacesUtils.bookmarks.TYPE_BOOKMARK) return payload;
+    payload.url = event.url;
+    payload.keywords = await keywordsOf(event.url);
+    const charset = await charsetOnAdd(event.guid, event.url);
+    if (charset) payload.charset = charset;
+    payload.visitCount = event.visitCount ?? 0;
+    payload.lastVisitDate = event.lastVisitDate ?? null;
     return payload;
   }
 
-  // The keyword of a new bookmark's URL. Sync adds a bookmark with no keyword event for it.
-  async function keywordOfUrl(guid, url) {
-    const entry = await lazy.PlacesUtils.keywords.fetch({ url });
-    if (!entry) return null;
-    const payload = { kind: 'keyword', guid, url, keyword: entry.keyword };
-    if (entry.postData) payload.postData = entry.postData;
-    return payload;
+  // Every keyword of the URL after one of them changed.
+  async function keywordPayload(event) {
+    return {
+      kind: 'keyword',
+      guid: event.guid,
+      url: event.url,
+      keywords: await keywordsOf(event.url),
+    };
   }
 
   // What to send for one Places event. Nothing for the tag bookmarks Places keeps under its tags
@@ -520,13 +635,14 @@
     if (event.isTagging) return [];
     switch (event.type) {
       case 'bookmark-added': {
-        if (event.itemType !== lazy.PlacesUtils.bookmarks.TYPE_BOOKMARK) return [];
+        if (restoring) return [];
         // Sync puts a new bookmark's tags here and sends no tags event for it. No lastModified:
         // creating the bookmark set it.
-        const tags = splitTags(event.tags);
+        const tags =
+          event.itemType === lazy.PlacesUtils.bookmarks.TYPE_BOOKMARK ? splitTags(event.tags) : [];
         return [
           tags.length ? { kind: 'tags', guid: event.guid, url: event.url, tags } : null,
-          keywordOfUrl(event.guid, event.url),
+          addedOf(event),
         ];
       }
       case 'bookmark-guid-changed':
@@ -542,16 +658,8 @@
             lastModified: event.lastModified,
           },
         ];
-      case 'bookmark-keyword-changed': {
-        // '' when the keyword was removed.
-        const payload = {
-          kind: 'keyword',
-          guid: event.guid,
-          url: event.url,
-          keyword: event.keyword,
-        };
-        return [payload.keyword ? withPostData(payload) : payload];
-      }
+      case 'bookmark-keyword-changed':
+        return [keywordPayload(event)];
       case 'favicon-changed':
         return [{ kind: 'favicon', url: event.url }];
       case 'bookmark-time-changed':
@@ -563,6 +671,20 @@
             lastModified: event.lastModified,
           },
         ];
+      case 'page-visited':
+        // Every visit, bookmarked or not; tools keeps those of bookmarked URLs.
+        return [
+          {
+            kind: 'visit',
+            url: event.url,
+            visitCount: event.visitCount,
+            lastVisitDate: event.visitTime,
+          },
+        ];
+      case 'page-removed':
+        return [{ kind: 'visitsChanged', url: event.url }];
+      case 'history-cleared':
+        return [{ kind: 'visitsChanged' }];
       default:
         return [];
     }
@@ -570,12 +692,17 @@
 
   const onPlacesEvents = (events) => {
     let resync = false;
+    let cleared = false;
     for (const event of events) {
       for (const payload of payloadsOf(event)) {
-        // One resync per batch is enough.
+        // One resync, and one history-wide visits change, per batch is enough.
         if (payload?.kind === 'resync') {
           if (resync) continue;
           resync = true;
+        }
+        if (payload?.kind === 'visitsChanged' && !payload.url) {
+          if (cleared) continue;
+          cleared = true;
         }
         send(payload);
       }
@@ -587,7 +714,16 @@
   const restoreObserver = {
     observe(_subject, topic) {
       const phase = RESTORE_TOPICS.get(topic);
-      if (phase) send({ kind: 'restore', phase });
+      if (!phase) return;
+      restoring = phase === 'begin';
+      send({ kind: 'restore', phase });
+    },
+  };
+
+  // Sync sets the pref that shows Mobile Bookmarks.
+  const mobileObserver = {
+    observe() {
+      send({ kind: 'mobile', show: readBoolPref(MOBILE_PREF, false) });
     },
   };
 
@@ -596,13 +732,16 @@
     watching = true;
     lazy.PlacesUtils.observers.addListener(PLACES_EVENT_TYPES, onPlacesEvents);
     for (const topic of RESTORE_TOPICS.keys()) Services.obs.addObserver(restoreObserver, topic);
+    Services.prefs.addObserver(MOBILE_PREF, mobileObserver);
   }
 
   function stopWatching() {
     if (!watching) return;
     watching = false;
+    restoring = false;
     lazy.PlacesUtils.observers.removeListener(PLACES_EVENT_TYPES, onPlacesEvents);
     for (const topic of RESTORE_TOPICS.keys()) Services.obs.removeObserver(restoreObserver, topic);
+    Services.prefs.removeObserver(MOBILE_PREF, mobileObserver);
   }
 
   global.bentoPlaces = class extends ExtensionAPI {
@@ -615,12 +754,19 @@
       return {
         bentoPlaces: {
           // Every node under the root (the four roots and what they hold, never the tags root) as
-          // a flat PlacesNode list, with the default save folder. One database read.
+          // a flat PlacesNode list, with the default save folder and whether Mobile Bookmarks
+          // shows. One database read, plus the keyword cache.
           async getTree() {
             const root = await lazy.PlacesUtils.promiseBookmarksTree(
               lazy.PlacesUtils.bookmarks.rootGuid,
             );
-            return { nodes: flattenTree(root), defaultFolderGuid: await readDefaultFolder() };
+            const nodes = flattenTree(root);
+            await addKeywords(nodes);
+            return {
+              nodes,
+              defaultFolderGuid: await readDefaultFolder(),
+              showMobileRoot: readBoolPref(MOBILE_PREF, false),
+            };
           },
 
           async fetchTags() {
@@ -628,58 +774,115 @@
             return tags.map(({ name, count }) => ({ name, count }));
           },
 
-          // Creates one node, then its tags and keyword. Resolves to its GUID.
-          async insert(info) {
-            return insertNode(info);
+          // { url, visitCount, lastVisitDate } of every bookmarked page with a visit, or of the
+          // listed URLs that have a page. One database read.
+          async getVisits(urls) {
+            return getVisits(urls);
           },
 
-          // Puts a deleted subtree back: GUIDs, indexes, dates, tags and keywords (with their POST
-          // data) as given. The parents of the top-level nodes must exist.
-          async insertTree(nodes) {
-            await restoreNodes(nodes);
+          // Creates one node, with a bookmark's tags and keyword, as one undo step. Resolves to
+          // the GUID Places gave it.
+          async create(info) {
+            return createNode(info);
+          },
+
+          // Creates bookmarks as one undo step; one GUID (or null) per item.
+          async createBookmarks(parentGuid, index, items) {
+            return createBookmarks(parentGuid, index, items);
+          },
+
+          // Title and URL of one node as one undo step. A new URL takes the old one's tags.
+          async edit(guid, changes) {
+            await editNode(guid, changes);
           },
 
           // A folder goes with everything in it.
           async remove(guids) {
-            requireGuids(guids, MAX_GUIDS);
-            if (!guids.length) return;
-            await lazy.PlacesUtils.bookmarks.remove(guids.map((guid) => ({ guid })));
+            await removeNodes(guids);
           },
 
-          // `index` is the drop slot in the target folder as it is before the move, the way the
-          // Library drops; -1 appends. Moving down inside one folder accounts for the removal.
-          async moveToFolder(guids, parentGuid, index) {
-            requireGuids(guids, MAX_GUIDS);
-            requireGuid(parentGuid, 'parentGuid');
-            if (!Number.isInteger(index) || index < -1)
-              fail('index must be -1 or a non-negative integer');
-            if (!guids.length) return;
-            await lazy.PlacesUtils.bookmarks.moveToFolder(guids, parentGuid, index);
+          async move(guids, parentGuid, index) {
+            await moveNodes(guids, parentGuid, index);
           },
 
-          // Children listed come first, in that order; any not listed follow in their order.
-          async reorder(parentGuid, guids) {
-            requireGuid(parentGuid, 'parentGuid');
-            requireGuids(guids, MAX_REORDER_GUIDS);
-            if (!guids.length) return;
-            await lazy.PlacesUtils.bookmarks.reorder(parentGuid, guids);
+          // Firefox's Sort by Name of one folder.
+          async sortByName(guid) {
+            requireGuid(guid);
+            await PT().SortByName({ guid }).transact();
           },
 
           async setTags(url, tags) {
             await setTags(url, tags);
           },
 
-          // null removes the URL's keyword. A keyword another URL had moves to this one.
-          // `previous` is the keyword the manager shows, the one replaced. Callers pass all three
-          // arguments: with two, the schema would match the keyword to the later optional
-          // `previous`.
-          async setKeyword(url, keyword, previous) {
-            await setKeyword(url, keyword, previous);
+          // Every listed URL must be bookmarked: Places makes a bookmark for one that is not.
+          async tag(urls, tags) {
+            await PT()
+              .Tag({ urls: requireUrls(urls), tags: normalizeTags(tags, { allowEmpty: false }) })
+              .transact();
           },
 
-          // { tags, keyword (null for none), postData? } of a URL as Places holds them now.
+          async untag(urls, tags) {
+            await PT()
+              .Untag({ urls: requireUrls(urls), tags: normalizeTags(tags, { allowEmpty: false }) })
+              .transact();
+          },
+
+          // A name another tag has merges the two.
+          async renameTag(from, to) {
+            const oldTag = normalizeTag(from);
+            const tag = normalizeTag(to);
+            if (oldTag === tag) return;
+            await PT().RenameTag({ oldTag, tag }).transact();
+          },
+
+          // `keyword` null removes `previous`. Callers pass all four arguments: with fewer, the
+          // schema would match a later optional parameter instead.
+          async setKeyword(guid, url, keyword, previous) {
+            await setKeyword(guid, url, keyword, previous);
+          },
+
+          // Undoes the top step. With `expectId`, only while that step is the top one. Resolves to
+          // whether a step was undone.
+          async undo(expectId) {
+            const top = PT().topUndoEntry;
+            if (!top || (expectId != null && entryId(top) !== expectId)) return false;
+            await PT().undo();
+            return true;
+          },
+
+          async redo() {
+            if (!PT().topRedoEntry) return false;
+            await PT().redo();
+            return true;
+          },
+
+          // { canUndo, canRedo, undoId }: undoId names the top undo step, null without one.
+          async getUndoState() {
+            return undoState();
+          },
+
+          // { tags, keywords, charset? } of a URL as Places holds them now.
           async fetchUrlMeta(url) {
-            return fetchUrlMeta(url);
+            const href = requireUrl(url);
+            const meta = {
+              tags: lazy.PlacesUtils.tagging.getTagsForURI(Services.io.newURI(href)),
+              keywords: await keywordsOf(href),
+            };
+            const page = await lazy.PlacesUtils.history.fetch(href, { includeAnnotations: true });
+            const charset = page?.annotations?.get(lazy.PlacesUtils.CHARSET_ANNO);
+            if (charset) meta.charset = charset;
+            return meta;
+          },
+
+          // { warnOnOpen, maxOpenBeforeWarn, containers }: Firefox's open-many prompt prefs and
+          // its containers (empty while containers are off).
+          async getOpenOptions() {
+            return {
+              warnOnOpen: readBoolPref(WARN_ON_OPEN_PREF, true),
+              maxOpenBeforeWarn: readIntPref(MAX_OPEN_PREF, 15),
+              containers: containers(),
+            };
           },
 
           async getDefaultFolder() {
@@ -695,9 +898,8 @@
             return getFavicons(urls, width);
           },
 
-          // Fires { kind: 'tags' | 'keyword' | 'favicon' | 'time' | 'restore' | 'resync', ... }
-          // for the changes browser.bookmarks does not report, in the order Places reported them.
-          // Places listeners exist only while the extension listens.
+          // Fires { kind, ... } for the changes browser.bookmarks does not report, in the order
+          // Places reported them. Places listeners exist only while the extension listens.
           onChanged: new ExtensionCommon.EventManager({
             context,
             name: 'bentoPlaces.onChanged',

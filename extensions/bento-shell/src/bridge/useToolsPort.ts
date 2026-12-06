@@ -117,6 +117,7 @@ const FAMILY_BY_EVENT: Partial<Record<Event['type'], ToolsFamily>> = {
   'bookmarks/snapshot': 'bookmarks',
   'bookmarks/changed': 'bookmarks',
   'bookmarks/favicons': 'bookmarks',
+  'bookmarks/openPrepared': 'bookmarks',
   'privacy/snapshot': 'privacy',
   'searchEngines/snapshot': 'searchEngines',
   'addrbar/results': 'addrbar',
@@ -584,6 +585,9 @@ function ensureConnection(): void {
         return;
       case 'bookmarks/favicons':
         useBookmarksStore.getState().applyFavicons(event.entries);
+        return;
+      case 'bookmarks/openPrepared':
+        useBookmarksStore.getState().applyOpenPrepared(event.prepared);
         return;
       case 'externalMerge/sources':
         useExternalMergeStore.getState().applySources(event, state.windowId);

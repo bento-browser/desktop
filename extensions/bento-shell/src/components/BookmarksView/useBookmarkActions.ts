@@ -1,7 +1,8 @@
 // What the view's menus, keys, inspector and drops do: each one is a `bookmarks/*` action handed to
 // `send`. There is no optimistic state, so a rejected action leaves the screen as it was, and what
 // should follow a change (select the folder just created and rename it, scroll to the bookmark
-// just saved) waits for the client GUID it sent to show in the mirror (followups.ts). The mirror
+// just saved) waits for tools to say which GUIDs Places gave the request id it sent, and for those
+// nodes to show in the mirror (followups.ts, `createdGuids`). The mirror
 // is read through a ref, so the handlers stay the same objects between renders. A selection has no
 // size limit but an action does (`BOOKMARK_LIMITS`), so a bulk move, delete or save is sent as
 // several actions; tools runs its writes one after another, in the order they arrive.
@@ -10,13 +11,13 @@ import { useMemo } from 'react';
 import type { RefObject } from 'react';
 import { BOOKMARK_LIMITS, type PlacesNode } from '@shared/protocol';
 
-import { newPlacesGuid } from '../../state/bookmarks';
+import { createdGuids, newPlacesGuid } from '../../state/bookmarks';
 import { exists, type Followup } from './followups';
 import type { MenuHandlers } from './menuEntries';
 import { isPlaceQuery, withTag } from './model';
 import type { InspectorHandlers } from './Inspector';
 import type { UndoToast } from './UndoToasts';
-import { captureForRestore, deletedToast, restoreAction, restoredTops } from './undo';
+import { captureForRestore, deletedToast, restoredTops } from './undo';
 import type { BookmarksAction, BookmarksMirror } from './types';
 
 /** What the actions ask of the view: the parts of its state they change. */
@@ -74,22 +75,22 @@ export function useBookmarkActions({
     const saveTabs = (parentGuid: string, index: number | null, tabIds: readonly number[]) => {
       const runs = runsOf(tabIds, BOOKMARK_LIMITS.saveTabs).map((ids) => ({
         tabIds: ids,
-        guids: ids.map(() => newPlacesGuid()),
+        requestId: newPlacesGuid(),
       }));
-      const guids = runs.flatMap((run) => run.guids);
       let selectedFor: BookmarksMirror | null = null;
       const selectSaved = () => {
-        // Once per mirror update, however many of the bookmarks it brought.
+        // Once per mirror update, however many of the runs it brought.
         if (mirror() === selectedFor) return;
         selectedFor = mirror();
-        const saved = guids.filter((guid) => mirror().nodes.has(guid));
+        const saved = runs.flatMap((run) => createdGuids(mirror(), run.requestId) ?? []);
         ui.select(saved);
         if (saved[0]) ui.reveal(saved[0]);
       };
-      // One follow-up per bookmark, because tools inserts them one at a time and the mirror shows
-      // them over several updates: each arrival selects everything saved so far, so the last
-      // selects them all. A skipped tab's bookmark never shows, and its follow-up never runs.
-      for (const guid of guids) follow(exists([guid]), selectSaved);
+      // One follow-up per run: each arrival selects everything saved so far, so the last selects
+      // them all. A run whose tabs were all skipped selects nothing.
+      for (const run of runs) {
+        follow((data) => createdGuids(data, run.requestId) !== null, selectSaved);
+      }
       // Appended runs go in order. At a slot the later runs go first, all at that index, because a
       // skipped tab takes no slot and the next run's index cannot be known.
       for (const run of index === null ? runs : [...runs].reverse()) {
@@ -133,21 +134,24 @@ export function useBookmarkActions({
         // The nodes are gone from the mirror once the removal shows, so copy them first.
         const captured = captureForRestore(mirror(), guids);
         if (captured.length === 0) return;
-        const undo = restoreAction(captured);
         const tops = restoredTops(captured);
-        for (const run of runsOf(tops, BOOKMARK_LIMITS.guids)) {
-          send({ type: 'bookmarks/remove', guids: run });
+        const runs = runsOf(tops, BOOKMARK_LIMITS.guids);
+        // One removal is one step of Firefox's undo stack; the toast's Undo undoes that step while
+        // it is still the top one. A removal sent as several runs has no Undo.
+        const requestId = runs.length === 1 ? newPlacesGuid() : undefined;
+        for (const run of runs) {
+          send({ type: 'bookmarks/remove', guids: run, ...(requestId ? { requestId } : {}) });
         }
         ui.toast({
           ...deletedToast(captured),
-          ...(undo
+          ...(requestId
             ? {
                 onUndo: () => {
                   follow(exists(tops), () => {
                     ui.select(tops);
                     ui.reveal(tops[0]!);
                   });
-                  send(undo);
+                  send({ type: 'bookmarks/undo', requestId });
                 },
               }
             : {}),
@@ -158,15 +162,20 @@ export function useBookmarkActions({
           ui.createBookmark(parentGuid);
           return;
         }
-        const guid = newPlacesGuid();
-        follow(exists([guid]), () => {
-          ui.select([guid]);
-          ui.reveal(guid);
-          if (kind === 'folder') ui.rename(guid);
-        });
+        const requestId = newPlacesGuid();
+        follow(
+          (data) => createdGuids(data, requestId) !== null,
+          () => {
+            const [guid] = createdGuids(mirror(), requestId) ?? [];
+            if (!guid) return;
+            ui.select([guid]);
+            ui.reveal(guid);
+            if (kind === 'folder') ui.rename(guid);
+          },
+        );
         send({
           type: 'bookmarks/create',
-          guid,
+          requestId,
           parentGuid,
           nodeType: kind,
           ...(kind === 'folder' ? { title: 'New folder' } : {}),
@@ -203,14 +212,19 @@ export function useBookmarkActions({
         }
       },
       createBookmark: ({ parentGuid, title, url, tags }) => {
-        const guid = newPlacesGuid();
-        follow(exists([guid]), () => {
-          ui.select([guid]);
-          ui.reveal(guid);
-        });
+        const requestId = newPlacesGuid();
+        follow(
+          (data) => createdGuids(data, requestId) !== null,
+          () => {
+            const [guid] = createdGuids(mirror(), requestId) ?? [];
+            if (!guid) return;
+            ui.select([guid]);
+            ui.reveal(guid);
+          },
+        );
         send({
           type: 'bookmarks/create',
-          guid,
+          requestId,
           parentGuid,
           nodeType: 'bookmark',
           title,

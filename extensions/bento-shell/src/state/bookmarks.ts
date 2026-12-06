@@ -2,21 +2,28 @@
 // pattern). Tools is the only writer: the Bookmarks view dispatches `bookmarks/*` actions, tools
 // writes to Places, and the bridge hands the answers to the setters below: `apply` for a full
 // `bookmarks/snapshot`, `applyChange` for a live `bookmarks/changed` delta, `applyFavicons` for
-// `bookmarks/favicons`. There is no other setter on purpose. A direct edit here would put the view
-// ahead of what Firefox stores.
+// `bookmarks/favicons`, `applyOpenPrepared` for `bookmarks/openPrepared`. There is no other setter
+// on purpose. A direct edit here would put the view ahead of what Firefox stores.
 //
 // The snapshot is null until the first one arrives. Tools sends it to the documents of regular
 // windows only, so a private window's mirror stays null.
 //
-// `nodes`, `children`, `byUrl` and `tags` are the data; `snapshot` carries the rest (`status`,
-// `roots`, `defaultFolderGuid`, `savedPanelsFolderGuid`, `viewMode`) and is kept current, nodes and
-// tags included, so it can be read like a full snapshot. Maps and arrays are replaced, never edited
-// in place, so a selector that returns one stays stable between changes.
+// `nodes`, `children`, `byUrl`, `tags`, `visits` and `created` are the data; `snapshot` carries the
+// rest (`status`, `roots`, `defaultFolderGuid`, `savedPanelsFolderGuid`, `viewMode`, `sort`,
+// `showMobileRoot`, `undo`) and is kept current, nodes, tags and visits included, so it can be read
+// like a full snapshot. Maps and arrays are replaced, never edited in place, so a selector that
+// returns one stays stable between changes.
+//
+// Places chooses the GUID of a new node. A create or save sends a request id (`newPlacesGuid()`),
+// and tools answers which GUIDs it got in `BookmarksChange.created`; `createdGuids` and
+// `resolveGuid` turn a request id into those GUIDs once the nodes are in the mirror.
 
 import { create } from 'zustand';
 import type {
   BookmarkFavicon,
+  BookmarkVisit,
   BookmarksChange,
+  BookmarksOpenPrepared,
   BookmarksSnapshot,
   PlacesNode,
   PlacesTag,
@@ -28,6 +35,9 @@ export interface BookmarksData {
   children: ReadonlyMap<string, readonly string[]>;
   /** GUIDs of the bookmarks at each `urlKey`. */
   byUrl: ReadonlyMap<string, readonly string[]>;
+  /** The GUIDs Places gave the nodes of each recent request, by request id; null where a request
+   * created nothing (a skipped tab). */
+  created?: ReadonlyMap<string, readonly (string | null)[]>;
 }
 
 interface BookmarksState extends BookmarksData {
@@ -35,12 +45,19 @@ interface BookmarksState extends BookmarksData {
   nodes: Map<string, PlacesNode>;
   children: Map<string, string[]>;
   byUrl: Map<string, string[]>;
+  created: Map<string, readonly (string | null)[]>;
   tags: PlacesTag[];
+  /** The history of bookmarked URLs, by URL as tools sends it (the node's `url`). Only URLs with
+   * a visit are present. */
+  visits: Map<string, BookmarkVisit>;
   /** Page URL to a data URI, or null when Firefox has no icon for it. */
   favicons: Map<string, string | null>;
+  /** The latest answer to `bookmarks/prepareOpen`; match its `requestId`. */
+  openPrepared: BookmarksOpenPrepared | null;
   apply: (snapshot: BookmarksSnapshot) => void;
   applyChange: (change: BookmarksChange) => void;
   applyFavicons: (entries: readonly BookmarkFavicon[]) => void;
+  applyOpenPrepared: (prepared: BookmarksOpenPrepared) => void;
 }
 
 /**
@@ -56,8 +73,8 @@ export function urlKey(url: string | null | undefined): string | null {
   }
 }
 
-/** A client-side Places GUID: 9 random bytes as base64url, which is 12 characters. A create or a
- * save can carry one so the view can act on the new node before tools answers. */
+/** 9 random bytes as base64url, which is 12 characters: the shape of a Places GUID, used as the
+ * request id of a create or save (and of a removal the view may undo). */
 export function newPlacesGuid(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(9));
   return btoa(String.fromCharCode(...bytes))
@@ -172,28 +189,76 @@ function edit(current: Indexes, change: BookmarksChange): Indexes {
 // --- The store ----------------------------------------------------------------------------------
 
 const EMPTY: Indexes = { nodes: new Map(), children: new Map(), byUrl: new Map() };
+/** Requests whose created GUIDs are kept, oldest dropped first. */
+const MAX_CREATED = 100;
+
+const hasVisit = (visit: BookmarkVisit) => visit.visitCount > 0 || visit.lastVisitDate !== null;
+
+function withVisits(
+  current: ReadonlyMap<string, BookmarkVisit>,
+  entries: readonly BookmarkVisit[],
+): Map<string, BookmarkVisit> {
+  const visits = new Map(current);
+  for (const visit of entries) {
+    if (hasVisit(visit)) visits.set(visit.url, visit);
+    else visits.delete(visit.url);
+  }
+  return visits;
+}
+
+function withCreated(
+  current: ReadonlyMap<string, readonly (string | null)[]>,
+  change: BookmarksChange,
+): Map<string, readonly (string | null)[]> {
+  const created = new Map(current);
+  for (const { requestId, guids } of change.created ?? []) {
+    created.delete(requestId);
+    created.set(requestId, guids);
+  }
+  for (const requestId of created.keys()) {
+    if (created.size <= MAX_CREATED) break;
+    created.delete(requestId);
+  }
+  return created;
+}
 
 export const useBookmarksStore = create<BookmarksState>((set) => ({
   snapshot: null,
   ...EMPTY,
+  created: new Map(),
   tags: [],
+  visits: new Map(),
   favicons: new Map(),
-  apply: (snapshot) => set({ snapshot, ...build(snapshot.nodes), tags: snapshot.tags }),
+  openPrepared: null,
+  apply: (snapshot) =>
+    set({
+      snapshot,
+      ...build(snapshot.nodes),
+      tags: snapshot.tags,
+      visits: withVisits(new Map(), snapshot.visits),
+    }),
   applyChange: (change) =>
     set((state) => {
       // A delta can only follow the snapshot it patches.
       if (!state.snapshot) return state;
       const edited = change.upserts?.length || change.removed?.length ? edit(state, change) : null;
       const tags = change.tags ?? state.tags;
+      const visits = change.visits?.length ? withVisits(state.visits, change.visits) : state.visits;
       return {
         ...edited,
         tags,
+        visits,
+        ...(change.created?.length ? { created: withCreated(state.created, change) } : {}),
         snapshot: {
           ...state.snapshot,
           nodes: edited ? [...edited.nodes.values()] : state.snapshot.nodes,
           tags,
+          visits: visits === state.visits ? state.snapshot.visits : [...visits.values()],
           defaultFolderGuid: change.defaultFolderGuid ?? state.snapshot.defaultFolderGuid,
           viewMode: change.viewMode ?? state.snapshot.viewMode,
+          sort: change.sort ?? state.snapshot.sort,
+          showMobileRoot: change.showMobileRoot ?? state.snapshot.showMobileRoot,
+          undo: change.undo ?? state.snapshot.undo,
         },
       };
     }),
@@ -204,6 +269,7 @@ export const useBookmarksStore = create<BookmarksState>((set) => ({
       for (const { url, dataUrl } of entries) favicons.set(url, dataUrl);
       return { favicons };
     }),
+  applyOpenPrepared: (openPrepared) => set({ openPrepared }),
 }));
 
 // --- Selectors ----------------------------------------------------------------------------------
@@ -251,6 +317,21 @@ export function pathOf(state: BookmarksData, guid: string): PlacesNode[] {
   }
   byGuid.set(guid, path);
   return path;
+}
+
+/** The GUIDs a request created, in request order without the slots that created nothing, once
+ * tools has answered and every one of them is in the mirror; null before. */
+export function createdGuids(data: BookmarksData, requestId: string): string[] | null {
+  const guids = data.created?.get(requestId);
+  if (!guids) return null;
+  const made = guids.filter((guid): guid is string => guid !== null);
+  return made.every((guid) => data.nodes.has(guid)) ? made : null;
+}
+
+/** The GUID `id` stands for: the first node a request with that id created, once it is in the
+ * mirror, else `id` itself (a GUID, or a request still on its way). */
+export function resolveGuid(data: BookmarksData, id: string): string {
+  return createdGuids(data, id)?.[0] ?? id;
 }
 
 const byUrlCache = new WeakMap<readonly string[], PlacesNode[]>();

@@ -1,26 +1,57 @@
-import type { BookmarkFavicon, PlacesNode, PlacesNodeType, PlacesTag } from '@shared/protocol';
+import type {
+  BookmarkContainer,
+  BookmarkFavicon,
+  BookmarkVisit,
+  PlacesKeyword,
+  PlacesNode,
+  PlacesNodeType,
+  PlacesTag,
+} from '@shared/protocol';
 
 /**
  * What `browser.bentoPlaces.onChanged` reports, in the order Places reported it: the changes
- * `browser.bookmarks` does not (tags, keywords, favicons, explicit time changes), the start and end
- * of an import or restore, and `resync` when Sync gave an item a new GUID. `keyword` is '' when a
- * keyword was removed, and `postData` is the keyword's POST data when it has any. A tags change
- * without `lastModified` comes from a bookmark's creation (Sync puts the tags there).
+ * `browser.bookmarks` does not (tags, keywords, favicons, explicit time changes, visits), what a
+ * new or restored node carries (`added`), the start and end of an import or restore, `resync`
+ * when Sync gave an item a new GUID, and `mobile` when Sync sets whether Mobile Bookmarks shows.
+ * A tags change without `lastModified` comes from a bookmark's creation (Sync puts the tags there).
+ * `visit` is sent for every page, bookmarked or not; `visitsChanged` without a URL means the whole
+ * history changed.
  */
 export type PlacesChangeEvent =
   | { kind: 'tags'; guid: string; url: string; tags: string[]; lastModified?: number }
-  | { kind: 'keyword'; guid: string; url: string; keyword: string; postData?: string }
+  | { kind: 'keyword'; guid: string; url: string; keywords: PlacesKeyword[] }
+  | {
+      kind: 'added';
+      guid: string;
+      dateAdded: number;
+      lastModified?: number;
+      /** The rest is for bookmarks only. */
+      url?: string;
+      keywords?: PlacesKeyword[];
+      charset?: string;
+      visitCount?: number;
+      lastVisitDate?: number | null;
+    }
   | { kind: 'favicon'; url: string }
   | { kind: 'time'; guid: string; dateAdded: number; lastModified: number }
   | { kind: 'restore'; phase: 'begin' | 'success' | 'failed' }
-  | { kind: 'resync' };
+  | { kind: 'resync' }
+  | { kind: 'visit'; url: string; visitCount: number; lastVisitDate: number }
+  | { kind: 'visitsChanged'; url?: string }
+  | { kind: 'mobile'; show: boolean };
 
-/** The tags and keyword of a URL as Places holds them (`fetchUrlMeta`). */
+/** The tags, keywords and charset of a URL as Places holds them (`fetchUrlMeta`). */
 export interface PlacesUrlMeta {
   tags: string[];
-  /** null when the URL has none. */
-  keyword: string | null;
-  postData?: string;
+  keywords: PlacesKeyword[];
+  charset?: string;
+}
+
+/** Where Firefox's shared undo stack stands. `undoId` names the top undo step. */
+export interface PlacesUndoState {
+  canUndo: boolean;
+  canRedo: boolean;
+  undoId: number | null;
 }
 
 declare global {
@@ -28,18 +59,22 @@ declare global {
     /**
      * Firefox's bookmarks (Places) for what the WebExtension `bookmarks` API lacks
      * (experiments/bento-places). GUIDs are the ids; every call rejects with a message on bad
-     * input or a Places failure.
+     * input or a Places failure. Every write is one step of Firefox's shared undo stack.
      */
     const bentoPlaces: {
-      /** Every node under `root________` (never the tags root), flat, plus the default save folder. */
-      getTree(): Promise<{ nodes: PlacesNode[]; defaultFolderGuid: string }>;
+      /** Every node under `root________` (never the tags root), flat, with every keyword, plus the
+       * default save folder and whether Mobile Bookmarks shows. */
+      getTree(): Promise<{
+        nodes: PlacesNode[];
+        defaultFolderGuid: string;
+        showMobileRoot: boolean;
+      }>;
       fetchTags(): Promise<PlacesTag[]>;
-      /**
-       * Creates a bookmark, folder or separator, then applies `tags` and `keyword` to a bookmark.
-       * Resolves to the new GUID.
-       */
-      insert(info: {
-        guid?: string;
+      /** Every bookmarked page with a visit (null), or the listed URLs that have a page. */
+      getVisits(urls: string[] | null): Promise<BookmarkVisit[]>;
+      /** Creates a bookmark, folder or separator, with a bookmark's tags and keyword. Resolves to
+       * the GUID Places gave it. */
+      create(info: {
         parentGuid: string;
         index?: number;
         type: PlacesNodeType;
@@ -48,25 +83,43 @@ declare global {
         tags?: string[];
         keyword?: string;
       }): Promise<string>;
-      /**
-       * Puts a removed subtree back with its GUIDs, indexes, dates, tags and keywords (with their
-       * POST data). The parents of the nodes whose own parent is not in the list must exist.
-       */
-      insertTree(nodes: PlacesNode[]): Promise<void>;
-      /** Folders go with their subtree. Roots are refused. */
+      /** Bookmarks in one folder from `index` on (-1 appends); one GUID or null per item. */
+      createBookmarks(
+        parentGuid: string,
+        index: number,
+        items: { title: string; url: string }[],
+      ): Promise<(string | null)[]>;
+      edit(guid: string, changes: { title?: string; url?: string }): Promise<void>;
+      /** Folders go with their subtree. */
       remove(guids: string[]): Promise<void>;
       /** `index` is the drop slot in the folder before the move; -1 appends. */
-      moveToFolder(guids: string[], parentGuid: string, index: number): Promise<void>;
-      /** Listed children first, in that order; the others after, in their order. */
-      reorder(parentGuid: string, guids: string[]): Promise<void>;
+      move(guids: string[], parentGuid: string, index: number): Promise<void>;
+      sortByName(guid: string): Promise<void>;
       /** Replaces the tags of every bookmark of `url`. */
       setTags(url: string, tags: string[]): Promise<void>;
-      /** `null` removes the keyword of `url`. `previous` is the keyword the manager shows, the one
-       * replaced (the URL's first when it names none); a new keyword keeps its POST data. Always
-       * pass all three: with two, the schema's optional matching makes `keyword` the `previous`. */
-      setKeyword(url: string, keyword: string | null, previous: string | null): Promise<void>;
-      /** The tags and keyword `url` has now; a bookmark whose URL changed takes them. */
+      /** Every URL must be bookmarked: Places creates a bookmark for one that is not. */
+      tag(urls: string[], tags: string[]): Promise<void>;
+      untag(urls: string[], tags: string[]): Promise<void>;
+      renameTag(from: string, to: string): Promise<void>;
+      /** Replaces `previous` (when it is a keyword of `url`) with `keyword`; null removes it.
+       * Always pass all four: with fewer, the schema's optional matching shifts them. */
+      setKeyword(
+        guid: string,
+        url: string,
+        keyword: string | null,
+        previous: string | null,
+      ): Promise<void>;
+      /** Undoes the top step, only while it is `expectId` when that is given. */
+      undo(expectId: number | null): Promise<boolean>;
+      redo(): Promise<boolean>;
+      getUndoState(): Promise<PlacesUndoState>;
+      /** The tags, keywords and charset `url` has now; a bookmark whose URL changed takes them. */
       fetchUrlMeta(url: string): Promise<PlacesUrlMeta>;
+      getOpenOptions(): Promise<{
+        warnOnOpen: boolean;
+        maxOpenBeforeWarn: number;
+        containers: BookmarkContainer[];
+      }>;
       /** The folder new saves go to: `browser.bookmarks.defaultLocation` as Firefox reads it. */
       getDefaultFolder(): Promise<string>;
       setDefaultFolder(guid: string): Promise<void>;
