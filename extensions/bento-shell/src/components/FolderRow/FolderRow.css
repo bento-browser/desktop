@@ -23,8 +23,15 @@
       opacity var(--muxui-semantic-motion-reveal-transition);
   }
 
-  /* No plain :hover fill: TabList's sliding hover highlight paints it behind
-     the row. The drop-target state below paints over that highlight. */
+  /* Hover fill: the same instant image layer as TabRow.css (no transitioned
+     property changes on hover). Not on the drag source, a drop target (its own
+     drag-only :hover rule below, which still fades background-color) or during
+     the sidebar's rail transition. */
+  :root:not([data-bento-rail-transition])
+    .bento-folder-row:not(.bento-folder-row--dragging, .bento-folder-row--drop-target):hover {
+    background-image: linear-gradient(var(--bento-surface-hover), var(--bento-surface-hover));
+  }
+
   .bento-folder-row--dragging {
     opacity: 0.4;
   }

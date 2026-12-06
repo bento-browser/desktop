@@ -5,7 +5,6 @@ import certificateWarning from './assets/tab-state-certificate-warning.svg?no-in
 import crashed from './assets/tab-state-crashed.svg?no-inline';
 import defaultIcon from './assets/tab-state-default.svg?no-inline';
 import internalSettings from './assets/tab-state-internal-settings.svg?no-inline';
-import sleeping from './assets/tab-state-sleeping.svg?no-inline';
 import unavailable from './assets/tab-state-unavailable.svg?no-inline';
 import { TAB_STATES, type TabState } from './tabState';
 
@@ -15,7 +14,6 @@ const ICONS: Record<TabState, string> = {
   'certificate-warning': certificateWarning,
   blocked,
   crashed,
-  sleeping,
   'internal-settings': internalSettings,
 };
 

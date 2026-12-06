@@ -15,11 +15,7 @@ import { useTabFoldersStore, useWorkspaceFolders } from '../../state/tabFolders'
 import { TabRow } from '../TabRow/TabRow';
 import { FolderRow } from '../FolderRow/FolderRow';
 import { TabListSkeleton } from './TabListSkeleton';
-import {
-  rowHighlightProps,
-  useActionHoverHighlight,
-  useRowHoverHighlight,
-} from './useHoverHighlight';
+import { useActionHoverHighlight } from './useHoverHighlight';
 import {
   buildDisplayRows,
   displayRowsLayoutKey,
@@ -355,11 +351,10 @@ function TabListPane({
   // target so the indicator hides.
   const [dropSlot, setDropSlot] = useState<number | null>(null);
   const [folderDropTargetId, setFolderDropTargetId] = useState<string | null>(null);
-  // Sliding hover highlights (see useHoverHighlight): one for the rows, one for
-  // the New and Search buttons. Both are hidden for the whole drag; the action
-  // one also while the search field covers the buttons.
+  // Sliding hover highlight for the New and Search buttons (see useHoverHighlight).
+  // Hidden for the whole drag and while the search field covers the buttons. Tab
+  // and folder rows paint their own hover fill (TabRow.css, FolderRow.css).
   const dragging = dragSourceId !== null || dragFolderId !== null;
-  const hoverHighlightRef = useRowHoverHighlight(viewportRef, dragging);
   const actionBarRef = useRef<HTMLDivElement>(null);
   const actionHighlightRef = useActionHoverHighlight(
     actionBarRef,
@@ -1184,15 +1179,6 @@ function TabListPane({
           }
           style={viewportStyle}
         >
-          {/* Painted behind the rows (earlier in DOM order); positioned by
-              useRowHoverHighlight. Absent while search replaces the rows. */}
-          {!searchFiltering && (
-            <div
-              ref={hoverHighlightRef}
-              className="bento-tab-list__hover-highlight"
-              aria-hidden="true"
-            />
-          )}
           {dropSlot !== null && (dragSourceId !== null || dragFolderId !== null) && (
             <div
               className="bento-tab-list__drop-indicator"
@@ -1212,7 +1198,6 @@ function TabListPane({
                     key={rowKey(row)}
                     className="bento-tab-list__row"
                     style={{ transform: `translateY(${vi.start}px)`, height: `${rowHeight}px` }}
-                    {...rowHighlightProps(vi.start)}
                   >
                     <FolderRow
                       folder={folder}
@@ -1236,7 +1221,6 @@ function TabListPane({
                   key={rowKey(row)}
                   className="bento-tab-list__row"
                   style={{ transform: `translateY(${vi.start}px)`, height: `${rowHeight}px` }}
-                  {...rowHighlightProps(vi.start, { indented, inert: removing.has(id) })}
                 >
                   <TabRow
                     id={id}

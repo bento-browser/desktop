@@ -87,7 +87,7 @@
     & .bento-workspace-switcher__trigger::before {
       box-shadow: var(--muxui-button-shadow);
     }
-    & :is(.bento-tab-list__hover-highlight, .bento-tab-list__action-highlight) {
+    & .bento-tab-list__action-highlight {
       visibility: hidden;
     }
     &

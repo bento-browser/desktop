@@ -987,7 +987,8 @@ match wins:
 
 1. `pageError === 'crashed'`: `crashed`.
 2. `loading`: no state (the Mux progress circle stays, with no tint).
-3. `discarded`: `sleeping`.
+3. `discarded`: no state when it has a favicon (the favicon shows, faded and grayscale), else
+   `default`.
 4. Any other `pageError` (`unavailable`, `certificate-warning`, `blocked`): that state.
 5. `about:config` or `about:preferences`, with any `#section` or query:
    `internal-settings`.
@@ -998,7 +999,8 @@ match wins:
 `unavailable`, `certificate-warning`, `blocked`, `crashed` and `internal-settings`.
 `customTabStateIconsEnabled` controls only `TabStateIcon`, which replaces the favicon
 slot for any state. With custom icons off, the loading indicator, real favicon and
-placeholder branch is today's. Actual discarded styling and loading/sleeping titles
+placeholder branch is today's. A sleeping (discarded) tab's favicon or `default` icon is faded
+(`--bento-tab-row-sleeping-favicon-opacity`) and grayscale; loading and sleeping titles
 remain tools-driven.
 
 `pageError` is read by `bento-tools` from the document the tab's browser shows (the
@@ -1017,7 +1019,7 @@ and `TabRow.test.tsx`).
 Quiet status backgrounds are `color-mix` of one Mux color token at 10% in light mode
 and 14% in resolved dark mode (`--bento-tab-row-state-tint`). They sit at one-class
 specificity before the active and selected rules, which therefore win. Default and
-sleeping are untinted.
+sleeping tabs are untinted.
 
 The state icons are the SVG masters in `components/TabRow/assets/`. `TabStateIcon`
 imports them with `?no-inline`, so the ordinary build emits each as

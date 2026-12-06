@@ -410,13 +410,15 @@ it.
 The current tab is highlighted with the active workspace accent color and its
 contrast foreground so it stands apart from neutral hover and multi-selection
 states.
-Hovering a tab or folder row in the sidebar list shows one neutral highlight
-that glides from row to row and fades out when the pointer leaves the list. It
-is hidden while dragging a row and does not slide when the user has asked the
-system to reduce motion. The New and Search buttons above the list share that
-look with their own highlight, which glides between the two buttons and stays
-inside the action bar (in the rail, between the New and Search squares); moving into
-the list fades it out as the row highlight fades in. It is hidden while Search is open.
+Hovering a tab or folder row in the sidebar list fills that row with a neutral
+highlight, shows its buttons and shortens its title to make room for them, all at
+once as the pointer enters, and clears them as soon as it leaves, with no fade.
+A status or multi-selection tint stays visible under the hover, and a row being
+dragged shows none. The New and Search buttons above the list share that look with
+their own highlight, which glides between the two buttons and stays inside the
+action bar (in the rail, between the New and Search squares), and fades out when
+the pointer moves into the list. It is hidden while Search is open and does not
+slide when the user has asked the system to reduce motion.
 When a regular sidebar tab is playing audio, the row shows a speaker button
 before the favicon. Clicking it mutes the tab; muted media tabs keep the button
 so the user can unmute them from the sidebar.
@@ -440,16 +442,18 @@ or a restored session. The pinned tab that was selected at quit and pinned tabs 
 as panels in the workspace load at launch. If Firefox's restore-on-demand
 settings for pinned tabs are turned off, pinned tabs load at launch and none is
 shown as unloaded.
-A sidebar tab keeps its website favicon. When there is none to show, or the tab is
+A sidebar tab keeps its website favicon. A sleeping (unloaded) tab keeps it too, faded
+and in grayscale, with a dimmed title; without a favicon it shows the Default icon, faded
+and in grayscale. When there is no favicon to show, or the tab is
 in one of these states, its row shows a state icon instead and, for the failures, a
-faint status background: Default (the page has no favicon), Sleeping (unloaded), Unavailable
+faint status background: Default (the page has no favicon), Unavailable
 (a site that cannot be reached, including an HTTPS-Only error page), Certificate
 warning, Blocked (a site blocked by Safe Browsing, parental controls or an organization's
 policy), Crashed (the tab has crashed or Firefox requires a browser restart, until it
 is reloaded or restored) and
 Internal settings (`about:config` and `about:preferences`,
 whatever the section). Unavailable, Certificate warning, Blocked, Crashed and Internal
-settings tint the row; Default and Sleeping do not, and the current and selected
+settings tint the row; Default and sleeping tabs do not, and the current and selected
 tab fills cover a tint. A loading tab normally keeps the progress circle and has no
 tint; Crashed takes precedence even if the tab still reports loading. These
 states describe the page Firefox is actually showing, so a website that happens to use a

@@ -32,8 +32,7 @@ When changing core functionality, manually verify at least the affected subset:
   to their places, top rows first and the toggle first; the address bar folds under the
   list and never shows through it; the active highlight retracts into its square and
   extends back out of it; the footer divider rises with the backdrop and no row shows
-  under it; the hover highlight is hidden during the move and returns on the next pointer
-  move; Cmd+S again mid-move in both directions and ten quick presses end in the last
+  under it; no row hover fill shows during the move; Cmd+S again mid-move in both directions and ten quick presses end in the last
   state with no offset left behind (in the Browser Toolbox Console,
   `document.documentElement.hasAttribute('data-bento-rail-transition')` is false in the
   shell document, and no element in it has an inline `--bento-rail-x` or

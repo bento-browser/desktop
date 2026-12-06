@@ -176,6 +176,11 @@ body {
       var(--bento-mode-fade-colours) !important;
   }
 
+  [data-bento-mode-fade] .muxui-command-palette__backdrop.bento-address-bar__backdrop .muxui-command-palette__popup:has(.bento-address-bar__popup--instant) {
+    transition:
+      var(--bento-mode-fade-colours) !important;
+  }
+
   [data-bento-mode-fade] .muxui-command-palette__backdrop.bento-address-bar__backdrop .muxui-command-palette__popup:has(.bento-address-bar__popup--anchored) {
     transition:
       var(--bento-mode-fade-colours) !important;
@@ -307,17 +312,9 @@ body {
       var(--bento-mode-fade-colours) !important;
   }
 
-  [data-bento-mode-fade] .bento-tab-list__hover-highlight,
   [data-bento-mode-fade] .bento-tab-list__action-highlight {
     transition:
       opacity var(--muxui-semantic-motion-state-transition),
-      var(--bento-mode-fade-colours) !important;
-  }
-
-  [data-bento-mode-fade] .bento-tab-list__hover-highlight[data-visible] {
-    transition:
-      opacity var(--muxui-semantic-motion-state-transition),
-      transform var(--muxui-semantic-motion-state-transition),
       var(--bento-mode-fade-colours) !important;
   }
 
@@ -444,22 +441,8 @@ body {
       var(--bento-mode-fade-colours) !important;
   }
 
-  [data-bento-mode-fade] .bento-tab-row > .muxui-text {
+  [data-bento-mode-fade] .bento-tab-row .muxui-icon-button {
     transition:
-      mask-image calc(var(--muxui-semantic-motion-state-transition-duration) * 0) var(--muxui-semantic-motion-state-transition-easing) var(--muxui-semantic-motion-state-transition-duration) allow-discrete,
-      var(--bento-mode-fade-colours) !important;
-  }
-
-  [data-bento-mode-fade] .bento-tab-row__actions {
-    transition:
-      opacity var(--muxui-semantic-motion-state-transition),
-      var(--bento-mode-fade-colours) !important;
-  }
-
-  [data-bento-mode-fade] .bento-tab-row:hover > .muxui-text,
-  [data-bento-mode-fade] .bento-tab-row--active > .muxui-text {
-    transition:
-      mask-image calc(var(--muxui-semantic-motion-state-transition-duration) * 0) var(--muxui-semantic-motion-state-transition-easing) calc(var(--muxui-semantic-motion-state-transition-duration) * 0) allow-discrete,
       var(--bento-mode-fade-colours) !important;
   }
 

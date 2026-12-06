@@ -202,31 +202,16 @@
     justify-content: center;
   }
 
-  /* Hover highlight: the single plain hover fill for tab and folder rows.
-     useRowHoverHighlight moves it with an inline translateY and toggles
-     data-visible (shown) / data-indented (folder child). It sits first in the
-     viewport so every row paints over it: active, selected and drop-target rows
-     keep their own backgrounds, and plain rows are transparent. Geometry mirrors
-     the row: full row height, row radius, the folder indent, and the centered
-     square in the collapsed rail.
-
-     The slide transition exists only while visible, so a fresh show (the hook
-     flushes the new position first) appears in place and only fades in; hiding
-     fades out. Its width and margin follow the rail at once: the sidebar slide
-     never animates a row between the expanded and rail layouts. The fill is translucent --bento-surface-hover,
-     and the row's hover actions paint no backstop of their own (TabRow masks
-     the title under them), so the highlight shows through the button area.
-
-     The action highlight is the same fill for the New and Search buttons, in
-     their own element so it never crosses into the list: the two fade in and
-     out independently at the boundary. Its geometry is CSS's, not a measured
+  /* Action highlight: the sliding hover fill for the New and Search buttons
+     (--bento-surface-hover, the fill tab and folder rows paint on their own
+     :hover, instantly; see TabRow.css). It fades in and out with the state role
+     and slides between the two buttons. Its geometry is CSS's, not a measured
      rect: useActionHoverHighlight sets data-target ('new' or 'search') and each
      target takes the button's final box from --bento-tab-list-search-trigger-width
      (set on the bar, see below), so the highlight slides and resizes with the
      peeking Search trigger and the New button instead of chasing their
      mid-transition boxes. The collapsed rail stacks the two squares, so its
      highlight is one square tall and `data-target` picks the slot. */
-  .bento-tab-list__hover-highlight,
   .bento-tab-list__action-highlight {
     position: absolute;
     top: 0;
@@ -236,11 +221,6 @@
     opacity: 0;
     pointer-events: none;
     transition: opacity var(--muxui-semantic-motion-state-transition);
-  }
-
-  .bento-tab-list__hover-highlight {
-    width: 100%;
-    height: var(--bento-tab-row-height);
   }
 
   .bento-tab-list__action-highlight {
@@ -267,17 +247,8 @@
     top: calc(var(--bento-tab-row-height) + var(--bento-tab-list-row-gap));
   }
 
-  .bento-tab-list__hover-highlight[data-visible],
   .bento-tab-list__action-highlight[data-visible] {
     opacity: 1;
-  }
-
-  /* The slide shares the fade's state role (120 ms): a quick follow between rows,
-     chosen over reveal and interaction from a side-by-side prototype. */
-  .bento-tab-list__hover-highlight[data-visible] {
-    transition:
-      opacity var(--muxui-semantic-motion-state-transition),
-      transform var(--muxui-semantic-motion-state-transition);
   }
 
   /* Same reveal spring pair as the trigger's width and the closed field row, so
@@ -292,16 +263,6 @@
         var(--muxui-semantic-motion-reveal-transition-spring-easing);
   }
 
-  .bento-tab-list__hover-highlight[data-indented] {
-    margin-inline-start: var(--bento-tab-folder-indent);
-    width: calc(100% - var(--bento-tab-folder-indent));
-  }
-
-  html[data-bento-collapsed='true'] .bento-tab-list__hover-highlight {
-    width: var(--bento-tab-row-height);
-    margin-inline-start: calc((100% - var(--bento-tab-row-height)) / 2);
-  }
-
   /* Collapsed rail: the squares are one box wide, so the highlight only slides
      between the two slots, on the spring the expanded one uses. */
   html[data-bento-collapsed='true'] .bento-tab-list__action-highlight[data-visible] {
@@ -313,14 +274,13 @@
 
   /* Reduced motion: skip the slide. The drop indicator's instant
      reorder still reads clearly — it just snaps instead of gliding. The
-     hover highlights keep their short fade but jump between targets. */
+     action highlight keeps its short fade but jumps between the buttons. */
   @media (prefers-reduced-motion: reduce) {
     .bento-tab-list__viewport--top-surface::before,
     .bento-tab-list__row {
       transition: none;
     }
 
-    .bento-tab-list__hover-highlight[data-visible],
     .bento-tab-list__action-highlight[data-visible],
     html[data-bento-collapsed='true'] .bento-tab-list__action-highlight[data-visible] {
       transition: opacity var(--muxui-semantic-motion-state-transition);

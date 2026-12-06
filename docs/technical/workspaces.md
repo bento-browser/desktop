@@ -323,39 +323,28 @@ rectangle is unchanged while the first visible tab changes. Repeat after
 opening Search, and confirm the fixed row is replaced by the focused search
 field and matching results without normal virtual rows remaining visible.
 
-Plain row hover in the virtualized list is one sliding highlight, not a
-per-row `:hover` background. `TabListPane` renders a single
-`.bento-tab-list__hover-highlight` (`aria-hidden`) as the first child of
-`.bento-tab-list__viewport`, so every row paints over it, and
-`useHoverHighlight.ts` (`useRowHoverHighlight`) positions it imperatively. Each
-row wrapper carries `data-row-start` (the same offset as its `translateY`),
-`data-row-indented` and `data-row-inert` (from `rowHighlightProps`). A delegated
-`mouseover` on the viewport finds the wrapper under the pointer and sets the
-highlight's inline `transform: translateY()` plus `data-indented` /
-`data-visible`; `mouseleave` removes `data-visible`. Hover changes touch refs
-and DOM attributes only, so neither `TabListPane` nor the rows re-render.
-`TabList.css` does the rest: the fill is `--bento-surface-hover`, the height and
-radius match a row, `data-indented` applies `--bento-tab-folder-indent`, and
-`html[data-bento-collapsed='true']` makes it the centered square of the
-collapsed rail. The slide (`transform`) and the opacity fade both run on the Mux
-`state` role (120 ms, `ease`), chosen over `reveal` (200 ms) and `interaction`
-(150 ms) from a side-by-side prototype, so the slide between rows is a stated
-exception to `state` being a colour and opacity role. The slide exists only
-under `[data-visible]`, so a fresh show appears in place and only fades in.
-Width and margin do not transition: they follow the rail and the folder indent
-at once. The action highlight stays on the `reveal` spring pair.
-`prefers-reduced-motion: reduce` keeps only the fade.
-Tab and folder rows no longer have a plain `:hover` background. Active rows are
-opaque and cover the highlight, and selected rows are translucent and composite
-over it.
+Tab and folder rows paint their own hover fill on `:hover`, and every part of a
+row's hover switches instantly, on enter and on leave, in the same frame: the
+fill, the hover actions and the title's mask. The fill is a `background-image`
+layer (`linear-gradient` of `--bento-surface-hover`) rather than a
+`background-color`, so it sits over a status tint or the selected accent instead
+of replacing it, and hover changes no property in the row's `transition` list
+(`background-color` still fades for the active, selected and status changes).
+The row box already carries the folder indent and is the centered square of the
+collapsed rail, so the fill needs no geometry of its own. There is no fill on the
+active row (opaque, unchanged on hover), on a drag source (its `:hover` may stay
+set during the drag; not verified in Gecko), on a folder drop target (its own `:hover` rule) or while
+`data-bento-rail-transition` is set (rows move to the rail on their own). The
+row's icon buttons (hover actions and the audio control) set `transition: none`,
+so Mux's `interaction` fade does not delay their own hover fill. No script is
+involved: hover is CSS `:hover` on the row.
 
 The New and Search buttons of the action bar (`.bento-tab-list__new-actions`)
-get a second, separate highlight with the same fill, so the two never share an
-element and never cross the boundary between the bar and the list: leaving the
-bar fades its highlight out while the list highlight fades in on the row under
-the pointer. `useHoverHighlight.ts` holds one engine for both
-(`useRowHoverHighlight`, `useActionHoverHighlight`); each supplies a target
-selector and a `place` function. The action highlight is
+get a sliding highlight with the same fill, which never leaves the bar.
+`useHoverHighlight.ts` holds its engine (`useActionHoverHighlight`, a target
+selector and a `place` function): a delegated `mouseover` on the bar finds the
+button under the pointer and positions the highlight imperatively, so hover never
+re-renders `TabListPane`. The action highlight is
 `.bento-tab-list__action-highlight` (`aria-hidden`), the first child of the bar,
 painted behind the positioned buttons. Its geometry is CSS's, not a measured
 rect, because the Search trigger widens on hover and the New button shrinks with
@@ -387,7 +376,7 @@ of their own (the Mux button hover override in
 `--bento-surface-active` fill, which paints over the highlight.
 
 A tab row's hover actions (Convert to panel, Close tab) paint no background, so
-the highlight, a selected tint or the active fill shows through the button area
+the hover fill, a selected tint or the active fill shows through the button area
 and the button hover fills composite over it. `TabRow.css` hides the title under
 the buttons with a mask instead of a backstop: while the actions are visible
 (`.bento-tab-row:hover`, and the active row, where they are always shown) the
@@ -400,31 +389,22 @@ times `--bento-tab-row-action-size`; the three `--bento-tab-row-*` tokens are in
 size of an `IconButton size="sm"`, and the large and medium layout insets). The
 actions' `padding-left` uses the same inset token. Short titles that end before
 the buttons are unaffected. The mask is applied with the same selectors that set
-the actions' `opacity: 1`, and its `mask-image` transition is discrete with a
-delay (one `state` duration, written as `calc()` over the Mux token so the motion
-check sees no raw time; zero while the mask applies) so the title stays masked
-while the buttons fade out.
-
-The hook re-syncs in a layout effect after every `TabListPane` commit, using
-the tracked wrapper's current data attributes, so the highlight follows its row
-through reorders and sibling shifts and hides when that wrapper is gone (closed
-tab, folder collapse, virtualizer recycling) instead of sitting at a stale
-offset. Rows fading out (`removing`) set `data-row-inert`, which hides it early.
-A drag (`dragSourceId` or `dragFolderId`) hides it and drops the tracked row;
-search filtering unmounts it with the rows. The gap between rows keeps the
-previous row highlighted, because the `mouseover` target there is the viewport
-and is ignored.
+the actions' `opacity: 1`, and neither is transitioned: the actions and the mask
+switch together with `:hover`. The title transitions only `color` (the active
+change). Activating a row also shows its actions at once.
 
 Manual verification: use the TabList Ladle drag story (the only one that seeds
-the workspace and panel readiness gates). Hover pinned, folder, indented and
-regular rows, enter from outside the list, leave it, set
-`data-bento-collapsed` on `<html>`, scroll a long list with the pointer still,
-close the hovered tab, collapse the folder under a hovered child, and drag a
-row. For the action bar, hover New and Search and move between them (the
+the workspace and panel readiness gates). Sweep the pointer down pinned, folder,
+indented, selected, status-tinted and regular rows: each row's fill, actions and
+title truncation appear and clear in the frame the pointer enters and leaves it,
+with no trail. Set `data-bento-collapsed` on `<html>` (the fill is the centered
+square), scroll a long list with the pointer still, close the hovered tab, and
+drag a row (no fill on the source). For the action bar, hover New and Search and move between them (the
 highlight glides, and once settled equals each button's box, including the
 widened Search trigger), enter the bar directly over Search (the highlight
 starts on the square trigger and widens with it, not already wide), leave the
-bar, move from the bar into the first row (the two highlights cross-fade), open
+bar, move from the bar into the first row (the bar highlight fades out, the row
+fill appears at once), open
 Search (the highlight stays hidden), and toggle `data-bento-collapsed` on
 `<html>` with the pointer still over New. Real Bento (the shell in the sidebar frame) still needs a manual
 hover, scroll and pointer-exit pass.
@@ -691,7 +671,9 @@ whichever they are, and a tab the `TabRestoreQueue` has already started is no lo
 `pending`. Only the discard waits for `pinnedRestoreOnDemand`.
 
 An unloaded tab reports
-`discarded: true` (`TabSnapshot.discarded`), the row shows in the sleeping style,
+`discarded: true` (`TabSnapshot.discarded`), the row shows in the sleeping style
+(its favicon, or the default icon without one, at
+`--bento-tab-row-sleeping-favicon-opacity` and in grayscale, and a dimmed title),
 and `SleepPolicy` skips pinned and discarded tabs, so the idle sweep never puts a
 woken pinned tab back to sleep.
 
@@ -1240,7 +1222,8 @@ reaches chrome later), and the choreography persists nothing.
   footer, also 4, comes later in the document); the switcher's fill and ring fade out (the avatar
   has no rail square); the active row draws a cap the size of the rail square over a tail that
   retracts under it, clipped by the row; folder outlines and the pinned and folder band
-  cross-fade to the rail square; the hover and action highlights are hidden. The
+  cross-fade to the rail square; the action highlight is hidden and rows paint no hover
+  fill (their `:hover` rule excludes the phase). The
   `transition: none` rule on the switcher trigger and tab rows keeps their background
   transitions from animating the phase's own background changes, and the list scroller
   has `overflow-anchor: none` for the phase.
@@ -1584,33 +1567,35 @@ workspaces.
   put. Do not drop either half (the padding alone grows the box and moves a centered title up),
   and do not move the fix to `line-height` or `overflow-y: visible` (the title's hover mask
   clips at the border box). Check with a title like "Problem loading page" at rest and hovered.
-- Do not give tab or folder rows their own plain `:hover` background, and do not
-  mix `--bento-surface-hover` into a row state that composites over the hover
-  highlight. The highlight already supplies that tint: a selected row's `:hover`
-  background mixing it in again stacked it twice and read darker than a plain
-  hovered row. A selected hover is the accent over `transparent`.
+- Do not transition any property a tab or folder row's `:hover` changes (the one
+  exception is the drag-only `.bento-folder-row--drop-target:hover` colour), and do not
+  slide a shared highlight between rows. A sliding row highlight (120 ms `state`
+  slide and fade), the actions' `opacity` fade and the title's `mask-image`, held by
+  a one-`state`-duration discrete delay so it outlasted that fade, made a pointer
+  sweep trail: rows the pointer had left kept their truncated title, fading buttons
+  and highlight for several frames (removed 2026-12-06). Paint the hover fill as a
+  `background-image` layer so a selected or status `background-color`, which keeps
+  its fade, is neither replaced nor animated by hover; a selected row's hover is
+  that layer over its accent, with no separate `:hover` colour.
 - Do not paint an opaque backstop (a gradient of `--bento-surface-hover-solid`,
-  the selected tint or `--color-60`) behind a tab row's hover actions. It appears
-  with `:hover` over the `state` duration and disappears on its own, while the
-  highlight needs the longer `reveal` duration to slide in, so moving along the button
-  column showed solid hover-colored blocks ahead of and behind the gliding
-  highlight, with the button hover fills sitting on them. Mask the title instead
+  the selected tint or `--color-60`) behind a tab row's hover actions. With the
+  former sliding highlight it showed solid hover-colored blocks ahead of and behind
+  the highlight, and it would cover a status or selected tint. Mask the title instead
   (see above). The mask width must match the actions' real width: if the action
   count or the button size changes, change `--bento-tab-row-action-count` or the
   `--bento-tab-row-action-*` tokens, and check a long title still fades before the
   first button and that the active row (one button) does too.
-- Do not set the highlight's position (its `transform`, or the action
-  highlight's `data-target` and inline starting box) and `data-visible` in the
-  same style pass. The slide transitions come from the after-change style, so a
-  fresh show would glide in from the last row (or from New to Search).
+- Do not set the action highlight's position (its `data-target` and inline
+  starting box) and `data-visible` in the same style pass. The slide transitions
+  come from the after-change style, so a fresh show would glide in from the
+  other button.
   `useHoverHighlight` writes the position, flushes style (`offsetHeight`), then
-  sets `data-visible`; the slide, width and margin transitions live under
-  `[data-visible]` for the same reason.
-- Do not derive the hovered row from scroll math or a cached pointer position.
-  The highlight follows `mouseover` on the row wrappers, and relies on Gecko's
-  synthesized mouse move to re-target a stationary pointer after a scroll, a
-  folder collapse or a row removal. Without `mousemove` there is no fresh
-  coordinate to cache. That synthesized move is not guaranteed to land promptly
+  sets `data-visible`; the slide transitions live under `[data-visible]` for the
+  same reason.
+- Do not derive the hovered action button from scroll math or a cached pointer
+  position. The highlight follows `mouseover` on the buttons, and relies on Gecko's
+  synthesized mouse move to re-target a stationary pointer after a layout change.
+  Without `mousemove` there is no fresh coordinate to cache. That synthesized move is not guaranteed to land promptly
   (headless Gecko re-targeted after a removal in one run and not within 500 ms in
   another), so the worst case is a hidden highlight until the pointer next moves.
 - Do not let the New and Search buttons paint Mux's ghost hover fill. The action
@@ -1631,10 +1616,6 @@ workspaces.
   starts on the trigger's current box and the transition carries both. The
   container's `ResizeObserver` remains only to hide a Search target that has
   lost its box (the collapsed rail).
-- Do not let the highlight outlive its row. Anything that unmounts, fades
-  (`data-row-inert`) or drags the hovered row must go through the hook's
-  post-commit sync, or the highlight sits at a stale offset after a reorder,
-  removal or folder collapse.
 - Do not drive the shell's rail visuals from the `sidebarCollapsed` setting or
   from the order of the title IPC. The setting reaches the shell before chrome
   starts the slide, and a push keeps the shell at its expanded width until chrome
@@ -2513,7 +2494,7 @@ workspaces.
   and narrow by the scrollbar only when the list really overflows, in one step with no
   intermediate widths (measured: 19 rows fit, the 20th made `scrollHeight` pass `clientHeight`
   and the rows went from 292 to 281, left edge unchanged at 7). Nothing depends on the old
-  gutter: the row highlight takes `row.offsetWidth` under a `ResizeObserver` on the list, the
+  gutter: the row hover fill is the row's own box, the
   rail layout measures box widths for the active fill's tail instead of reading constants,
   and the collapsed rail already used `scrollbar-gutter: auto` with its own scrollbar. The New
   and Search row, the address bar and the switcher stay full width when the list overflows, so

@@ -95,6 +95,8 @@
     --bento-tab-row-action-size: var(--muxui-control-size-sm);
     --bento-tab-row-actions-inset: var(--muxui-semantic-layout-inset-large);
     --bento-tab-row-actions-fade: var(--muxui-semantic-layout-inset-medium);
+    /* A sleeping (discarded) tab's favicon, also shown in grayscale. */
+    --bento-tab-row-sleeping-favicon-opacity: 0.3;
     --bento-sidebar-inline-padding: var(--space-3xs);
     --bento-sidebar-collapsed-inline-padding: var(--space-2xs);
     --bento-sidebar-collapsed-control-size: var(--bento-tab-row-height);
@@ -371,7 +373,7 @@
        search-result hover backstop, where overlapping the translucent
        --bento-surface-hover would double-stack and read darker. Tab rows no
        longer use it: their hover actions mask the title instead of painting
-       a backstop (see TabRow.css), so a gliding hover highlight can sit under
+       a backstop (see TabRow.css), so the row's own hover fill shows under
        the buttons. */
     --bento-surface-hover-solid: color-mix(
       in srgb,

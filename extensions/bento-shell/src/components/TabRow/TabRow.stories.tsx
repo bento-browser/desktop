@@ -324,7 +324,20 @@ const STATE_TABS: TabSnapshot[] = [
     url: 'https://example.org/',
     loading: true,
   }),
-  makeTab({ id: 23, title: 'Sleeping', url: 'https://example.org/', discarded: true }),
+  makeTab({
+    id: 23,
+    title: 'Sleeping (faded, grayscale favicon)',
+    url: 'https://developer.mozilla.org/',
+    favIconUrl: 'https://developer.mozilla.org/favicon.ico',
+    discarded: true,
+  }),
+  makeTab({
+    id: 29,
+    title: 'Sleeping (no favicon)',
+    url: 'https://example.org/',
+    favIconUrl: undefined,
+    discarded: true,
+  }),
   makeTab({
     id: 24,
     title: 'Unavailable',
