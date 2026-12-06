@@ -144,7 +144,9 @@ those imported folders collapsed, preserves pinned tabs as pinned tabs, skips
 URLs already open in Bento and every repeat of an address after its first
 occurrence in the import, and creates imported tabs asleep without activating
 an imported workspace. Imported sites do not load until the user explicitly
-opens their space or selects their tab.
+opens their space or selects their tab. Each imported tab shows the icon the source
+browser saved for its site, taken from that browser's own files without loading
+anything; a site the source has no icon for shows the default icon until it loads.
 Imported workspaces are one per source space or window, named "Browser: space
 name" (or "Browser: window title", and for a window without a title the browser,
 profile and window number), with " (imported)" added when the name is taken, then

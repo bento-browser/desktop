@@ -227,7 +227,8 @@ source folders start closed in Bento. Folder assignment uses
 registry. If no member can persist the folder marker, the empty imported folder
 is deleted. Do not focus an imported tab or activate an imported workspace at
 the end of the merge: either action wakes at least one imported site and defeats
-the bulk-import sleeping guarantee.
+the bulk-import sleeping guarantee. Imported tabs get the source browser's stored
+icons after the loop ([Imported tab icons](#imported-tab-icons)).
 Confirmed restart-persistence regression fix, 2026-06-24: if workspaces created
 by manual Chrome/Firefox/Zen merge survive a dev relaunch but their imported
 tabs disappear and each workspace contains only a new tab, the merge executor is
@@ -378,6 +379,61 @@ browser before the import can repopulate it. If a replacement export contains an
 empty workspace with no imported tabs or panels, create an `about:blank` tab in
 that imported workspace before removing old tabs so Firefox never observes an
 empty window.
+
+## Imported tab icons
+
+A discarded tab shows the default icon until it loads, so the merge gives each
+imported tab the icon the source browser stored for its page, read from that
+browser's files. Nothing is fetched and no page loads.
+
+- Caller: `executeExternalMerge()` collects `{ tabId, url }` for every tab it
+  opened, with `url` the source tab's raw URL (the icon stores key pages by it,
+  not by `normalizeExternalUrl`), and after the creation loop, on the cancel path
+  too, makes one `browser.bentoExternalSessions.applyImportedFavicons(sourceId,
+  tabs)` call. A missing method or a rejection is logged and the merge result is
+  unchanged.
+- Reader (`experiments/bento-external-sessions/api.js`): one lookup per merge.
+  Each source database is copied with its `-wal` or `-journal` into a temp
+  directory, opened there with `Sqlite.openConnection`, queried with chunked
+  `IN (...)` lists of page URLs, and the directory is removed in `finally`.
+  Chromium browsers read the profile's `Favicons` (`icon_mapping.page_url` joined
+  to `favicon_bitmaps.width, image_data`). Firefox and Zen first use the session
+  tab's own `image` when it is a base64 `data:image/` URI (`readSnapshot` keeps
+  a URL-to-image map on the source descriptor; the compact snapshot JSON leaves
+  `image` out), then the profile's `favicons.sqlite` by page URL (with and
+  without its fragment), by the session's http(s) icon URL, and by the site's
+  root `/favicon.ico`. Among a page's bitmaps the largest at or under 32 px wins,
+  else the smallest larger one (Places records an SVG as 65535 px).
+- Validation: every icon is rebuilt as `data:<type>;base64,` from bytes sniffed as
+  PNG, JPEG, GIF, WebP, ICO or SVG (the sniffer mirrors bento-privacy's), at most
+  32 KB. A session `data:` URI is decoded and re-sniffed, so its declared type is
+  ignored. The extension never passes an icon string to chrome.
+- Setting: `setUnloadedTabIcon()` resolves the tab with `tabManager.get`, skips a
+  tab that has a `linkedPanel` (it loaded, or started to, and shows its page's
+  icon), calls `gBrowser.setIcon()` as SessionStore does for a pending tab (this
+  does not wake a lazy tab), and clears the tab's cached `image` with
+  `TabStateCache.update(permanentKey, { image: null })`.
+- Sidebar: `setIcon` fires `TabAttrModified`, which reaches `TabRegistry` through
+  `tabs.onUpdated` as `favIconUrl`; the shell draws it faded and grayscale like
+  any sleeping tab's icon.
+- Persistence: `tabs.create({ discarded })` leaves `image: ""` in SessionStore's
+  tab state cache, and `TabState.collect` saves a cached `image` in place of
+  `getIcon(tab)`. Without the cache clear the icon is gone after a restart, and
+  waking the tab sets the empty icon first.
+- Not covered: Safari is not a merge source, and the startup Firefox/Zen profile
+  import restores tabs through SessionStore (Firefox keeps its own `image`; the
+  Zen conversion in `patches/core-ui/09` does not copy it).
+- Pitfall: experiment scripts run in the ext-*.js sandbox, whose
+  `wantGlobalProperties` is `ChromeUtils` only, so `atob`, `btoa` and
+  `TextDecoder` are not defined there (Node, where the tests run, has them). The
+  reader decodes base64 and sniffs SVG by hand, and the test hides both globals.
+- Failure: a missing, oversized (over 256 MB), locked, unreadable or differently
+  shaped store, or bytes that are not an allowed image, mean no icon for those
+  tabs, never a failed merge.
+- Manual verification: the "Imported Tab Icons" entry in
+  [firefox-core-touchpoints.md](../firefox-core-touchpoints.md#imported-tab-icons-bento-external-sessions-experiment).
+- Tests: `src/externalMerge/importedFavicons.test.ts` runs the real `api.js`
+  against a fake store; `ExternalMergeExecutor.test.ts` covers the single call.
 
 ## Sidebar progress card
 

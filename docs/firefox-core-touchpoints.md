@@ -2312,6 +2312,63 @@ token)` finds a live grant for that exact tab and token, deletes it, and
 - Rollback or migration notes: without `getCreationKind` every tab takes the retry path (the
   ~1 s delay) and nothing else changes.
 
+### Imported Tab Icons (bento-external-sessions Experiment)
+
+- Status: Active
+- Last updated: 2026-12-07
+- Read from source only; not yet run against a built app. Run the checks below on the first
+  build.
+- Files or patches:
+  - `extensions/bento-tools/experiments/bento-external-sessions/api.js` and `schema.json`
+    (`browser.bentoExternalSessions.applyImportedFavicons`)
+  - `extensions/bento-tools/manifest.json` (version 0.1.19: the experiment schema changed)
+  - `extensions/bento-tools/src/externalMerge/ExternalMergeExecutor.ts` (the caller)
+  - No Firefox patch and no mount script change.
+- Bento functionality: tabs added by the manual browser session merge show the icon the source
+  browser stored for each page while they are still asleep, instead of the default icon. See
+  [session-merge-backups.md](technical/session-merge-backups.md#imported-tab-icons).
+- Vanilla Firefox surface touched or depended on:
+  - `gBrowser.setIcon(tab, dataURI)` on a lazy tab, as SessionStore does for a pending tab. It
+    accepts only `chrome:`, `about:`, `resource:` and `data:` URLs, and writes
+    `browser.mIconURL`, which is not one of the lazy browser's bound properties
+    (`#browserBindingProperties`), so the tab is not woken. With
+    `browser.tabs.remoteSVGIconDecoding` it reads `browser.browsingContext`, null on a lazy
+    browser. `TabAttrModified` (`image`) reaches `tabs.onUpdated` as `favIconUrl`
+    (`ext-browser.js` `_favIconUrl` reads `getIcon`).
+  - SessionStore's tab state cache: `tabs.create({ discarded })` calls `SessionStore.setTabState`,
+    whose `#restoreTab` caches `image: ""`; `TabState.collect` saves that instead of
+    `getIcon(tab)` while it is cached, and `#updateTabLabelAndIcon` would set it when the tab
+    wakes. The experiment clears it with `TabStateCache.update(browser.permanentKey,
+    { image: null })` (`moz-src:///browser/components/sessionstore/TabStateCache.sys.mjs`).
+  - `extension.tabManager.get(tabId).nativeTab` and the tab's `linkedPanel` (empty on a lazy
+    tab), `documentGlobal.gBrowser`.
+  - `Sqlite.openConnection` on a private temp copy of the source store; the Places
+    `favicons.sqlite` schema (`moz_pages_w_icons`, `moz_icons_to_pages`, `moz_icons`) of a
+    Firefox or Zen source profile. Chromium's `Favicons` schema (`icon_mapping`,
+    `favicon_bitmaps`) is not Firefox's and has no registry entry.
+- Why this cannot stay extension-only: the WebExtension tabs API cannot set a tab's icon, and
+  extension code cannot read another browser's files. It needs no Firefox patch: the existing
+  `bento-external-sessions` experiment reads the stores and sets the icon.
+- Firefox update risk: `setIcon` refusing `data:` URIs or starting to insert a lazy browser (for
+  example by reading a bound property) would leave merged tabs without icons or wake every
+  merged tab, the dangerous direction; a `TabStateCache` move, or `#restoreTab` no longer caching
+  `image`, changes whether the cache clear is still needed (with no clear, icons are lost on
+  restart); a Places schema change makes Firefox and Zen lookups find nothing (default icons, no
+  error).
+- Regression checks for future updates: run `pnpm run firefox:compat:engine`; in a built app:
+  - Merge a Chrome profile and a Firefox profile from the command palette's Merge browser
+    session. Confirm the imported rows show their sites' icons, faded, and that every imported
+    tab stays asleep (`await browser.tabs.query({ discarded: true })` in the bento-tools
+    background console lists them all).
+  - In the Browser Toolbox Console confirm no `Attempt to set a remote URL` error and no
+    `[bug 1345098] Lazy browser prematurely inserted` message from the merge.
+  - Quit and relaunch: the imported rows keep their icons before they load. Select one: the
+    icon stays until the page supplies its own.
+  - With Chrome running during the merge, icons still appear; with no `Favicons` file (rename
+    it) the merge succeeds with default icons.
+- Rollback or migration notes: removing `applyImportedFavicons` leaves merged tabs with the
+  default icon; the executor skips the call when the experiment does not offer it.
+
 ### Interface Scale (bento-privacy Experiment)
 
 - Status: Active
@@ -4674,7 +4731,7 @@ below is generated; edit the registry, then run
 | `extension.tabManager.getWrapper` | source (engine only) | Maps a chrome tab element to the WebExtension tab wrapper (its id), and to nothing for a tab the extension may not see, so bento-tab-state reports page errors by tab id. | `extensions/bento-tools/experiments/bento-tab-state/api.js#getWrapper` | `toolkit/components/extensions/parent/ext-tabs-base.js:2269` |
 | `EveryWindow.registerCallback` | source (engine only) | Runs the page-error observer and progress listener, and the creation-kind TabOpen listener, in every browser window once its startup is done, including windows opened later, and removes them when a window closes or the listener (or the extension context) goes away. A tab opened before its window finished delayed startup has no creation kind ("unknown"). | `extensions/bento-tools/experiments/bento-tab-state/api.js#registerCallback` | `browser/modules/EveryWindow.sys.mjs:60` |
 | `EveryWindow.readyWindows` | source (engine only) | Lists the browser windows whose startup is done when bento-tab-state reads which tabs show a failure page. | `extensions/bento-tools/experiments/bento-tab-state/api.js#readyWindows` | `browser/modules/EveryWindow.sys.mjs:43` |
-| `extension.tabManager.get` | source (engine only) | Resolves a WebExtension tab id to its tab element for getCreationKind; it throws for a tab the extension may not see, which bento-tab-state answers with "unknown". | `extensions/bento-tools/experiments/bento-tab-state/api.js#getCreationKind` | `browser/components/extensions/parent/ext-browser.js:1279` |
+| `extension.tabManager.get` | source (engine only) | Resolves a WebExtension tab id to its tab element for getCreationKind and for the icons applyImportedFavicons sets on merged tabs; it throws for a tab the extension may not see (or one that closed), which bento-tab-state answers with "unknown" and the merge skips. | `extensions/bento-tools/experiments/bento-tab-state/api.js#getCreationKind`, `extensions/bento-tools/experiments/bento-external-sessions/api.js#tabManager` | `browser/components/extensions/parent/ext-browser.js:1279` |
 | `TabOpen fires synchronously inside addTab` | source (engine only) | Tabbrowser dispatches TabOpen from addTab (and createTabsForSessionRestore) on the caller's stack, so the synchronous frames of a TabOpen listener (Components.stack and its caller chain) include whoever created the tab. bento-tab-state reads that stack. | `extensions/bento-tools/experiments/bento-tab-state/api.js#onTabOpen` | `browser/components/tabbrowser/Tabbrowser.sys.mjs:4074` |
 | `tabs.onCreated a microtask after TabOpen` | source (engine only) | TabTracker emits tabs.onCreated one microtask after TabOpen, so the creation kind is recorded before bento-tools can ask for it, and the custom values a synchronous SessionStore restore attaches after TabOpen (undoCloseTab, window restores) are present by the time bento-tools reads them. | `extensions/bento-tools/src/tabs/CreatedTab.ts#getCreationKind` | `browser/components/extensions/parent/ext-browser.js:554` |
 | `SessionStore module URL on the TabOpen stack` | source (engine only) | bento-tab-state calls a tab "restoring" when a frame of its TabOpen stack has this filename. A module URL change (moz-src to resource, a rename or a split of SessionStore) would make every restored tab look new and take the no-wait path; rerun the creation-kind probe (Tab Creation Kind in docs/firefox-core-touchpoints.md). | `extensions/bento-tools/experiments/bento-tab-state/api.js#SESSION_STORE_URL` | `browser/base/content/browser.js:93` |
@@ -4794,6 +4851,11 @@ below is generated; edit the registry, then run
 | `migration-wizard .resource-progress` | source (engine only) | Progress list the host restyles. | `src/browser/base/content/bento-migration-host.js#resource-progress` | `browser/components/migration/content/migration-wizard.mjs:129` |
 | `migration-wizard .resource-progress-group` | source (engine only) | Progress rows the host restyles. | `src/browser/base/content/bento-migration-host.js#resource-progress-group` | `browser/components/migration/content/migration-wizard.mjs:130` |
 | `IOUtils::Encryption::MAGIC_NUMBER` | source (engine only) | The header IOUtils writes before an encrypted file. SessionWriter encrypts session files only when browser.sessionstore.encryption.available and .enabled are both true. The session merge reader reads no keys, so when a snapshot fails to decode and starts with 'mozEnc' it reports the source as encrypted instead of importing an older plaintext backup. A changed header makes it fall back silently again. | `extensions/bento-tools/experiments/bento-external-sessions/api.js#ENCRYPTED_SESSION_MAGIC` | `xpcom/ioutils/IOUtils.h:820` |
+| `gBrowser.setIcon` | source (engine only) | Sets a merged tab's icon while the tab is still lazy (no linkedPanel), as SessionStore does for a pending tab (#updateTabLabelAndIcon). It accepts only chrome:, about:, resource: and data: URLs (a remote URL is refused and logged); Bento passes only a data:image URI built from sniffed bytes. It stores the URL as browser.mIconURL, which is not one of the lazy browser's bound properties, so it does not insert the browser and the tab stays asleep. TabAttrModified(image) then reaches tabs.onUpdated as favIconUrl (ext-browser _favIconUrl reads getIcon). The tab is reached through its documentGlobal. | `extensions/bento-tools/experiments/bento-external-sessions/api.js#setUnloadedTabIcon` | `browser/components/tabbrowser/Tabbrowser.sys.mjs:1652` |
+| `TabStateCache.update` | source (engine only) | SessionStore's per-browser cache of tab state (moz-src:///browser/components/sessionstore/TabStateCache.sys.mjs, export TabStateCache). update merges fields by permanentKey; a null value deletes the field. The merge passes { image: null } so the saved session reads the icon from the tab (see the two entries below). | `extensions/bento-tools/experiments/bento-external-sessions/api.js#setUnloadedTabIcon`, `extensions/bento-tools/experiments/bento-external-sessions/api.js#TAB_STATE_CACHE_URL` | `browser/components/sessionstore/TabStateCache.sys.mjs:110` |
+| `SessionStore caches a restored tab image` | source (engine only) | tabs.create({ discarded }) ends in SessionStore.setTabState, whose #restoreTab caches image: "" for a tab state without an icon. Left there, that empty image is what the session saves (and what #updateTabLabelAndIcon sets when the tab wakes), so a merged tab would lose its icon on restart. | `extensions/bento-tools/experiments/bento-external-sessions/api.js#setUnloadedTabIcon` | `browser/components/sessionstore/SessionStore.sys.mjs:6903` |
+| `TabState.collect saves getIcon` | source (engine only) | With no image in the tab's cached state, TabState.collect saves gBrowser.getIcon(tab), which is how a merged tab's icon reaches Bento's own session and comes back after a restart. | `extensions/bento-tools/experiments/bento-external-sessions/api.js#setUnloadedTabIcon` | `browser/components/sessionstore/TabState.sys.mjs:232` |
+| `Places favicons.sqlite schema` | source (engine only) | The session merge reads a Firefox or Zen profile's favicons.sqlite (a private copy) for merged tabs' icons: moz_pages_w_icons.page_url joined through moz_icons_to_pages to moz_icons (width, data), and moz_icons by icon_url for a session icon URL or a site's root /favicon.ico. Places records an SVG's width as 65535. A renamed table or column makes the query fail and the tabs keep the default icon; the source profile may come from another Firefox version, so this tracks the current schema only. | `extensions/bento-tools/experiments/bento-external-sessions/api.js#firefoxIcons` | `toolkit/components/places/nsPlacesTables.h:227` |
 | `FINAL_TARGET_FILES.actors` | source (engine only) | Bento actors ship through browser/actors/moz.build and load from resource:///actors/. The shell bus relay actors (BentoShellBus) sit in a second FINAL_TARGET_FILES.actors block beside the sorted list; the parent module is imported by the chrome-bridge experiment and the actor registration under the same resource:///actors/ URL, because resource:// and resource://app/ spellings load separate module instances. | `registerContentKeyActor`, `registerShellBusActor`, `patches/chrome-layout/04-bento-key-actors.patch#BentoKeyChild`, `patches/chrome-layout/04-bento-key-actors.patch#BentoShellBusChild`, `registerAboutThemes`, `patches/chrome-layout/04-bento-key-actors.patch#BentoAboutThemeChild` | `browser/actors/moz.build:92` |
 | `Animatable.getAnimations pseudoElement option` | source (engine only) | Selects only the owned native panel ::after animations so preparation can finish its running border-color CSSTransitions before mask collection, without scanning descendants or finishing other motion. | `src/browser/actors/BentoModePresentation.sys.mjs#settleNativeFocusRings` | `dom/webidl/Animatable.webidl:27` |
 | `Window.windowUtils` | source (engine only) | Submits current native/child style state through privileged window utilities before releasing the shared opaque UI hold. | `src/browser/actors/BentoModePresentation.sys.mjs#windowUtils`, `src/browser/actors/BentoShellBusChild.sys.mjs#windowUtils` | `dom/webidl/Window.webidl:602` |

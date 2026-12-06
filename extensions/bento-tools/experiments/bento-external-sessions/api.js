@@ -33,6 +33,21 @@
   const ENCRYPTED_SESSION_MAGIC = 'mozEnc';
   const ENCRYPTED_SESSION_MESSAGE = 'Browser session snapshot is encrypted and unsupported.';
 
+  // Imported tab icons (applyImportedFavicons). Each is a data: URI built from bytes read out of
+  // the source browser's icon store and sniffed here, so a merge never fetches an icon.
+  const MAX_IMPORTED_ICON_BYTES = 32 * 1024;
+  const MAX_SESSION_ICON_CHARS = Math.ceil((MAX_IMPORTED_ICON_BYTES * 4) / 3) + 128;
+  const MAX_SESSION_ICON_URL_CHARS = 2048;
+  const MAX_ICON_PAGE_URL_CHARS = 8192;
+  const MAX_ICON_TABS = 5000;
+  const MAX_ICON_DB_BYTES = 256 * 1024 * 1024;
+  const ICON_QUERY_CHUNK = 300;
+  // The tab icon is drawn at 16 px, so the largest bitmap at or under 32 px (2x) is best; a
+  // source with only larger ones gives its smallest.
+  const PREFERRED_ICON_PX = 32;
+  const SQLITE_URL = 'resource://gre/modules/Sqlite.sys.mjs';
+  const TAB_STATE_CACHE_URL = 'moz-src:///browser/components/sessionstore/TabStateCache.sys.mjs';
+
   const CHROMIUM_BROWSER_ROOTS = [
     {
       kind: 'chrome',
@@ -547,6 +562,7 @@
         kind,
         browserName,
         profileName,
+        profilePath,
         lastModified: snapshot.lastModified,
         format: snapshot.format,
         path: snapshot.path,
@@ -740,6 +756,7 @@
           kind: entry.kind,
           browserName: entry.browserName,
           profileName,
+          profilePath: child,
           lastModified,
           format: 'chromium-session-files',
           files,
@@ -805,8 +822,313 @@
     return tokens.length > 0 ? `read failed: ${tokens.join(',')}` : 'read failed';
   }
 
+  // ── Imported tab icons ──
+
+  // Mirrors inferImageContentType in experiments/bento-privacy/api.js (experiments cannot share a
+  // file), without its content-type fallback: only bytes that look like one of these images count.
+  // The ext-*.js sandbox defines no atob or TextDecoder (wantGlobalProperties is ChromeUtils
+  // only), so this file decodes by hand.
+  function sniffIconType(bytes) {
+    if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e) {
+      return 'image/png';
+    }
+    if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+      return 'image/jpeg';
+    }
+    if (
+      bytes.length >= 6 &&
+      bytes[0] === 0x47 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x38
+    ) {
+      return 'image/gif';
+    }
+    if (
+      bytes.length >= 12 &&
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46 &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50
+    ) {
+      return 'image/webp';
+    }
+    if (bytes.length >= 4 && bytes[0] === 0x00 && bytes[1] === 0x00 && bytes[2] === 0x01) {
+      return 'image/x-icon';
+    }
+    // SVG markup starts in ASCII, so the first bytes read as Latin-1 are enough to find it.
+    const head = String.fromCharCode(...bytes.subarray(0, Math.min(bytes.length, 256)));
+    return /<svg[\s>]/i.test(head) ? 'image/svg+xml' : '';
+  }
+
+  // mozStorage returns a BLOB column as an array of byte values.
+  function blobBytes(value) {
+    if (value instanceof Uint8Array) return value;
+    if (Array.isArray(value)) return Uint8Array.from(value);
+    if (ArrayBuffer.isView(value)) {
+      return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    }
+    return null;
+  }
+
+  function iconDataUrlFromBytes(value) {
+    const bytes = blobBytes(value);
+    if (!bytes || bytes.length === 0 || bytes.length > MAX_IMPORTED_ICON_BYTES) return null;
+    const type = sniffIconType(bytes);
+    return type ? `data:${type};base64,${bytesToBase64(bytes)}` : null;
+  }
+
+  // A Firefox session keeps each tab's icon as `image`, normally a data: URI. Only the base64 form
+  // is accepted, and it is decoded and rebuilt from its sniffed bytes rather than passed through.
+  const SESSION_DATA_ICON =
+    /^data:image\/[a-z0-9.+-]+(?:;[a-z0-9.+-]+=[a-z0-9.+-]+)*;base64,([a-z0-9+/]+={0,2})$/i;
+
+  // The inverse of bytesToBase64, for the alphabet SESSION_DATA_ICON has already checked.
+  function base64ToBytes(text) {
+    const digits = text.replace(/=+$/, '');
+    if (digits.length % 4 === 1) return null;
+    const bytes = new Uint8Array(Math.floor((digits.length * 3) / 4));
+    let bits = 0;
+    let value = 0;
+    let out = 0;
+    for (const char of digits) {
+      value = (value << 6) | BASE64_ALPHABET.indexOf(char);
+      bits += 6;
+      if (bits >= 8) {
+        bits -= 8;
+        bytes[out++] = (value >> bits) & 0xff;
+      }
+    }
+    return bytes;
+  }
+
+  function iconDataUrlFromSessionImage(image) {
+    if (image.length > MAX_SESSION_ICON_CHARS) return null;
+    const payload = SESSION_DATA_ICON.exec(image)?.[1];
+    return payload ? iconDataUrlFromBytes(base64ToBytes(payload)) : null;
+  }
+
+  // Lower is better: 32 px first, then smaller rasters, then larger ones from the smallest up
+  // (Places records an SVG as 65535 px), and a bitmap of unknown size last.
+  function iconScore(width) {
+    if (!Number.isFinite(width) || width <= 0) return Number.MAX_SAFE_INTEGER;
+    return width <= PREFERRED_ICON_PX ? PREFERRED_ICON_PX - width : width;
+  }
+
+  function bestIconDataUrl(candidates) {
+    if (!candidates) return null;
+    const sorted = [...candidates].sort((a, b) => iconScore(a.width) - iconScore(b.width));
+    for (const candidate of sorted) {
+      const icon = iconDataUrlFromBytes(candidate.data);
+      if (icon) return icon;
+    }
+    return null;
+  }
+
+  function addIconCandidate(map, key, row) {
+    if (typeof key !== 'string') return;
+    const list = map.get(key) ?? [];
+    list.push({ width: Number(row.getResultByName('width')), data: row.getResultByName('data') });
+    map.set(key, list);
+  }
+
+  // url -> the tab's `image` from the session JSON readSnapshot parsed, for applyImportedFavicons.
+  // Only values it can use are kept: a short data: URI, or an http(s) icon URL to look up.
+  function collectSessionIcons(json) {
+    const icons = new Map();
+    const tabs = [
+      ...asCollection(json?.windows).flatMap((window) => asArray(window?.tabs)),
+      ...asCollection(json?.tabs),
+    ];
+    for (const tab of tabs) {
+      const url = selectedEntry(tab)?.url;
+      const image = tab?.image;
+      if (typeof url !== 'string' || typeof image !== 'string' || icons.has(url)) continue;
+      if (
+        (image.startsWith('data:image/') && image.length <= MAX_SESSION_ICON_CHARS) ||
+        (/^https?:\/\//i.test(image) && image.length <= MAX_SESSION_ICON_URL_CHARS)
+      ) {
+        icons.set(url, image);
+      }
+    }
+    return icons;
+  }
+
+  // Runs `run(db)` on a private copy of an SQLite file (and its -wal or -journal), never on the
+  // source: the other browser may hold it open with exclusive locks (Chrome does), and opening
+  // Firefox's WAL database in place would write -shm and -wal files into its profile.
+  async function withDatabaseCopy(path, run) {
+    const stat = await statPath(path);
+    if (!stat || stat.type === 'directory') return;
+    if (typeof stat.size === 'number' && stat.size > MAX_ICON_DB_BYTES) return;
+    const { Sqlite } = ChromeUtils.importESModule(SQLITE_URL);
+    const dir = await IOUtils.createUniqueDirectory(PathUtils.tempDir, 'bento-import-icons');
+    try {
+      const copy = PathUtils.join(dir, 'icons.sqlite');
+      await IOUtils.copy(path, copy);
+      for (const suffix of ['-wal', '-journal']) {
+        try {
+          await IOUtils.copy(path + suffix, copy + suffix);
+        } catch {
+          // Absent: the database has no pending changes of that kind.
+        }
+      }
+      const db = await Sqlite.openConnection({ path: copy });
+      try {
+        await run(db);
+      } finally {
+        await db.close();
+      }
+    } finally {
+      await IOUtils.remove(dir, { recursive: true, ignoreAbsent: true }).catch(() => {});
+    }
+  }
+
+  // Runs `sql` once per chunk of `values`, with the chunk's placeholders in place of `?list`.
+  async function queryByText(db, sql, values) {
+    const rows = [];
+    for (let i = 0; i < values.length; i += ICON_QUERY_CHUNK) {
+      const chunk = values.slice(i, i + ICON_QUERY_CHUNK);
+      const list = chunk.map(() => '?').join(', ');
+      for (const row of await db.execute(sql.replace('?list', list), chunk)) rows.push(row);
+    }
+    return rows;
+  }
+
+  // Chromium's Favicons database: icon_mapping (page_url -> icon_id) and favicon_bitmaps (one row
+  // per size of an icon, with width and image_data).
+  async function chromiumIcons(descriptor, pageUrls) {
+    const byPage = new Map();
+    await withDatabaseCopy(PathUtils.join(descriptor.profilePath, 'Favicons'), async (db) => {
+      const rows = await queryByText(
+        db,
+        'SELECT m.page_url AS page_url, b.width AS width, b.image_data AS data ' +
+          'FROM icon_mapping m JOIN favicon_bitmaps b ON b.icon_id = m.icon_id ' +
+          'WHERE m.page_url IN (?list)',
+        pageUrls,
+      );
+      for (const row of rows) addIconCandidate(byPage, row.getResultByName('page_url'), row);
+    });
+    const icons = new Map();
+    for (const url of pageUrls) {
+      const icon = bestIconDataUrl(byPage.get(url));
+      if (icon) icons.set(url, icon);
+    }
+    return icons;
+  }
+
+  function withoutFragment(url) {
+    const hash = url.indexOf('#');
+    return hash < 0 ? url : url.slice(0, hash);
+  }
+
+  // Places stores a site's /favicon.ico as a root icon linked to no page.
+  function rootIconUrl(url) {
+    try {
+      const uri = Services.io.newURI(url);
+      return uri.scheme === 'http' || uri.scheme === 'https'
+        ? `${uri.scheme}://${uri.hostPort}/favicon.ico`
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Firefox and Zen: the session's own data: icon first, then the profile's favicons.sqlite by
+  // page, by the session's icon URL, and by the site's root icon. A plain connection has none of
+  // Places' SQL functions (hash, fixup_url), so the URLs are matched as text.
+  async function firefoxIcons(descriptor, pageUrls) {
+    const icons = new Map();
+    const sessionIcons = descriptor.sessionIcons ?? new Map();
+    const sessionIconUrls = new Map();
+    const remaining = [];
+    for (const url of pageUrls) {
+      const image = sessionIcons.get(url);
+      if (image?.startsWith('data:')) {
+        const icon = iconDataUrlFromSessionImage(image);
+        if (icon) {
+          icons.set(url, icon);
+          continue;
+        }
+      } else if (image) {
+        sessionIconUrls.set(url, image);
+      }
+      remaining.push(url);
+    }
+    if (remaining.length === 0 || !descriptor.profilePath) return icons;
+
+    const byPage = new Map();
+    const byIcon = new Map();
+    await withDatabaseCopy(
+      PathUtils.join(descriptor.profilePath, 'favicons.sqlite'),
+      async (db) => {
+        const pageKeys = [...new Set(remaining.flatMap((url) => [url, withoutFragment(url)]))];
+        const pageRows = await queryByText(
+          db,
+          'SELECT p.page_url AS page_url, i.width AS width, i.data AS data ' +
+            'FROM moz_pages_w_icons p JOIN moz_icons_to_pages ip ON ip.page_id = p.id ' +
+            'JOIN moz_icons i ON i.id = ip.icon_id WHERE p.page_url IN (?list)',
+          pageKeys,
+        );
+        for (const row of pageRows) addIconCandidate(byPage, row.getResultByName('page_url'), row);
+        const iconKeys = [
+          ...new Set(
+            remaining
+              .flatMap((url) => [sessionIconUrls.get(url), rootIconUrl(url)])
+              .filter(Boolean),
+          ),
+        ];
+        const iconRows = await queryByText(
+          db,
+          'SELECT icon_url, width, data FROM moz_icons WHERE icon_url IN (?list)',
+          iconKeys,
+        );
+        for (const row of iconRows) addIconCandidate(byIcon, row.getResultByName('icon_url'), row);
+      },
+    );
+    for (const url of remaining) {
+      const icon =
+        bestIconDataUrl(byPage.get(url) ?? byPage.get(withoutFragment(url))) ??
+        bestIconDataUrl(byIcon.get(sessionIconUrls.get(url))) ??
+        bestIconDataUrl(byIcon.get(rootIconUrl(url)));
+      if (icon) icons.set(url, icon);
+    }
+    return icons;
+  }
+
+  function lookupImportedIcons(descriptor, pageUrls) {
+    if (descriptor.format === 'firefox-json' || descriptor.format === 'zen-json') {
+      return firefoxIcons(descriptor, pageUrls);
+    }
+    if (descriptor.format === 'chromium-session-files') return chromiumIcons(descriptor, pageUrls);
+    return Promise.resolve(new Map());
+  }
+
+  // Sets the icon of a tab that has not loaded, as SessionStore does for a pending tab. A lazy tab
+  // has no linkedPanel; one that has loaded (or started to) keeps the icon its page gives it.
+  // Setting the icon does not insert a lazy tab's browser, so the tab stays asleep.
+  function setUnloadedTabIcon(nativeTab, icon) {
+    if (!nativeTab || nativeTab.linkedPanel || !nativeTab.isConnected) return false;
+    const gBrowser = nativeTab.documentGlobal?.gBrowser;
+    if (typeof gBrowser?.setIcon !== 'function') return false;
+    gBrowser.setIcon(nativeTab, icon);
+    // tabs.create({ discarded }) seeds the tab's SessionStore cache with image "", which
+    // TabState.collect would save in place of the icon; without it collect reads getIcon.
+    const permanentKey = nativeTab.linkedBrowser?.permanentKey;
+    if (permanentKey) {
+      const { TabStateCache } = ChromeUtils.importESModule(TAB_STATE_CACHE_URL);
+      TabStateCache.update(permanentKey, { image: null });
+    }
+    return true;
+  }
+
   global.bentoExternalSessions = class extends ExtensionAPI {
-    getAPI() {
+    getAPI(context) {
+      const { tabManager } = context.extension;
       return {
         bentoExternalSessions: {
           async listCandidates() {
@@ -837,6 +1159,7 @@
                 try {
                   const json = await readJson(snapshot.path);
                   const compactJson = compactSessionJson(descriptor.format, json);
+                  descriptor.sessionIcons = collectSessionIcons(json);
                   return {
                     sourceId: descriptor.sourceId,
                     kind: descriptor.kind,
@@ -892,6 +1215,53 @@
             }
 
             throw sanitizedError('Unsupported browser session source.');
+          },
+
+          // Gives merged tabs ({ tabId, url } with the source tab's URL) the icons the source
+          // browser stored for their pages, read in one pass over its icon store. Returns how
+          // many tabs got one; any failure means fewer icons, never an error.
+          async applyImportedFavicons(sourceId, tabs) {
+            const descriptor = descriptorCache.get(sourceId);
+            if (!descriptor || !Array.isArray(tabs)) return 0;
+            const wanted = tabs
+              .filter(
+                (tab) =>
+                  Number.isInteger(tab?.tabId) &&
+                  typeof tab.url === 'string' &&
+                  tab.url.length > 0 &&
+                  tab.url.length <= MAX_ICON_PAGE_URL_CHARS,
+              )
+              .slice(0, MAX_ICON_TABS);
+            if (wanted.length === 0) return 0;
+            let icons;
+            try {
+              icons = await lookupImportedIcons(descriptor, [
+                ...new Set(wanted.map((tab) => tab.url)),
+              ]);
+            } catch (error) {
+              console.warn(
+                'bentoExternalSessions: imported tab icons unavailable',
+                readFailureToken(error),
+              );
+              return 0;
+            }
+            let applied = 0;
+            for (const { tabId, url } of wanted) {
+              const icon = icons.get(url);
+              if (!icon) continue;
+              let nativeTab = null;
+              try {
+                nativeTab = tabManager.get(tabId).nativeTab;
+              } catch {
+                continue; // Closed, or a tab this extension may not see.
+              }
+              try {
+                if (setUnloadedTabIcon(nativeTab, icon)) applied++;
+              } catch {
+                // Leave this tab with the default icon.
+              }
+            }
+            return applied;
           },
         },
       };
