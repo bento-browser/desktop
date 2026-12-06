@@ -40,12 +40,18 @@
   const MAX_SESSION_ICON_URL_CHARS = 2048;
   const MAX_ICON_PAGE_URL_CHARS = 8192;
   const MAX_ICON_TABS = 5000;
+  const MAX_SESSION_ICONS = 5000;
+  // Bytes copied per icon store, its -wal and -journal included.
   const MAX_ICON_DB_BYTES = 256 * 1024 * 1024;
   const ICON_QUERY_CHUNK = 300;
+  // How long the queries on one icon store may run before they are interrupted.
+  const ICON_QUERY_DEADLINE_MS = 10000;
+  const ICON_TEMP_PREFIX = 'bento-import-icons';
   // The tab icon is drawn at 16 px, so the largest bitmap at or under 32 px (2x) is best; a
   // source with only larger ones gives its smallest.
   const PREFERRED_ICON_PX = 32;
   const SQLITE_URL = 'resource://gre/modules/Sqlite.sys.mjs';
+  const TIMER_URL = 'resource://gre/modules/Timer.sys.mjs';
   const TAB_STATE_CACHE_URL = 'moz-src:///browser/components/sessionstore/TabStateCache.sys.mjs';
 
   const CHROMIUM_BROWSER_ROOTS = [
@@ -860,8 +866,9 @@
     if (bytes.length >= 4 && bytes[0] === 0x00 && bytes[1] === 0x00 && bytes[2] === 0x01) {
       return 'image/x-icon';
     }
-    // SVG markup starts in ASCII, so the first bytes read as Latin-1 are enough to find it.
-    const head = String.fromCharCode(...bytes.subarray(0, Math.min(bytes.length, 256)));
+    // SVG markup starts in ASCII, so the first bytes read as Latin-1 are enough to find it, after
+    // any XML declaration, comments or doctype.
+    const head = String.fromCharCode(...bytes.subarray(0, Math.min(bytes.length, 2048)));
     return /<svg[\s>]/i.test(head) ? 'image/svg+xml' : '';
   }
 
@@ -918,25 +925,28 @@
     return width <= PREFERRED_ICON_PX ? PREFERRED_ICON_PX - width : width;
   }
 
-  function bestIconDataUrl(candidates) {
-    if (!candidates) return null;
-    const sorted = [...candidates].sort((a, b) => iconScore(a.width) - iconScore(b.width));
-    for (const candidate of sorted) {
-      const icon = iconDataUrlFromBytes(candidate.data);
-      if (icon) return icon;
-    }
-    return null;
+  // The best usable icon per key (a page or icon URL) from rows as they stream in: a row's blob is
+  // read only when its size beats the icon kept so far, so at most one icon per key is held.
+  function bestIconCollector() {
+    const best = new Map();
+    return {
+      offer(row, keyColumn) {
+        const key = row.getResultByName(keyColumn);
+        if (typeof key !== 'string') return;
+        const score = iconScore(Number(row.getResultByName('width')));
+        const current = best.get(key);
+        if (current && current.score <= score) return;
+        const icon = iconDataUrlFromBytes(row.getResultByName('data'));
+        if (icon) best.set(key, { score, icon });
+      },
+      get(key) {
+        return key === undefined || key === null ? null : (best.get(key)?.icon ?? null);
+      },
+    };
   }
 
-  function addIconCandidate(map, key, row) {
-    if (typeof key !== 'string') return;
-    const list = map.get(key) ?? [];
-    list.push({ width: Number(row.getResultByName('width')), data: row.getResultByName('data') });
-    map.set(key, list);
-  }
-
-  // url -> the tab's `image` from the session JSON readSnapshot parsed, for applyImportedFavicons.
-  // Only values it can use are kept: a short data: URI, or an http(s) icon URL to look up.
+  // url -> the tab's `image` from a session JSON, for applyImportedFavicons. Only values it can
+  // use are kept: a short data: URI, or an http(s) icon URL to look up.
   function collectSessionIcons(json) {
     const icons = new Map();
     const tabs = [
@@ -944,6 +954,7 @@
       ...asCollection(json?.tabs),
     ];
     for (const tab of tabs) {
+      if (icons.size >= MAX_SESSION_ICONS) break;
       const url = selectedEntry(tab)?.url;
       const image = tab?.image;
       if (typeof url !== 'string' || typeof image !== 'string' || icons.has(url)) continue;
@@ -957,64 +968,131 @@
     return icons;
   }
 
-  // Runs `run(db)` on a private copy of an SQLite file (and its -wal or -journal), never on the
-  // source: the other browser may hold it open with exclusive locks (Chrome does), and opening
-  // Firefox's WAL database in place would write -shm and -wal files into its profile.
-  async function withDatabaseCopy(path, run) {
-    const stat = await statPath(path);
-    if (!stat || stat.type === 'directory') return;
-    if (typeof stat.size === 'number' && stat.size > MAX_ICON_DB_BYTES) return;
-    const { Sqlite } = ChromeUtils.importESModule(SQLITE_URL);
-    const dir = await IOUtils.createUniqueDirectory(PathUtils.tempDir, 'bento-import-icons');
+  // Temp folders of icon lookups still running; any other ICON_TEMP_PREFIX folder is left over
+  // from an earlier run that did not finish (a crash or a quit mid-copy).
+  const activeIconTempDirs = new Set();
+
+  async function removeStaleIconTempDirs() {
     try {
-      const copy = PathUtils.join(dir, 'icons.sqlite');
-      await IOUtils.copy(path, copy);
-      for (const suffix of ['-wal', '-journal']) {
-        try {
-          await IOUtils.copy(path + suffix, copy + suffix);
-        } catch {
-          // Absent: the database has no pending changes of that kind.
+      for (const child of await IOUtils.getChildren(PathUtils.tempDir)) {
+        if (!filename(child).startsWith(ICON_TEMP_PREFIX) || activeIconTempDirs.has(child)) {
+          continue;
         }
+        await IOUtils.remove(child, { recursive: true, ignoreAbsent: true }).catch(() => {});
       }
-      const db = await Sqlite.openConnection({ path: copy });
-      try {
-        await run(db);
-      } finally {
-        await db.close();
-      }
-    } finally {
-      await IOUtils.remove(dir, { recursive: true, ignoreAbsent: true }).catch(() => {});
+    } catch {
+      // Best effort.
     }
   }
 
-  // Runs `sql` once per chunk of `values`, with the chunk's placeholders in place of `?list`.
-  async function queryByText(db, sql, values) {
-    const rows = [];
+  // The source file and whichever of its -wal and -journal exist, or null when one of them is not
+  // a regular file or together they pass MAX_ICON_DB_BYTES.
+  async function iconDatabaseFiles(path) {
+    const files = [];
+    let total = 0;
+    for (const suffix of ['', '-wal', '-journal']) {
+      const stat = await statPath(path + suffix);
+      if (!stat) {
+        if (suffix === '') return null;
+        continue;
+      }
+      if (stat.type !== 'regular' || typeof stat.size !== 'number') return null;
+      total += stat.size;
+      if (total > MAX_ICON_DB_BYTES) return null;
+      files.push(suffix);
+    }
+    return files;
+  }
+
+  // Runs `run(db)` on a private, read-only copy of an SQLite file (and its -wal or -journal), never
+  // on the source: the other browser may hold it open with exclusive locks (Chrome does), and
+  // opening Firefox's WAL database in place would write -shm and -wal files into its profile. The
+  // source is skipped unless every table in `tables` is a real table (a view could run any query),
+  // and its queries are interrupted after ICON_QUERY_DEADLINE_MS. A failure is logged and leaves
+  // whatever `run` had already collected.
+  async function withIconDatabase(path, tables, run) {
+    let dir = null;
+    try {
+      const files = await iconDatabaseFiles(path);
+      if (!files) return;
+      const { Sqlite } = ChromeUtils.importESModule(SQLITE_URL);
+      const { setTimeout, clearTimeout } = ChromeUtils.importESModule(TIMER_URL);
+      dir = await IOUtils.createUniqueDirectory(PathUtils.tempDir, ICON_TEMP_PREFIX);
+      activeIconTempDirs.add(dir);
+      const copy = PathUtils.join(dir, 'icons.sqlite');
+      for (const suffix of files) await IOUtils.copy(path + suffix, copy + suffix);
+      // Without a -wal file a read-only connection reads the WAL database as a rollback one;
+      // with one, SQLite opens the copied -wal and creates the -shm beside it in the temp folder.
+      const db = await Sqlite.openConnection({ path: copy, readOnly: true });
+      let timer = null;
+      try {
+        const work = (async () => {
+          const found = await db.execute(
+            `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (${tables
+              .map(() => '?')
+              .join(', ')})`,
+            tables,
+          );
+          if (found.length !== tables.length) return;
+          await run(db);
+        })();
+        work.catch(() => {});
+        const deadline = new Promise((_, reject) => {
+          timer = setTimeout(() => {
+            try {
+              db.interrupt();
+            } catch {
+              // Already closed.
+            }
+            reject(new Error('icon store query timed out'));
+          }, ICON_QUERY_DEADLINE_MS);
+        });
+        await Promise.race([work, deadline]);
+      } finally {
+        clearTimeout(timer);
+        await db.close();
+      }
+    } catch (error) {
+      console.warn('bentoExternalSessions: icon store unreadable', readFailureToken(error));
+    } finally {
+      if (dir) {
+        await IOUtils.remove(dir, { recursive: true, ignoreAbsent: true }).catch(() => {});
+        activeIconTempDirs.delete(dir);
+      }
+    }
+  }
+
+  // Runs `sql` once per chunk of `values`, with the chunk's placeholders in place of `?list`
+  // followed by `trailing`, handing each row to `onRow` as it arrives instead of buffering them.
+  async function queryByText(db, sql, values, trailing, onRow) {
     for (let i = 0; i < values.length; i += ICON_QUERY_CHUNK) {
       const chunk = values.slice(i, i + ICON_QUERY_CHUNK);
       const list = chunk.map(() => '?').join(', ');
-      for (const row of await db.execute(sql.replace('?list', list), chunk)) rows.push(row);
+      await db.execute(sql.replace('?list', list), [...chunk, ...trailing], onRow);
     }
-    return rows;
   }
 
   // Chromium's Favicons database: icon_mapping (page_url -> icon_id) and favicon_bitmaps (one row
   // per size of an icon, with width and image_data).
   async function chromiumIcons(descriptor, pageUrls) {
-    const byPage = new Map();
-    await withDatabaseCopy(PathUtils.join(descriptor.profilePath, 'Favicons'), async (db) => {
-      const rows = await queryByText(
-        db,
-        'SELECT m.page_url AS page_url, b.width AS width, b.image_data AS data ' +
-          'FROM icon_mapping m JOIN favicon_bitmaps b ON b.icon_id = m.icon_id ' +
-          'WHERE m.page_url IN (?list)',
-        pageUrls,
-      );
-      for (const row of rows) addIconCandidate(byPage, row.getResultByName('page_url'), row);
-    });
+    const byPage = bestIconCollector();
+    await withIconDatabase(
+      PathUtils.join(descriptor.profilePath, 'Favicons'),
+      ['icon_mapping', 'favicon_bitmaps'],
+      (db) =>
+        queryByText(
+          db,
+          'SELECT m.page_url AS page_url, b.width AS width, b.image_data AS data ' +
+            'FROM icon_mapping m JOIN favicon_bitmaps b ON b.icon_id = m.icon_id ' +
+            'WHERE m.page_url IN (?list) AND length(b.image_data) BETWEEN 1 AND ?',
+          pageUrls,
+          [MAX_IMPORTED_ICON_BYTES],
+          (row) => byPage.offer(row, 'page_url'),
+        ),
+    );
     const icons = new Map();
     for (const url of pageUrls) {
-      const icon = bestIconDataUrl(byPage.get(url));
+      const icon = byPage.get(url);
       if (icon) icons.set(url, icon);
     }
     return icons;
@@ -1040,13 +1118,12 @@
   // Firefox and Zen: the session's own data: icon first, then the profile's favicons.sqlite by
   // page, by the session's icon URL, and by the site's root icon. A plain connection has none of
   // Places' SQL functions (hash, fixup_url), so the URLs are matched as text.
-  async function firefoxIcons(descriptor, pageUrls) {
+  async function firefoxIcons(descriptor, sessionIcons, pageUrls) {
     const icons = new Map();
-    const sessionIcons = descriptor.sessionIcons ?? new Map();
     const sessionIconUrls = new Map();
     const remaining = [];
     for (const url of pageUrls) {
-      const image = sessionIcons.get(url);
+      const image = sessionIcons?.get(url);
       if (image?.startsWith('data:')) {
         const icon = iconDataUrlFromSessionImage(image);
         if (icon) {
@@ -1060,20 +1137,23 @@
     }
     if (remaining.length === 0 || !descriptor.profilePath) return icons;
 
-    const byPage = new Map();
-    const byIcon = new Map();
-    await withDatabaseCopy(
+    const byPage = bestIconCollector();
+    const byIcon = bestIconCollector();
+    await withIconDatabase(
       PathUtils.join(descriptor.profilePath, 'favicons.sqlite'),
+      ['moz_pages_w_icons', 'moz_icons_to_pages', 'moz_icons'],
       async (db) => {
         const pageKeys = [...new Set(remaining.flatMap((url) => [url, withoutFragment(url)]))];
-        const pageRows = await queryByText(
+        await queryByText(
           db,
           'SELECT p.page_url AS page_url, i.width AS width, i.data AS data ' +
             'FROM moz_pages_w_icons p JOIN moz_icons_to_pages ip ON ip.page_id = p.id ' +
-            'JOIN moz_icons i ON i.id = ip.icon_id WHERE p.page_url IN (?list)',
+            'JOIN moz_icons i ON i.id = ip.icon_id ' +
+            'WHERE p.page_url IN (?list) AND length(i.data) BETWEEN 1 AND ?',
           pageKeys,
+          [MAX_IMPORTED_ICON_BYTES],
+          (row) => byPage.offer(row, 'page_url'),
         );
-        for (const row of pageRows) addIconCandidate(byPage, row.getResultByName('page_url'), row);
         const iconKeys = [
           ...new Set(
             remaining
@@ -1081,30 +1161,34 @@
               .filter(Boolean),
           ),
         ];
-        const iconRows = await queryByText(
+        await queryByText(
           db,
-          'SELECT icon_url, width, data FROM moz_icons WHERE icon_url IN (?list)',
+          'SELECT icon_url, width, data FROM moz_icons ' +
+            'WHERE icon_url IN (?list) AND length(data) BETWEEN 1 AND ?',
           iconKeys,
+          [MAX_IMPORTED_ICON_BYTES],
+          (row) => byIcon.offer(row, 'icon_url'),
         );
-        for (const row of iconRows) addIconCandidate(byIcon, row.getResultByName('icon_url'), row);
       },
     );
     for (const url of remaining) {
       const icon =
-        bestIconDataUrl(byPage.get(url) ?? byPage.get(withoutFragment(url))) ??
-        bestIconDataUrl(byIcon.get(sessionIconUrls.get(url))) ??
-        bestIconDataUrl(byIcon.get(rootIconUrl(url)));
+        byPage.get(url) ??
+        byPage.get(withoutFragment(url)) ??
+        byIcon.get(sessionIconUrls.get(url)) ??
+        byIcon.get(rootIconUrl(url));
       if (icon) icons.set(url, icon);
     }
     return icons;
   }
 
-  function lookupImportedIcons(descriptor, pageUrls) {
+  async function lookupImportedIcons(descriptor, sessionIcons, pageUrls) {
+    await removeStaleIconTempDirs();
     if (descriptor.format === 'firefox-json' || descriptor.format === 'zen-json') {
-      return firefoxIcons(descriptor, pageUrls);
+      return firefoxIcons(descriptor, sessionIcons, pageUrls);
     }
     if (descriptor.format === 'chromium-session-files') return chromiumIcons(descriptor, pageUrls);
-    return Promise.resolve(new Map());
+    return new Map();
   }
 
   // Sets the icon of a tab that has not loaded, as SessionStore does for a pending tab. A lazy tab
@@ -1125,6 +1209,11 @@
     return true;
   }
 
+  // sourceId -> the session icons of the last snapshot a merge read (readSnapshot without
+  // forPreview), kept apart from the descriptor so a listCandidates in between does not lose
+  // them. applyImportedFavicons takes and drops the entry.
+  const mergeSessionIcons = new Map();
+
   global.bentoExternalSessions = class extends ExtensionAPI {
     getAPI(context) {
       const { tabManager } = context.extension;
@@ -1139,7 +1228,8 @@
               .sort((a, b) => b.lastModified - a.lastModified);
           },
 
-          async readSnapshot(sourceId) {
+          // `options.forPreview` (the merge picker's listing) skips the icon map a merge needs.
+          async readSnapshot(sourceId, options) {
             if (typeof sourceId !== 'string' || !sourceId) {
               throw sanitizedError('Unknown browser session source.');
             }
@@ -1155,20 +1245,11 @@
                 },
               ];
               for (const snapshot of snapshots) {
+                let json;
+                let compactJson;
                 try {
-                  const json = await readJson(snapshot.path);
-                  const compactJson = compactSessionJson(descriptor.format, json);
-                  descriptor.sessionIcons = collectSessionIcons(json);
-                  return {
-                    sourceId: descriptor.sourceId,
-                    kind: descriptor.kind,
-                    browserName: descriptor.browserName,
-                    profileName: descriptor.profileName,
-                    lastModified: snapshot.lastModified,
-                    capturedAt: now(),
-                    format: descriptor.format,
-                    json: JSON.stringify(compactJson),
-                  };
+                  json = await readJson(snapshot.path);
+                  compactJson = compactSessionJson(descriptor.format, json);
                 } catch {
                   // An encrypted snapshot is newer than every candidate after it, so falling
                   // back would import an older session in its place.
@@ -1176,7 +1257,26 @@
                     throw sanitizedError(ENCRYPTED_SESSION_MESSAGE);
                   }
                   // Recovery snapshots can be mid-write. Try the next candidate.
+                  continue;
                 }
+                // Icons are extra: a failure here costs them, not this snapshot.
+                if (!options?.forPreview) {
+                  try {
+                    mergeSessionIcons.set(sourceId, collectSessionIcons(json));
+                  } catch {
+                    mergeSessionIcons.delete(sourceId);
+                  }
+                }
+                return {
+                  sourceId: descriptor.sourceId,
+                  kind: descriptor.kind,
+                  browserName: descriptor.browserName,
+                  profileName: descriptor.profileName,
+                  lastModified: snapshot.lastModified,
+                  capturedAt: now(),
+                  format: descriptor.format,
+                  json: JSON.stringify(compactJson),
+                };
               }
               throw sanitizedError('Browser session snapshot is unreadable.');
             }
@@ -1221,6 +1321,8 @@
           // many tabs got one; any failure means fewer icons, never an error.
           async applyImportedFavicons(sourceId, tabs) {
             const descriptor = descriptorCache.get(sourceId);
+            const sessionIcons = mergeSessionIcons.get(sourceId);
+            mergeSessionIcons.delete(sourceId);
             if (!descriptor || !Array.isArray(tabs)) return 0;
             const wanted = tabs
               .filter(
@@ -1234,7 +1336,7 @@
             if (wanted.length === 0) return 0;
             let icons;
             try {
-              icons = await lookupImportedIcons(descriptor, [
+              icons = await lookupImportedIcons(descriptor, sessionIcons, [
                 ...new Set(wanted.map((tab) => tab.url)),
               ]);
             } catch (error) {

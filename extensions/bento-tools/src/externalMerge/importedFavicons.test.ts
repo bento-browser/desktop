@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import apiSource from '../../experiments/bento-external-sessions/api.js?raw';
 
 // Runs the experiment's real api.js against stand-ins for the Firefox objects it touches, to check
@@ -56,23 +56,48 @@ function setup() {
   };
 
   const rows = { chrome: [] as Row[], firefoxPages: [] as Row[], firefoxIcons: [] as Row[] };
-  const opened: string[] = [];
+  /** Names sqlite_master lists as tables; a source whose table is missing here is a view. */
+  const tables = new Set([
+    'icon_mapping',
+    'favicon_bitmaps',
+    'moz_pages_w_icons',
+    'moz_icons_to_pages',
+    'moz_icons',
+  ]);
+  const opened: { path: string; readOnly?: boolean }[] = [];
+  const db = {
+    close: vi.fn(async () => undefined),
+    interrupt: vi.fn(),
+    /** Set to make the icon queries hang until interrupted. */
+    hang: false,
+    execute: async (sql: string, params: (string | number)[], onRow?: (row: unknown) => void) => {
+      if (sql.includes('sqlite_master')) {
+        return params.filter((name) => tables.has(name as string)).map((name) => ({ name }));
+      }
+      if (db.hang) {
+        return new Promise((_, reject) => {
+          db.interrupt.mockImplementation(() => reject(new Error('interrupted')));
+        });
+      }
+      // `length(data) BETWEEN 1 AND ?` with the cap as the last parameter.
+      const cap = params.at(-1) as number;
+      const [table, key] = sql.includes('icon_mapping')
+        ? [rows.chrome, 'page_url']
+        : sql.includes('moz_pages_w_icons')
+          ? [rows.firefoxPages, 'page_url']
+          : [rows.firefoxIcons, 'icon_url'];
+      for (const row of table) {
+        const size = (row.data as number[]).length;
+        if (!params.includes(row[key] as string) || size < 1 || size > cap) continue;
+        onRow!({ getResultByName: (name: string) => row[name] });
+      }
+      return true;
+    },
+  };
   const Sqlite = {
-    openConnection: vi.fn(async ({ path }: { path: string }) => {
-      opened.push(path);
-      return {
-        close: vi.fn(async () => undefined),
-        execute: async (sql: string, params: string[]) => {
-          const [table, key] = sql.includes('icon_mapping')
-            ? [rows.chrome, 'page_url']
-            : sql.includes('moz_pages_w_icons')
-              ? [rows.firefoxPages, 'page_url']
-              : [rows.firefoxIcons, 'icon_url'];
-          return table
-            .filter((row) => params.includes(row[key] as string))
-            .map((row) => ({ getResultByName: (name: string) => row[name] }));
-        },
-      };
+    openConnection: vi.fn(async (options: { path: string; readOnly?: boolean }) => {
+      opened.push(options);
+      return db;
     }),
   };
   const TabStateCache = { update: vi.fn() };
@@ -90,6 +115,12 @@ function setup() {
         }
         if (url === 'resource://gre/modules/NetUtil.sys.mjs') return { NetUtil: {} };
         if (url === 'resource://gre/modules/Sqlite.sys.mjs') return { Sqlite };
+        if (url === 'resource://gre/modules/Timer.sys.mjs') {
+          return {
+            setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+            clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
+          };
+        }
         if (url === 'moz-src:///browser/components/sessionstore/TabStateCache.sys.mjs') {
           return { TabStateCache };
         }
@@ -122,7 +153,7 @@ function setup() {
     getAPI(context: unknown): {
       bentoExternalSessions: {
         listCandidates(): Promise<{ sourceId: string; kind: string }[]>;
-        readSnapshot(sourceId: string): Promise<unknown>;
+        readSnapshot(sourceId: string, options?: { forPreview?: boolean }): Promise<unknown>;
         applyImportedFavicons(
           sourceId: string,
           tabs: { tabId: number; url: string }[],
@@ -168,6 +199,8 @@ function setup() {
     copies,
     removed,
     opened,
+    db,
+    tables,
     Sqlite,
     TabStateCache,
     setIcon,
@@ -180,7 +213,22 @@ describe('bentoExternalSessions.applyImportedFavicons', () => {
   let env: ReturnType<typeof setup>;
   beforeEach(() => {
     env = setup();
+    env.dir(TEMP);
   });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function firefoxProfile(sessionTabs: unknown[]) {
+    env.dir(`${SUPPORT}/Firefox`);
+    env.dir(`${SUPPORT}/Firefox/Profiles`);
+    env.dir(FIREFOX_PROFILE);
+    env.file(`${FIREFOX_PROFILE}/favicons.sqlite`);
+    env.file(`${FIREFOX_PROFILE}/sessionstore.jsonlz4`, {
+      json: { windows: [{ tabs: sessionTabs }] },
+    });
+  }
+  const sessionTab = (url: string, image?: string) => ({ entries: [{ url }], index: 1, image });
 
   function chromeProfile() {
     env.dir(`${SUPPORT}/Google`);
@@ -191,8 +239,10 @@ describe('bentoExternalSessions.applyImportedFavicons', () => {
     env.file(`${CHROME_PROFILE}/Favicons`);
   }
 
-  it('Chrome: takes the 32 px bitmap, else the smallest larger one, from a copy of Favicons', async () => {
+  it('Chrome: takes the 32 px bitmap, else the smallest larger one, from a read-only copy', async () => {
     chromeProfile();
+    env.dir(`${TEMP}/bento-import-icons-old`); // left by an earlier run that crashed
+    env.dir(`${TEMP}/unrelated`);
     env.rows.chrome.push(
       { page_url: 'https://a.example/', width: 16, data: png(16) },
       { page_url: 'https://a.example/', width: 180, data: png(180) },
@@ -229,32 +279,23 @@ describe('bentoExternalSessions.applyImportedFavicons', () => {
       image: null,
     });
     expect(env.Sqlite.openConnection).toHaveBeenCalledTimes(1);
-    expect(env.copies[0]).toEqual([`${CHROME_PROFILE}/Favicons`, env.opened[0]]);
-    expect(env.opened[0]!.startsWith(`${TEMP}/`)).toBe(true);
-    expect(env.removed).toEqual([`${TEMP}/bento-import-icons-1`]);
+    expect(env.copies).toEqual([[`${CHROME_PROFILE}/Favicons`, env.opened[0]!.path]]);
+    expect(env.opened[0]).toEqual({
+      path: `${TEMP}/bento-import-icons-1/icons.sqlite`,
+      readOnly: true,
+    });
+    expect(env.db.close).toHaveBeenCalledTimes(1);
+    expect(env.removed).toEqual([`${TEMP}/bento-import-icons-old`, `${TEMP}/bento-import-icons-1`]);
   });
 
   it('Firefox: uses the session data: icon rebuilt from its bytes, else favicons.sqlite', async () => {
-    env.dir(`${SUPPORT}/Firefox`);
-    env.dir(`${SUPPORT}/Firefox/Profiles`);
-    env.dir(FIREFOX_PROFILE);
-    env.file(`${FIREFOX_PROFILE}/favicons.sqlite`);
-    const tab = (url: string, image?: string) => ({ entries: [{ url }], index: 1, image });
-    env.file(`${FIREFOX_PROFILE}/sessionstore.jsonlz4`, {
-      json: {
-        windows: [
-          {
-            tabs: [
-              tab('https://x.example/', `data:image/x-icon;base64,${base64(png(7))}`),
-              // Claims PNG but holds HTML: dropped, and the page is looked up instead.
-              tab('https://y.example/#top', `data:image/png;base64,${base64(bytesOf('<html>'))}`),
-              tab('https://z.example/page'),
-              tab('https://w.example/', 'https://cdn.example/w.ico'),
-            ],
-          },
-        ],
-      },
-    });
+    firefoxProfile([
+      sessionTab('https://x.example/', `data:image/x-icon;base64,${base64(png(7))}`),
+      // Claims PNG but holds HTML: dropped, and the page is looked up instead.
+      sessionTab('https://y.example/#top', `data:image/png;base64,${base64(bytesOf('<html>'))}`),
+      sessionTab('https://z.example/page'),
+      sessionTab('https://w.example/', 'https://cdn.example/w.ico'),
+    ]);
     env.rows.firefoxPages.push({ page_url: 'https://y.example/', width: 16, data: png(16) });
     env.rows.firefoxIcons.push(
       { icon_url: 'https://z.example/favicon.ico', width: 32, data: png(32) },
@@ -264,6 +305,9 @@ describe('bentoExternalSessions.applyImportedFavicons', () => {
 
     const id = await env.sourceId('firefox');
     await env.api.readSnapshot(id);
+    // The merge picker rescans and reads every source between the merge's read and its icons.
+    await env.api.listCandidates();
+    await env.api.readSnapshot(id, { forPreview: true });
     const applied = await env.api.applyImportedFavicons(id, [
       { tabId: 1, url: 'https://x.example/' },
       { tabId: 2, url: 'https://y.example/#top' },
@@ -293,6 +337,56 @@ describe('bentoExternalSessions.applyImportedFavicons', () => {
 
     expect(applied).toBe(0);
     expect(env.setIcon).not.toHaveBeenCalled();
+    expect(env.removed).toEqual([`${TEMP}/bento-import-icons-1`]);
+  });
+
+  it('Firefox: keeps the session icons when favicons.sqlite cannot be read', async () => {
+    firefoxProfile([
+      sessionTab('https://x.example/', `data:image/png;base64,${base64(png(7))}`),
+      sessionTab('https://y.example/'),
+    ]);
+    env.rows.firefoxPages.push({ page_url: 'https://y.example/', width: 16, data: png(16) });
+    env.Sqlite.openConnection.mockRejectedValueOnce(new Error('database disk image is malformed'));
+    const tabs = [1, 2].map((id) => env.addTab(id));
+
+    const id = await env.sourceId('firefox');
+    await env.api.readSnapshot(id);
+    const applied = await env.api.applyImportedFavicons(id, [
+      { tabId: 1, url: 'https://x.example/' },
+      { tabId: 2, url: 'https://y.example/' },
+    ]);
+
+    expect(applied).toBe(1);
+    expect(env.setIcon.mock.calls).toEqual([[tabs[0], pngUrl(7)]]);
+  });
+
+  it('skips a store whose table is a view', async () => {
+    chromeProfile();
+    env.tables.delete('favicon_bitmaps');
+    env.rows.chrome.push({ page_url: 'https://a.example/', width: 16, data: png(16) });
+    env.addTab(1);
+
+    const applied = await env.api.applyImportedFavicons(await env.sourceId('chrome'), [
+      { tabId: 1, url: 'https://a.example/' },
+    ]);
+
+    expect(applied).toBe(0);
+    expect(env.db.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('interrupts a query that runs past the deadline and removes the copy', async () => {
+    chromeProfile();
+    env.db.hang = true;
+    env.addTab(1);
+    const id = await env.sourceId('chrome');
+    vi.useFakeTimers();
+
+    const result = env.api.applyImportedFavicons(id, [{ tabId: 1, url: 'https://a.example/' }]);
+    await vi.advanceTimersByTimeAsync(10000);
+
+    expect(await result).toBe(0);
+    expect(env.db.interrupt).toHaveBeenCalledTimes(1);
+    expect(env.db.close).toHaveBeenCalledTimes(1);
     expect(env.removed).toEqual([`${TEMP}/bento-import-icons-1`]);
   });
 });

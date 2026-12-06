@@ -12,7 +12,17 @@
         "name": "readSnapshot",
         "type": "function",
         "async": true,
-        "parameters": [{ "name": "sourceId", "type": "string" }]
+        "parameters": [
+          { "name": "sourceId", "type": "string" },
+          {
+            "name": "options",
+            "type": "object",
+            "optional": true,
+            "properties": {
+              "forPreview": { "type": "boolean", "optional": true }
+            }
+          }
+        ]
       },
       {
         "name": "applyImportedFavicons",

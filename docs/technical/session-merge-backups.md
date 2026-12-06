@@ -389,25 +389,49 @@ browser's files. Nothing is fetched and no page loads.
 - Caller: `executeExternalMerge()` collects `{ tabId, url }` for every tab it
   opened, with `url` the source tab's raw URL (the icon stores key pages by it,
   not by `normalizeExternalUrl`), and after the creation loop, on the cancel path
-  too, makes one `browser.bentoExternalSessions.applyImportedFavicons(sourceId,
-  tabs)` call. A missing method or a rejection is logged and the merge result is
-  unchanged.
-- Reader (`experiments/bento-external-sessions/api.js`): one lookup per merge.
-  Each source database is copied with its `-wal` or `-journal` into a temp
-  directory, opened there with `Sqlite.openConnection`, queried with chunked
-  `IN (...)` lists of page URLs, and the directory is removed in `finally`.
-  Chromium browsers read the profile's `Favicons` (`icon_mapping.page_url` joined
-  to `favicon_bitmaps.width, image_data`). Firefox and Zen first use the session
-  tab's own `image` when it is a base64 `data:image/` URI (`readSnapshot` keeps
-  a URL-to-image map on the source descriptor; the compact snapshot JSON leaves
-  `image` out), then the profile's `favicons.sqlite` by page URL (with and
+  too, starts one `browser.bentoExternalSessions.applyImportedFavicons(sourceId,
+  tabs)` call without awaiting it. Cancellation, `finalizing`, `complete` and the
+  protocol handler's in-flight guard never wait for the lookup; a missing method
+  or a rejection is logged. Icons can therefore appear just after the merge card
+  reports the result.
+- Session icons: the merge's own `readSnapshot(sourceId)` keeps the session's
+  URL-to-`image` map (at most 5000 entries) in `mergeSessionIcons`, keyed by
+  source and separate from the descriptor, so a `listCandidates` in between does
+  not lose it; `applyImportedFavicons` takes and drops the entry. The picker's
+  listing reads with `{ forPreview: true }` (`loadExternalMergeSources`) and
+  collects nothing. The map is built after the snapshot parsed, outside the
+  `try` whose `catch` falls back to an older snapshot, so an icon failure never
+  changes which session is imported. The compact snapshot JSON leaves `image`
+  out.
+- Reader (`experiments/bento-external-sessions/api.js`, `withIconDatabase`): one
+  lookup per merge, which first removes `bento-import-icons*` temp folders left
+  by an earlier run that did not finish (not ones a running lookup holds). The
+  store and whichever of its `-wal` and `-journal` exist must all be regular
+  files, at most 256 MB together; they are copied into a new temp folder, the
+  copy is opened `readOnly` with `Sqlite.openConnection` (with no `-wal` SQLite
+  reads a WAL database as a rollback one; with one, it opens the copied `-wal`
+  and creates `-shm` in the temp folder), and the source is skipped unless
+  `sqlite_master` lists every queried name as a `table` (a view could run any
+  query). Queries use chunked `IN (...)` lists of URLs, keep only blobs of 1 byte
+  to 32 KB in SQL (`length(...) BETWEEN 1 AND ?`), and stream rows through
+  `onRow` into a collector that holds one icon per key and reads a row's blob
+  only when its size beats the kept one. After 10 s the queries are interrupted
+  (`db.interrupt()`); the connection is then closed and the folder removed in
+  `finally`. Any failure is logged and keeps what was found so far, so a Firefox
+  source still gets its session icons when `favicons.sqlite` is unreadable.
+- Sources: Chromium browsers read the profile's `Favicons`
+  (`icon_mapping.page_url` joined to `favicon_bitmaps.width, image_data`). Firefox
+  and Zen first use the session tab's own `image` when it is a base64
+  `data:image/` URI, then the profile's `favicons.sqlite` by page URL (with and
   without its fragment), by the session's http(s) icon URL, and by the site's
-  root `/favicon.ico`. Among a page's bitmaps the largest at or under 32 px wins,
+  root `/favicon.ico`. Among a key's bitmaps the largest at or under 32 px wins,
   else the smallest larger one (Places records an SVG as 65535 px).
 - Validation: every icon is rebuilt as `data:<type>;base64,` from bytes sniffed as
-  PNG, JPEG, GIF, WebP, ICO or SVG (the sniffer mirrors bento-privacy's), at most
-  32 KB. A session `data:` URI is decoded and re-sniffed, so its declared type is
-  ignored. The extension never passes an icon string to chrome.
+  PNG, JPEG, GIF, WebP, ICO or SVG (the sniffer mirrors bento-privacy's; SVG is
+  found by `<svg` in the first 2 KB, past any XML declaration, comment or
+  doctype), at most 32 KB. A session `data:` URI is decoded and re-sniffed, so
+  its declared type is ignored. The extension never passes an icon string to
+  chrome.
 - Setting: `setUnloadedTabIcon()` resolves the tab with `tabManager.get`, skips a
   tab that has a `linkedPanel` (it loaded, or started to, and shows its page's
   icon), calls `gBrowser.setIcon()` as SessionStore does for a pending tab (this
@@ -426,16 +450,24 @@ browser's files. Nothing is fetched and no page loads.
 - Pitfall: experiment scripts run in the shared ext-*.js sandbox, created with
   `wantGlobalProperties: ["ChromeUtils"]` only. `TextDecoder` and `btoa` exist
   there only after bento-privacy's `Cu.importGlobalProperties` has run (load
-  order), and nothing imports `atob`; Node, where the tests run, has all three.
-  The reader decodes base64 and sniffs SVG by hand, and the test hides `atob`
-  and `TextDecoder`.
-- Failure: a missing, oversized (over 256 MB), locked, unreadable or differently
-  shaped store, or bytes that are not an allowed image, mean no icon for those
-  tabs, never a failed merge.
+  order), nothing imports `atob`, and there are no timers (the reader takes
+  them from `Timer.sys.mjs`); Node, where the tests run, has all of them. The
+  reader decodes base64 and sniffs SVG by hand, and the test hides `atob` and
+  `TextDecoder`.
+- Failure: a missing, oversized, non-regular, locked, unreadable, slow or
+  differently shaped store, or bytes that are not an allowed image, mean no icon
+  for those tabs, never a failed merge.
 - Manual verification: the "Imported Tab Icons" entry in
-  [firefox-core-touchpoints.md](../firefox-core-touchpoints.md#imported-tab-icons-bento-external-sessions-experiment).
+  [firefox-core-touchpoints.md](../firefox-core-touchpoints.md#imported-tab-icons-bento-external-sessions-experiment),
+  and for Chromium a tab whose URL has a `#fragment`: Chromium's lookup matches
+  `icon_mapping.page_url` exactly (no fragment-stripped retry, unlike Firefox),
+  so check whether such a tab gets its icon; unknown whether Chrome stores those
+  pages with or without the fragment.
 - Tests: `src/externalMerge/importedFavicons.test.ts` runs the real `api.js`
-  against a fake store; `ExternalMergeExecutor.test.ts` covers the single call.
+  against a fake store (size choice, rejected bytes, session icons kept across a
+  rescan and after a store failure, a view skipped, the deadline);
+  `ExternalMergeExecutor.test.ts` covers the single call that the merge does not
+  wait for.
 
 ## Sidebar progress card
 

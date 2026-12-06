@@ -653,11 +653,10 @@ describe('executeExternalMerge', () => {
     expect(ctx.workspaces.activate).not.toHaveBeenCalled();
   });
 
-  it('asks the source for icons once, by source URL, for the tabs that opened', async () => {
+  it('starts one icon lookup by source URL for the tabs that opened, without waiting for it', async () => {
     let nextTabId = 100;
-    const applyImportedFavicons = vi.fn(async () => {
-      throw new Error('icon store unreadable');
-    });
+    // A lookup that never settles: the merge must still finish.
+    const applyImportedFavicons = vi.fn(() => new Promise<number>(() => {}));
     vi.stubGlobal('browser', {
       tabs: {
         query: vi.fn(async () => []),
@@ -717,7 +716,6 @@ describe('executeExternalMerge', () => {
       ctx,
     );
 
-    // A failed lookup leaves the default icons and does not fail the merge.
     expect(summary).toMatchObject({ tabsOpened: 2, failedTabs: 1 });
     expect(applyImportedFavicons).toHaveBeenCalledTimes(1);
     expect(applyImportedFavicons).toHaveBeenCalledWith('chrome-default', [
