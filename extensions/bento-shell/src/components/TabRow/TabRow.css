@@ -8,9 +8,9 @@
  * button area.
  *
  * Hover is instant on enter and leave: the hover fill, the actions and the
- * title mask switch on the row's own :hover in the same frame. No property a
- * :hover rule changes is in a transition list here (background-color changes
- * only for active, selected and status states, which keep their fade). */
+ * title mask switch on the row's own :hover in the same frame. The active,
+ * selected and status fills and the title colour also switch instantly; the
+ * row transitions only opacity and transform, for its add and removal. */
 @layer bento.components {
   .bento-tab-row {
     /* Width of the hover actions (inset + one sm button per action), which is
@@ -41,7 +41,6 @@
     user-select: none;
     overflow: hidden;
     transition:
-      background-color var(--muxui-semantic-motion-state-transition),
       opacity var(--muxui-semantic-motion-reveal-transition),
       transform var(--muxui-semantic-motion-reveal-transition);
   }
@@ -241,9 +240,6 @@
     padding-block-end: var(--bento-text-descender-room);
     margin-block-end: calc(-1 * var(--bento-text-descender-room));
     align-self: center;
-    /* Colour fades for the active change only. The hover mask (below) is not
-       transitioned, so it applies and clears in the same frame as the hover. */
-    transition: color var(--muxui-semantic-motion-state-transition);
   }
 
   .bento-tab-row__rename-input {

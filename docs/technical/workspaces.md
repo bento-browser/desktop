@@ -328,8 +328,10 @@ row's hover switches instantly, on enter and on leave, in the same frame: the
 fill, the hover actions and the title's mask. The fill is a `background-image`
 layer (`linear-gradient` of `--bento-surface-hover`) rather than a
 `background-color`, so it sits over a status tint or the selected accent instead
-of replacing it, and hover changes no property in the row's `transition` list
-(`background-color` still fades for the active, selected and status changes).
+of replacing it, and hover changes no property in the row's `transition` list.
+The tab row transitions only `opacity` and `transform` (its add and removal), so
+the active, selected and status fills and the title colour also switch instantly,
+in the same frame as the activation or selection change.
 The row box already carries the folder indent and is the centered square of the
 collapsed rail, so the fill needs no geometry of its own. There is no fill on the
 active row (opaque, unchanged on hover), on a drag source (its `:hover` may stay
@@ -1574,9 +1576,11 @@ workspaces.
   a one-`state`-duration discrete delay so it outlasted that fade, made a pointer
   sweep trail: rows the pointer had left kept their truncated title, fading buttons
   and highlight for several frames (removed 2026-12-06). Paint the hover fill as a
-  `background-image` layer so a selected or status `background-color`, which keeps
-  its fade, is neither replaced nor animated by hover; a selected row's hover is
-  that layer over its accent, with no separate `:hover` colour.
+  `background-image` layer so a selected or status `background-color` is not
+  replaced by hover; a selected row's hover is that layer over its accent, with no
+  separate `:hover` colour. A tab row's `background-color` and title `color` are not
+  transitioned either (instant since 2026-12-07), so the active fill and its title
+  colour switch in one frame.
 - Do not paint an opaque backstop (a gradient of `--bento-surface-hover-solid`,
   the selected tint or `--color-60`) behind a tab row's hover actions. With the
   former sliding highlight it showed solid hover-colored blocks ahead of and behind
