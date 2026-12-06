@@ -697,6 +697,7 @@ focus ring) and a dot (`--bento-tab-list-search-dot-*`) that fades in as the fol
 hands over to the square. The rail's vertical rhythm is one `--bento-sidebar-section-gap`
 between squares: the workspace switcher's rail end padding (`app.css`) is the gap above
 New, the same as New to Search and Search to the first row (the scroller's start padding).
+Tab rows below that are flush, with no gap between squares (see workspaces.md).
 Put it on the switcher, not on the sticky actions, because the action highlight's `top`
 is relative to that box.
 
