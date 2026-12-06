@@ -35,6 +35,8 @@ interface FirefoxOptions {
   lateActivation?: boolean;
   /** Runs when a window is raised. */
   onFocus?: (windowId: number) => void;
+  /** Every close lands in the same millisecond, so Firefox lists them oldest first. */
+  sameMillisecond?: boolean;
 }
 
 type ClosedEntry = {
@@ -71,7 +73,7 @@ function createFirefox(tabs: TabSnapshot[], options: FirefoxOptions = {}) {
     live.delete(id);
     order.push(`closed:${id}`);
     closed.push({
-      sessionId: `s${nextSession++}`,
+      sessionId: String(nextSession++),
       url: gone.url ?? '',
       windowId: gone.windowId,
       values: { ...values.get(id) },
@@ -97,9 +99,9 @@ function createFirefox(tabs: TabSnapshot[], options: FirefoxOptions = {}) {
       removeTabValue: vi.fn(async (id: number, key: string) => {
         delete valuesOf(id)[key];
       }),
-      // Newest first, as Firefox lists them.
+      // Newest first, as Firefox lists them (ties in close time oldest first).
       getRecentlyClosed: vi.fn(async () =>
-        [...closed].reverse().map(({ sessionId, url, windowId }) => ({
+        (options.sameMillisecond ? [...closed] : [...closed].reverse()).map(({ sessionId, url, windowId }) => ({
           lastModified: 0,
           tab: { sessionId, url, windowId },
         })),
@@ -579,9 +581,9 @@ describe('tabs/undoCloseDuplicates', () => {
     await vi.waitFor(() => expect(firefox.order).toContain('activate:1'));
     // Newest first: the reverse of the closes.
     expect(firefox.order).toEqual([
-      'restore:s3->1000',
-      'restore:s2->1001',
-      'restore:s1->1002',
+      'restore:3->1000',
+      'restore:2->1001',
+      'restore:1->1002',
       'activate:1',
     ]);
     expect(firefox.closed).toEqual([]);
@@ -661,8 +663,8 @@ describe('tabs/undoCloseDuplicates', () => {
     // Tab 3 closed last, so it is restored first, as 1000; tab 1 is selected again.
     await vi.waitFor(() => expect(firefox.order.at(-1)).toBe('discard:1000'));
     expect(firefox.order).toEqual([
-      'restore:s2->1000',
-      'restore:s1->1001',
+      'restore:2->1000',
+      'restore:1->1001',
       'activate:1',
       'discard:1000',
     ]);
@@ -685,6 +687,26 @@ describe('tabs/undoCloseDuplicates', () => {
     expect(browser.tabs.discard).not.toHaveBeenCalled();
   });
 
+  it('restores in the reverse of the closes when they share a millisecond', async () => {
+    const tabs = [tab(1, A), tab(2, A), tab(3, A), tab(4, B), tab(5, B)];
+    const ctx = createContext(tabs);
+    const firefox = createFirefox(tabs, { sameMillisecond: true });
+    closeDuplicates(ctx, [group(A, [2, 3], [1]), group(B, [5], [4])]);
+    expect(await closedCount(ctx)).toBe(3);
+    firefox.order.length = 0;
+
+    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
+
+    await vi.waitFor(() =>
+      expect(firefox.order.filter((step) => step.startsWith('restore'))).toHaveLength(3),
+    );
+    expect(firefox.order.filter((step) => step.startsWith('restore'))).toEqual([
+      'restore:3->1000',
+      'restore:2->1001',
+      'restore:1->1002',
+    ]);
+  });
+
   it('selects the reopened copy of the tab the user was on, though Firefox closed it last', async () => {
     // Tab 3 was selected and has a prompt, so Firefox closes 4 and 5 first and 3 once the
     // prompt is answered. Every copy shares the address: only the binding says which is which.
@@ -705,9 +727,9 @@ describe('tabs/undoCloseDuplicates', () => {
     // s3 (tab 3) is restored first, as 1000.
     await vi.waitFor(() => expect(firefox.order.at(-1)).toBe('activate:1000'));
     expect(firefox.order).toEqual([
-      'restore:s3->1000',
-      'restore:s2->1001',
-      'restore:s1->1002',
+      'restore:3->1000',
+      'restore:2->1001',
+      'restore:1->1002',
       'activate:1000',
     ]);
   });
@@ -730,7 +752,7 @@ describe('tabs/undoCloseDuplicates', () => {
     handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
 
     await vi.waitFor(() => expect(firefox.order).toContain('activate:3'));
-    expect(firefox.order).toEqual(['restore:s1->1000', 'activate:3']);
+    expect(firefox.order).toEqual(['restore:1->1000', 'activate:3']);
   });
 
   it('undoes once, and only the operation it names from the window that closed it', async () => {
@@ -750,7 +772,7 @@ describe('tabs/undoCloseDuplicates', () => {
     expect(firefox.order).toEqual([]);
 
     handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
-    await vi.waitFor(() => expect(firefox.order).toContain('restore:s1->1000'));
+    await vi.waitFor(() => expect(firefox.order).toContain('restore:1->1000'));
     firefox.order.length = 0;
     handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
     await settle();
@@ -787,7 +809,7 @@ describe('tabs/undoCloseDuplicates', () => {
     closeDuplicates(ctx, [group(A, [2], [1])]);
     expect(await closedCount(ctx)).toBe(1);
     // Cmd+Shift+T.
-    const reopened = (await browser.sessions.restore('s1')).tab!.id!;
+    const reopened = (await browser.sessions.restore('1')).tab!.id!;
     tabs.push(tab(reopened, A));
     firefox.order.length = 0;
 
@@ -825,7 +847,7 @@ describe('tabs/undoCloseDuplicates', () => {
     handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
 
     await vi.waitFor(() => expect(firefox.order).toContain('activate:9'));
-    expect(firefox.order).toEqual(['restore:s2->1000', 'restore:s1->1001', 'activate:9']);
+    expect(firefox.order).toEqual(['restore:2->1000', 'restore:1->1001', 'activate:9']);
   });
 
   it('stops when the window closes while tabs are restored', async () => {
@@ -845,10 +867,10 @@ describe('tabs/undoCloseDuplicates', () => {
 
     handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
 
-    await vi.waitFor(() => expect(firefox.order).toContain('restore:s3->1000'));
+    await vi.waitFor(() => expect(firefox.order).toContain('restore:3->1000'));
     await settle();
     await settle();
-    expect(firefox.order).toEqual(['restore:s3->1000']);
+    expect(firefox.order).toEqual(['restore:3->1000']);
   });
 
   it('forgets the record when its window is removed', async () => {

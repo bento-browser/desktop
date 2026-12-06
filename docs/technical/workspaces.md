@@ -1613,8 +1613,10 @@ Bridge:
 - Undo: `tabs/undoCloseDuplicates` with that `operationId`, accepted once and only from the
   window that closed. Tools first reads the binding of every tab that appeared since the close
   (in any window): a closed tab the user reopened already (Cmd+Shift+T) is left as it is and
-  loses its binding. It then restores the record's entries Firefox still lists, newest first
-  (each returns to its position, workspace and folder through the Cmd+Shift+T path), and maps
+  loses its binding. It then restores the record's entries Firefox still lists, in the reverse
+  of the closes (`newestClosedFirst`: highest `sessionId` first, which is SessionStore's
+  `closedId` counter), so each returns to its position, workspace and folder through the
+  Cmd+Shift+T path, and maps
   each restored tab by its binding, which it clears. Every closed tab still missing (Firefox
   keeps `browser.sessionstore.max_tabs_undo` closed tabs per window, 25 by default, so a
   larger close loses its oldest entries, which are web copies) is recreated with `tabs.create`
@@ -2698,6 +2700,12 @@ Manual verification: [manual-regression-areas.md](manual-regression-areas.md#tab
   refused the other ten, and Undo dropped them while the notice said 35 (2026-12-07). Close web
   copies first and the others last, in separate awaited calls, and cap the others at
   `sessions.MAX_SESSION_RESULTS`.
+- Do not restore closed-tab entries in the order `sessions.getRecentlyClosed` lists them.
+  SessionStore inserts a closed tab after the entries with an equal `closedAt`
+  (`#saveClosedTabData`), so tabs closed in the same millisecond are listed oldest first, and
+  restoring them in that order put a copy one place to the right of where it was (seen
+  2026-12-07: a charlie copy after delta, a foxtrot copy after golf). Sort by `sessionId`
+  (`closedId`, raised as each closed tab is saved) instead.
 - Do not trust a restored duplicate to stay unloaded: Firefox selects, and so loads, each tab
   `sessions.restore` brings back. Unload the ones that were unloaded once the selection is
   final, never the selected one.

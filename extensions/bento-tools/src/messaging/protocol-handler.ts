@@ -1504,8 +1504,10 @@ async function undoCloseDuplicateTabs(
   const entries =
     record.sessionIds.size === 0 || reopened.size === closedIds.size
       ? []
-      : ((await closedTabsOfWindow(windowId)) ?? []).filter(({ tab }) =>
-          record.sessionIds.has(tab.sessionId),
+      : newestClosedFirst(
+          ((await closedTabsOfWindow(windowId)) ?? []).filter(({ tab }) =>
+            record.sessionIds.has(tab.sessionId),
+          ),
         );
   for (const { tab } of entries) {
     if (state.gone) return;
@@ -1564,6 +1566,22 @@ async function undoCloseDuplicateTabs(
   }
   if (state.gone) return;
   await unloadRestoredSleepers(record, reopened, restored, windowId);
+}
+
+/**
+ * `entries` in the reverse of the order they closed in, so each restore puts its tab back at the
+ * position it had when it closed. Firefox lists closed tabs by close time, but tabs closed in the
+ * same millisecond come out oldest first (`#saveClosedTabData` inserts after equal `closedAt`
+ * values). A closed tab's `sessionId` is SessionStore's `closedId`, a counter it raises as it
+ * saves each closed tab, so it orders them exactly; the listed order is kept for any other id.
+ */
+function newestClosedFirst(entries: readonly ClosedTab[]): ClosedTab[] {
+  const ids = entries.map(({ tab }) => Number(tab.sessionId));
+  if (!ids.every(Number.isSafeInteger)) return [...entries];
+  return entries
+    .map((entry, at) => ({ entry, id: ids[at]! }))
+    .sort((a, b) => b.id - a.id)
+    .map(({ entry }) => entry);
 }
 
 /**
