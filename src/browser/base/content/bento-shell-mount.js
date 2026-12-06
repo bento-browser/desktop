@@ -16266,7 +16266,7 @@
       } else if (typeof itemId === 'string' && itemId.startsWith('also-open-in:')) {
         // Goes to the copy of this tab's address in another space (the item names that tab).
         const copyId = Number(itemId.slice('also-open-in:'.length));
-        if (Number.isInteger(copyId)) dispatchShellAction({ type: 'tab/activate', id: copyId });
+        if (Number.isInteger(copyId) && copyId > 0) dispatchShellAction({ type: 'tab/activate', id: copyId });
       } else if (itemId === 'close-tabs-above') {
         dispatchShellAction({ type: 'tabs/close', ids: closeMultipleTabIds.above });
       } else if (itemId === 'close-tabs-below') {

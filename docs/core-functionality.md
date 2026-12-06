@@ -435,9 +435,10 @@ previous scroll position. If the current tab is among the closed copies, Bento f
 moves to a kept copy (a pinned one first).
 After a close, a "Closed N duplicate tabs" card with Undo floats over the bottom of the
 tab list, in the opposite colour scheme to the sidebar like the merge card, and leaves
-after a few seconds unless the pointer or focus is on it. Undo reopens the closed tabs
-in their places, workspaces and folders and selects the tab that was current. Undo
-covers only the latest close; it restores at most the 25 most recently closed tabs of
+after a few seconds unless the pointer or focus is on it, or at once when the window
+shows another workspace. Undo reopens the closed tabs in their places, workspaces and
+folders and selects the tab that was current. Undo covers only the latest close in each
+window; it restores at most the 25 most recently closed tabs of
 the window, and it is lost if Bento's tools reload.
 With Show tabs open in other spaces on (Settings, Tab appearance; Off by default), a
 row whose address is also open in other regular workspaces shows each workspace's emoji

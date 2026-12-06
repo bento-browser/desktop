@@ -204,6 +204,16 @@ describe('duplicate marks', () => {
     expect(markup).toContain('>2</span>');
   });
 
+  it('leaves the count to the row and keeps drags only off the marks', () => {
+    state.copies = 2;
+    state.showSpaces = true;
+    state.spaces = [space('w-work', 'Work')];
+    const markup = trailing(render(true))!;
+    expect(markup).toMatch(/^<span class="bento-tab-row__trailing">/);
+    expect(markup).toMatch(/<span class="bento-tab-row__space"[^>]*draggable="false"/);
+    expect(markup).toMatch(/<span class="bento-tab-row__count">/);
+  });
+
   it('keeps an empty count slot on a row with marks and no copies', () => {
     state.showSpaces = true;
     state.spaces = [space('w-work', 'Work')];

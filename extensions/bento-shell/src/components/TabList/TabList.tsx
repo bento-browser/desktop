@@ -1384,7 +1384,10 @@ export function TabList({
   useLayoutEffect(() => {
     if (reviewedWorkspaceRef.current === activeWorkspaceId) return;
     reviewedWorkspaceRef.current = activeWorkspaceId;
-    useDuplicatesViewStore.getState().closeView();
+    // The notice's Undo would bring back tabs of a space the window no longer shows.
+    const { closeView, clearNotice } = useDuplicatesViewStore.getState();
+    closeView();
+    clearNotice();
   }, [activeWorkspaceId]);
   // The tab menu and the command palette ask for the view on the shell bus. From a duplicated
   // tab it opens at that address; from the rail it expands the sidebar first, as Search does.

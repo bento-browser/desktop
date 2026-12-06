@@ -421,7 +421,8 @@ workspace holding a pinned copy and a loose copy of one address, three copies of
 in a folder, one asleep) and the current tab open twice:
 
 1. The rows show 2, 3 and 2; hover a counted row and see the number give way to its buttons;
-   the current tab keeps its number beside Close. A blank tab opened twice shows no number.
+   the current tab keeps its number beside Close. Click, Cmd-click, middle-click and drag a row
+   on its number: each acts on the row. A blank tab opened twice shows no number.
 2. The line after the last tab reads "4 duplicates"; Review opens the view with Close 4
    duplicates. Scroll the list first and check Back returns to the same place.
 3. Right-click a duplicated tab: Review duplicates opens the view at that address. Run Review
@@ -429,7 +430,7 @@ in a folder, one asleep) and the current tab open twice:
 4. In the view, pick another copy and see the count follow; Close, see the rows leave in one
    step and "Closed 4 duplicate tabs" appear; Undo and see them return in place, folder
    included, with the same tab selected. With the current tab marked Close, it moves to the
-   kept copy first.
+   kept copy first. Close again and switch workspace: the card leaves at once.
 5. Turn on Show tabs open in other spaces with the same address in two other workspaces:
    the marks appear left of the count, stay clickable while the row is hovered, and a click
    switches to that workspace's copy without activating the clicked row. Also open in lists

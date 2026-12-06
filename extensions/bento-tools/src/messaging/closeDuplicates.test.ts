@@ -128,6 +128,21 @@ describe('tabs/closeDuplicates', () => {
     expect(order).toEqual([]);
   });
 
+  it('never closes a pinned copy, and counts it as the copy that stays', async () => {
+    const ctx = createContext([
+      tab(1, 'https://a.test/', { pinned: true }),
+      tab(2, 'https://a.test/'),
+      tab(3, 'https://b.test/', { pinned: true }),
+      tab(4, 'https://b.test/', { pinned: true }),
+    ]);
+    const { order } = stubBrowser();
+
+    handle({ type: 'tabs/closeDuplicates', operationId: OP, ids: [1, 2, 3] }, ctx);
+
+    await vi.waitFor(() => expect(order).toContain('remove:2'));
+    expect(order.filter((step) => step.startsWith('remove'))).toEqual(['remove:2']);
+  });
+
   it('selects the pinned copy before closing the active one', async () => {
     const ctx = createContext([
       tab(1, 'https://a.test/'),
@@ -210,5 +225,76 @@ describe('tabs/undoCloseDuplicates', () => {
 
     await vi.waitFor(() => expect(order).toContain('activate:100'));
     expect(order).toEqual(['restore:s2', 'activate:100']);
+  });
+
+  it('selects the restored tab of the closed active tab, not another copy of its address', async () => {
+    const ctx = createContext([
+      tab(1, 'https://a.test/'),
+      tab(2, 'https://a.test/'),
+      tab(3, 'https://a.test/', { active: true }),
+    ]);
+    const { order, recordClose } = stubBrowser();
+    handle({ type: 'tabs/closeDuplicates', operationId: OP, ids: [2, 3] }, ctx);
+    await vi.waitFor(() => expect(order).toContain('remove:2,3'));
+    recordClose(
+      { sessionId: 's2', url: 'https://a.test/', windowId: 1 },
+      { sessionId: 's3', url: 'https://a.test/', windowId: 1 },
+    );
+    order.length = 0;
+
+    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, ctx);
+
+    // s3 (tab 3) is restored first, as 100.
+    await vi.waitFor(() => expect(order).toContain('activate:100'));
+    expect(order).toEqual(['restore:s3', 'restore:s2', 'activate:100']);
+  });
+
+  it('keeps each window its own undo', async () => {
+    const tabs = [
+      tab(1, 'https://a.test/'),
+      tab(2, 'https://a.test/'),
+      tab(3, 'https://a.test/', { windowId: 2 }),
+      tab(4, 'https://a.test/', { windowId: 2 }),
+    ];
+    const ctx = createContext(tabs);
+    const { order, recordClose } = stubBrowser();
+    handle({ type: 'tabs/closeDuplicates', operationId: OP, ids: [2] }, ctx);
+    await vi.waitFor(() => expect(order).toContain('remove:2'));
+    recordClose({ sessionId: 's2', url: 'https://a.test/', windowId: 1 });
+    handle(
+      { type: 'tabs/closeDuplicates', operationId: OTHER_OP, ids: [4] },
+      { ...ctx, sourceWindowId: 2 },
+    );
+    await vi.waitFor(() => expect(order).toContain('remove:4'));
+    recordClose({ sessionId: 's4', url: 'https://a.test/', windowId: 2 });
+    order.length = 0;
+
+    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, ctx);
+
+    await vi.waitFor(() => expect(order).toContain('restore:s2'));
+    expect(order).not.toContain('restore:s4');
+  });
+
+  it('leaves the user on their tab when the window shows another space since the close', async () => {
+    const tabs = [
+      tab(1, 'https://a.test/', { pinned: true }),
+      tab(2, 'https://a.test/', { active: true }),
+      tab(3, 'https://c.test/', { workspaceId: 'ws-2' }),
+    ];
+    const ctx = createContext(tabs);
+    const { order, recordClose } = stubBrowser();
+    handle({ type: 'tabs/closeDuplicates', operationId: OP, ids: [2] }, ctx);
+    await vi.waitFor(() => expect(order).toContain('remove:2'));
+    recordClose({ sessionId: 's2', url: 'https://a.test/', windowId: 1 });
+    order.length = 0;
+    // The user switched to ws-2, where tab 3 is selected.
+    tabs[1] = { ...tabs[1]!, active: false };
+    tabs[2] = { ...tabs[2]!, active: true };
+    vi.mocked(ctx.workspaces.getActiveId).mockReturnValue('ws-2');
+
+    handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, ctx);
+
+    await vi.waitFor(() => expect(order).toContain('activate:3'));
+    expect(order).toEqual(['restore:s2', 'activate:3']);
   });
 });

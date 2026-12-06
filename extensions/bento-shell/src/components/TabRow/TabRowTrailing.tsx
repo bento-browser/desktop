@@ -67,19 +67,22 @@ function Trailing({
     .map((space) => space.name)
     .join(', ');
   return (
-    // Clicks on the marks go to the other copy and must not reach the row (activate, select,
-    // rename, close, drag), like the audio control.
-    <span
-      className="bento-tab-row__trailing"
-      draggable={false}
-      onClick={(e) => e.stopPropagation()}
-      onDoubleClick={(e) => e.stopPropagation()}
-      onMouseDown={(e) => e.stopPropagation()}
-      onAuxClick={(e) => e.stopPropagation()}
-      onDragStart={(e) => e.stopPropagation()}
-    >
+    // Only the marks keep clicks from the row; the count, the gaps and "+N" act as the row does.
+    <span className="bento-tab-row__trailing">
       {shown.map((space) => (
-        <span key={space.id} className="bento-tab-row__space" title={`Also open in ${space.name}`}>
+        // A click on a mark goes to the other copy and must not reach the row (activate, select,
+        // rename, close, drag), like the audio control.
+        <span
+          key={space.id}
+          className="bento-tab-row__space"
+          title={`Also open in ${space.name}`}
+          draggable={false}
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onAuxClick={(e) => e.stopPropagation()}
+          onDragStart={(e) => e.stopPropagation()}
+        >
           <IconButton
             variant="ghost"
             size="sm"

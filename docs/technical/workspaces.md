@@ -1525,9 +1525,10 @@ Renderer:
 - `components/TabRow/TabRowTrailing.tsx` renders the row's right edge (marks, "+N" after
   `MAX_SPACE_MARKS`, the count) as a third grid column the title truncates before. It
   subscribes to other workspaces only while the setting is on. The marks are Mux
-  `IconButton`s around the shared `components/WorkspaceMark` square; the wrapper stops
-  click, mousedown, auxclick, double-click and dragstart, so a mark never activates,
-  selects, renames, closes or drags the row. TabRow.css: on hover the count gives way to the
+  `IconButton`s around the shared `components/WorkspaceMark` square; each mark's wrapper
+  stops click, mousedown, auxclick, double-click and dragstart, so a mark never activates,
+  selects, renames, closes or drags the row. The count, "+N" and the gaps stop nothing:
+  a click, middle-click or drag there acts on the row. TabRow.css: on hover the count gives way to the
   actions, marks stay and the row reserves the buttons' width at its end; a count-only row
   drops the column on hover and keeps the title mask; `.bento-tab-row__actions` takes no
   pointer events itself (only its buttons do), since its inset reaches over the marks.
@@ -1537,7 +1538,8 @@ Renderer:
   (`DuplicatesNotice.tsx`, a card in `SidebarCards`). View state is the transient store
   `state/duplicatesView.ts` (open, scope, focus address, choices, notice), per sidebar
   document. `TabList` renders the view in the pane's place, expanded layout only, and
-  closes it when the sidebar goes to the rail or the window shows another workspace.
+  closes it when the sidebar goes to the rail or the window shows another workspace; the
+  workspace change also clears the notice, whose Undo would bring back another space's tabs.
 - Back keeps the list's place: `TabList` passes the pane a `scrollMemory` ref that the pane
   updates on scroll and on mount. A pane mounting for the same workspace starts at that
   offset (`initialOffset` plus `scrollTop`) and skips the first active-row scroll.
@@ -1545,16 +1547,19 @@ Renderer:
 Bridge:
 
 - Close: the view sends `tabs/closeDuplicates` with a fresh `operationId` and the ids of
-  every `close` copy in sidebar order. Tools closes only sidebar tabs of the sending window
-  that still leave a copy of their URL in their workspace; if the active tab is among them it
+  every `close` copy in sidebar order. Tools closes only unpinned sidebar tabs of the sending
+  window that still leave a copy of their URL in their workspace (a named pinned tab stays
+  and counts as that copy); if the active tab is among them it
   first selects a kept copy (pinned first), then closes the batch through
   `closeTabsFromSidebar`, the sidebar's batch close, so the rows leave in one frame. No
   reply: the notice counts what was sent.
 - Undo: `tabs/undoCloseDuplicates` with that `operationId`. Tools takes the closed-tab
   entries `browser.sessions.getRecentlyClosed` lists after the close, in the same window with
-  the closed URLs, restores them newest first (each returns to its position, workspace and
-  folder through the Cmd+Shift+T path) and reselects the tab that was current, or the
-  restored copy of a closed active tab. Only the latest close, once, from the same window.
+  the closed URLs, matched to the closed tabs in close order, restores them newest first
+  (each returns to its position, workspace and folder through the Cmd+Shift+T path) and
+  selects the restored tab of the closed active tab, else reselects the tab that was current.
+  When the window shows another workspace than at the close, it reselects the current tab.
+  The record is kept per window: only the window's latest close, once, from that window.
 - Entries: the command palette (another document) calls `requestDuplicatesReview`, and
   chrome's tab menu item sends `{ type: 'ui/reviewDuplicates', tabId }` through
   `dispatchShellAction`; both reach the sidebar as a `ui/*` action on the shell bus, which
