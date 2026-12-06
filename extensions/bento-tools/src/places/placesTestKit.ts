@@ -2,8 +2,19 @@
 // whose events a test fires, a bentoPlaces experiment that records its calls, storage and tabs.
 // Also Places' keyword cache, for the experiment's tests.
 import { vi } from 'vitest';
-import type { BookmarkFavicon, BookmarkVisit, PlacesNode, PlacesTag } from '@shared/protocol';
-import type { PlacesChangeEvent, PlacesUrlMeta } from './global';
+import type {
+  BookmarkFavicon,
+  BookmarkVisit,
+  BookmarksBackup,
+  PlacesNode,
+  PlacesTag,
+} from '@shared/protocol';
+import type {
+  PlacesChangeEvent,
+  PlacesFileOutcome,
+  PlacesPasteResult,
+  PlacesUrlMeta,
+} from './global';
 import { PLACES_ROOTS } from './PlacesMirror';
 
 export const DESIGN = 'folderDesign';
@@ -97,6 +108,7 @@ export function installFakePlaces(initial = { nodes: sampleTree(), tags: SAMPLE_
     tags: initial.tags,
     defaultFolder: PLACES_ROOTS.toolbar as string,
     showMobileRoot: false,
+    canPaste: false,
     visits: [] as BookmarkVisit[],
     stored: {} as Record<string, unknown>,
     tabs: new Map<number, FakeTab>(),
@@ -182,6 +194,22 @@ export function installFakePlaces(initial = { nodes: sampleTree(), tags: SAMPLE_
     getFavicons: vi.fn<(urls: string[], width: number) => Promise<BookmarkFavicon[]>>(
       async (urls) => urls.map((url) => ({ url, dataUrl: `data:image/png;base64,${url}` })),
     ),
+    copy: vi.fn<(guids: string[], cut: boolean) => Promise<void>>(async () => {
+      state.canPaste = true;
+    }),
+    paste: vi.fn<(parentGuid: string, index: number) => Promise<PlacesPasteResult>>(async () => {
+      step();
+      return { guids: ['pasted000001'], invalid: [], cut: false };
+    }),
+    canPaste: vi.fn(async () => state.canPaste),
+    exportHtml: vi.fn(async (): Promise<PlacesFileOutcome> => 'done'),
+    importHtml: vi.fn(async (): Promise<PlacesFileOutcome> => 'done'),
+    backup: vi.fn(async (): Promise<PlacesFileOutcome> => 'done'),
+    restore: vi.fn<(confirmed: boolean, backupName: string | null) => Promise<PlacesFileOutcome>>(
+      async () => 'done',
+    ),
+    listBackups: vi.fn(async (): Promise<BookmarksBackup[]> => []),
+    openMigrationWizard: vi.fn(async () => {}),
     onChanged: placesChanged,
   };
   const update = vi.fn<(id: string, changes: unknown) => Promise<object>>(async () => ({}));

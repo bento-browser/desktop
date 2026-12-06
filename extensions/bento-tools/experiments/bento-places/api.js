@@ -1,6 +1,6 @@
 'use strict';
 
-/* globals ChromeUtils, ExtensionAPI, ExtensionCommon, Services */
+/* globals Cc, ChromeUtils, Ci, ExtensionAPI, ExtensionCommon, IOUtils, PathUtils, Services */
 
 // The experiments of one add-on load into one shared scope, where top-level const and let names
 // collide, so this file keeps its names inside a function (as bento-tab-state does).
@@ -11,6 +11,8 @@
   // so Undo in the Library undoes a Bento edit and the other way round. Structure events (create,
   // remove, move, title, url) are not repeated here; tools takes them from `browser.bookmarks`,
   // and `bookmark-added` is read for what a new or restored bookmark carries beyond them.
+  // It also does the Library's cut, copy and paste and its Import and Backup menu, with Firefox's
+  // own code, since the extension can reach neither the clipboard flavours nor a file dialog.
   // Everything returned is plain JSON, and a GUID is the id of a node.
   const { ExtensionError } = ChromeUtils.importESModule(
     'resource://gre/modules/ExtensionUtils.sys.mjs',
@@ -19,6 +21,11 @@
   ChromeUtils.defineESModuleGetters(lazy, {
     PlacesUtils: 'resource://gre/modules/PlacesUtils.sys.mjs',
     PlacesTransactions: 'resource://gre/modules/PlacesTransactions.sys.mjs',
+    PlacesUIUtils: 'moz-src:///browser/components/places/PlacesUIUtils.sys.mjs',
+    BookmarkHTMLUtils: 'resource://gre/modules/BookmarkHTMLUtils.sys.mjs',
+    BookmarkJSONUtils: 'resource://gre/modules/BookmarkJSONUtils.sys.mjs',
+    PlacesBackups: 'resource://gre/modules/PlacesBackups.sys.mjs',
+    MigrationUtils: 'moz-src:///browser/components/migration/MigrationUtils.sys.mjs',
   });
 
   // These caps repeat BOOKMARK_LIMITS in extensions/_shared/protocol.ts (this file cannot import
@@ -728,6 +735,436 @@
     Services.prefs.removeObserver(MOBILE_PREF, mobileObserver);
   }
 
+  // --- Clipboard ---------------------------------------------------------------------------
+  //
+  // Cut, copy and paste as the Library's controller does them
+  // (browser/components/places/content/controller.js), so each side pastes what the other copied:
+  // the same flavours in the same order, Firefox's own serialization (PlacesUtils.wrapNode), and
+  // the action flavour last, "copy,<profile>" or "cut,<profile>". The first paste of a cut in the
+  // same profile moves the nodes and leaves only a placeholder flavour, so a second paste finds
+  // nothing. Pasting goes through PlacesUIUtils.handleTransferItems, the Library's own path: one
+  // batch, so one undo step.
+
+  const ACTION_FLAVOR = 'text/x-moz-place-action';
+  const EMPTY_FLAVOR = 'text/x-moz-place-empty';
+  // What a paste reads at most (UTF-16 code units); the Library has no cap.
+  const MAX_CLIPBOARD_LENGTH = 16 * 1024 * 1024;
+  // The Library's paste error lists at most 20 addresses, each cut to 100 characters.
+  const MAX_INVALID_SHOWN = 20;
+  const MAX_INVALID_LENGTH = 100;
+
+  const kGlobalClipboard = () => Ci.nsIClipboard.kGlobalClipboard;
+  // The Library tells its own cuts from another Firefox's by the profile folder's name.
+  const profileName = () => Services.dirsvc.get('ProfD', Ci.nsIFile).leafName;
+
+  function newTransferable() {
+    const xferable = Cc['@mozilla.org/widget/transferable;1'].createInstance(Ci.nsITransferable);
+    xferable.init(null);
+    return xferable;
+  }
+
+  function addFlavor(xferable, type, data) {
+    const string = Cc['@mozilla.org/supports-string;1'].createInstance(Ci.nsISupportsString);
+    string.data = data;
+    xferable.addDataFlavor(type);
+    xferable.setTransferData(type, string);
+  }
+
+  // Every flavour the Library offers Paste for, Places' own first.
+  const pasteableFlavors = () => {
+    const PU = lazy.PlacesUtils;
+    return [
+      PU.TYPE_X_MOZ_PLACE_CONTAINER,
+      PU.TYPE_X_MOZ_PLACE_SEPARATOR,
+      PU.TYPE_X_MOZ_PLACE,
+      PU.TYPE_X_MOZ_URL,
+      PU.TYPE_PLAINTEXT,
+    ];
+  };
+
+  // The owner of Bento's latest cut. Firefox calls LosingOwnership when anything else takes the
+  // clipboard (another copy, a paste that moved the cut); tools then forgets the cut nodes.
+  let cutOwner = null;
+
+  function newCutOwner() {
+    const owner = {
+      QueryInterface: ChromeUtils.generateQI(['nsIClipboardOwner']),
+      LosingOwnership() {
+        if (cutOwner !== owner) return;
+        cutOwner = null;
+        send({ kind: 'clipboard' });
+      },
+    };
+    return owner;
+  }
+
+  // Calls `use` with the history result node of every GUID, in order, from one query per parent
+  // folder, and closes the queries afterwards.
+  async function withResultNodes(guids, use) {
+    const { PlacesUtils } = lazy;
+    const { bookmarks } = PlacesUtils;
+    const items = await Promise.all(guids.map((guid) => bookmarks.fetch(guid)));
+    const folders = new Map();
+    try {
+      const nodes = items.map((item, at) => {
+        if (!item) return fail('a node to copy does not exist');
+        if (!item.parentGuid || item.parentGuid === bookmarks.rootGuid) {
+          return fail('a root cannot be copied');
+        }
+        if (item.parentGuid === bookmarks.tagsGuid) fail('a tag folder cannot be copied');
+        let folder = folders.get(item.parentGuid);
+        if (!folder) {
+          const { root } = PlacesUtils.getFolderContents(item.parentGuid, false, false);
+          folder = { root, byGuid: new Map() };
+          folders.set(item.parentGuid, folder);
+          for (let i = 0; i < root.childCount; i++) {
+            const child = root.getChild(i);
+            folder.byGuid.set(child.bookmarkGuid, child);
+          }
+        }
+        return folder.byGuid.get(guids[at]) ?? fail('a node to copy was not found in its folder');
+      });
+      return use(nodes);
+    } finally {
+      for (const { root } of folders.values()) root.containerOpen = false;
+    }
+  }
+
+  // Puts the nodes on the clipboard as the Library's Copy or Cut does.
+  async function copyNodes(guids, cut) {
+    requireGuids(guids, MAX_GUIDS);
+    if (!guids.length) fail('guids must not be empty');
+    const PU = lazy.PlacesUtils;
+    const xferable = newTransferable();
+    await withResultNodes(guids, (nodes) => {
+      for (const type of [
+        PU.TYPE_X_MOZ_PLACE,
+        PU.TYPE_X_MOZ_URL,
+        PU.TYPE_HTML,
+        PU.TYPE_PLAINTEXT,
+      ]) {
+        const glue = type === PU.TYPE_X_MOZ_PLACE ? ',' : PU.endl;
+        addFlavor(xferable, type, nodes.map((node) => PU.wrapNode(node, type)).join(glue));
+      }
+    });
+    addFlavor(xferable, ACTION_FLAVOR, `${cut ? 'cut' : 'copy'},${profileName()}`);
+    // Set before the clipboard changes: the previous owner hears of the change and must not
+    // report the new cut as lost.
+    cutOwner = cut ? newCutOwner() : null;
+    try {
+      Services.clipboard.setData(xferable, cutOwner, kGlobalClipboard());
+    } catch (err) {
+      cutOwner = null;
+      throw err;
+    }
+  }
+
+  // "cut" only for a cut made in this profile; anything else pastes as a copy (the Library's
+  // clipboardAction, except that an unknown action is a copy too).
+  function clipboardAction() {
+    try {
+      const xferable = newTransferable();
+      xferable.addDataFlavor(ACTION_FLAVOR);
+      Services.clipboard.getData(xferable, kGlobalClipboard());
+      const value = {};
+      xferable.getTransferData(ACTION_FLAVOR, value);
+      const [action, owner] = value.value.QueryInterface(Ci.nsISupportsString).data.split(',');
+      return action === 'cut' && owner === profileName() ? 'cut' : 'copy';
+    } catch {
+      return 'copy';
+    }
+  }
+
+  // After a cut is pasted: a placeholder flavour, since an empty transferable can crash.
+  function clearClipboard() {
+    const xferable = newTransferable();
+    addFlavor(xferable, EMPTY_FLAVOR, '');
+    Services.clipboard.setData(xferable, null, kGlobalClipboard());
+  }
+
+  const parses = (url) => {
+    try {
+      new URL(url);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  // One unwrapped clipboard item checked and rebuilt from the fields the Library's paste reads, or
+  // null. The clipboard is anyone's: a Places item from another app is copied from its URL, never
+  // moved, and a folder can only come from this Firefox session, by its GUID.
+  function transferItemOf(raw) {
+    const PU = lazy.PlacesUtils;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const { type } = raw;
+    const item = { type };
+    if (type === PU.TYPE_X_MOZ_PLACE || type === PU.TYPE_X_MOZ_URL) {
+      if (typeof raw.uri !== 'string' || raw.uri.length > MAX_URL_LENGTH || !parses(raw.uri)) {
+        return null;
+      }
+      item.uri = raw.uri;
+    } else if (type !== PU.TYPE_X_MOZ_PLACE_CONTAINER && type !== PU.TYPE_X_MOZ_PLACE_SEPARATOR) {
+      return null;
+    }
+    if (raw.title != null) {
+      if (typeof raw.title !== 'string') return null;
+      item.title = raw.title.slice(0, MAX_TITLE_LENGTH);
+    }
+    for (const key of ['itemGuid', 'parentGuid', 'concreteGuid', 'guid']) {
+      if (isGuid(raw[key])) item[key] = raw[key];
+    }
+    if (typeof raw.instanceId === 'string') item.instanceId = raw.instanceId;
+    if (
+      type === PU.TYPE_X_MOZ_PLACE_CONTAINER &&
+      (!item.itemGuid || item.instanceId !== PU.instanceId)
+    ) {
+      return null;
+    }
+    return item;
+  }
+
+  const shownInvalid = (text) => String(text ?? '').slice(0, MAX_INVALID_LENGTH);
+
+  // The clipboard as checked transfer items, best flavour first, and what could not be read.
+  function readClipboard() {
+    const PU = lazy.PlacesUtils;
+    const xferable = newTransferable();
+    for (const type of [PU.TYPE_X_MOZ_PLACE, PU.TYPE_X_MOZ_URL, PU.TYPE_PLAINTEXT]) {
+      xferable.addDataFlavor(type);
+    }
+    let blob;
+    let type;
+    try {
+      Services.clipboard.getData(xferable, kGlobalClipboard());
+      const data = {};
+      const flavor = {};
+      xferable.getAnyTransferData(flavor, data);
+      blob = data.value.QueryInterface(Ci.nsISupportsString).data;
+      type = flavor.value;
+    } catch {
+      // Nothing in a flavour paste reads.
+      return { items: [], invalid: [] };
+    }
+    if (typeof blob !== 'string' || blob.length > MAX_CLIPBOARD_LENGTH) {
+      return fail('the clipboard holds too much to paste');
+    }
+    let unwrapped;
+    try {
+      unwrapped = PU.unwrapNodes(blob, type);
+    } catch {
+      return fail('the clipboard holds no bookmarks');
+    }
+    const raw = Array.isArray(unwrapped?.validNodes) ? unwrapped.validNodes : [];
+    if (raw.length > MAX_GUIDS) fail(`the clipboard holds more than ${MAX_GUIDS} items`);
+    const items = [];
+    const invalid = (Array.isArray(unwrapped?.invalidNodes) ? unwrapped.invalidNodes : []).map(
+      (node) => shownInvalid(node?.uri),
+    );
+    for (const entry of raw) {
+      const item = transferItemOf(entry);
+      if (item) items.push(item);
+      else invalid.push(shownInvalid(entry?.uri ?? entry?.title));
+    }
+    return { items, invalid: invalid.slice(0, MAX_INVALID_SHOWN) };
+  }
+
+  // Pastes into the folder at `index` (-1 appends). Resolves to the GUIDs pasted (copied, moved or
+  // created), the addresses that could not be read, and whether it was a cut.
+  async function paste(parentGuid, rawIndex) {
+    const { bookmarks } = lazy.PlacesUtils;
+    requireGuid(parentGuid, 'parentGuid');
+    const index = requireIndex(rawIndex);
+    if (parentGuid === bookmarks.rootGuid || parentGuid === bookmarks.tagsGuid) {
+      fail('nothing can be pasted there');
+    }
+    const folder = await bookmarks.fetch(parentGuid);
+    if (folder?.type !== bookmarks.TYPE_FOLDER || folder.parentGuid === bookmarks.tagsGuid) {
+      fail('the paste target must be an existing folder');
+    }
+    const action = clipboardAction();
+    const { items, invalid } = readClipboard();
+    if (!items.length) return { guids: [], invalid, cut: false };
+    // A cut item without a GUID cannot move; the Library's Move would fail for every item.
+    const cut = action === 'cut' && items.every((item) => item.itemGuid);
+    const insertionPoint = { isTag: false, guid: parentGuid, getIndex: async () => index };
+    const pasted = await lazy.PlacesUIUtils.handleTransferItems(items, insertionPoint, !cut, null);
+    // A cut pastes once.
+    if (cut) clearClipboard();
+    return { guids: (pasted ?? []).filter(isGuid), invalid, cut };
+  }
+
+  function canPaste() {
+    return Services.clipboard.hasDataMatchingFlavors(pasteableFlavors(), kGlobalClipboard());
+  }
+
+  // --- Files -------------------------------------------------------------------------------
+  //
+  // The Library's Import and Backup menu (browser/components/places/content/places.js): the same
+  // dialogs, titles, filters and default names, and the same Firefox code reads and writes the
+  // files (BookmarkHTMLUtils, BookmarkJSONUtils, PlacesBackups). Those parse a file (DOMParser,
+  // JSON) and never run it. A path never leaves this file: each call picks its file and acts on
+  // it, and a restore names an automatic backup by its file name only. An import or restore sends
+  // the restore topics, which make tools read the whole tree again.
+
+  const RESTORE_FILTER = '*.json;*.jsonlz4';
+  // The largest file an import or restore reads.
+  const MAX_IMPORT_BYTES = 256 * 1024 * 1024;
+  let dialogOpen = false;
+
+  // A string of the Library's prompts (browser/placesPrompts.ftl), '' when it cannot be read.
+  function promptText(id) {
+    try {
+      return lazy.PlacesUIUtils.promptLocalization.formatValueSync(id) ?? '';
+    } catch {
+      return '';
+    }
+  }
+
+  function browserWindow() {
+    return (
+      Services.wm.getMostRecentWindow('navigator:browser') ?? fail('no browser window is open')
+    );
+  }
+
+  // Shows a file dialog over the front browser window, the one whose manager asked. Resolves to the
+  // chosen file's path, null when cancelled, or 'busy' while another dialog is open.
+  async function pickFile({ title, mode, filter, defaultString, defaultExtension, desktop }) {
+    if (dialogOpen) return 'busy';
+    const fp = Cc['@mozilla.org/filepicker;1'].createInstance(Ci.nsIFilePicker);
+    fp.init(browserWindow().browsingContext, promptText(title), mode);
+    if (filter === 'html') fp.appendFilters(Ci.nsIFilePicker.filterHTML);
+    else {
+      fp.appendFilter(promptText('places-bookmarks-restore-filter-name'), RESTORE_FILTER);
+      if (mode === Ci.nsIFilePicker.modeOpen) fp.appendFilters(Ci.nsIFilePicker.filterAll);
+    }
+    if (defaultString) fp.defaultString = defaultString;
+    if (defaultExtension) fp.defaultExtension = defaultExtension;
+    if (desktop) fp.displayDirectory = Services.dirsvc.get('Desk', Ci.nsIFile);
+    dialogOpen = true;
+    try {
+      const result = await new Promise((resolve) => fp.open(resolve));
+      return result === Ci.nsIFilePicker.returnCancel || !fp.file ? null : fp.file.path;
+    } finally {
+      dialogOpen = false;
+    }
+  }
+
+  // A file to import must be an existing regular file of a sane size.
+  async function checkImportFile(path) {
+    const info = await IOUtils.stat(path);
+    if (info.type !== 'regular' || info.size > MAX_IMPORT_BYTES) {
+      fail(`a file to import must be a regular file of at most ${MAX_IMPORT_BYTES} bytes`);
+    }
+  }
+
+  // Runs a file operation after its dialog: 'done', or 'failed' when Firefox could not read or
+  // write the file (logged).
+  async function runOnFile(label, task) {
+    try {
+      await task();
+      return 'done';
+    } catch (err) {
+      console.error(`bentoPlaces: ${label} failed:`, err);
+      return 'failed';
+    }
+  }
+
+  async function exportHtml() {
+    const path = await pickFile({
+      title: 'places-bookmarks-export',
+      mode: Ci.nsIFilePicker.modeSave,
+      filter: 'html',
+      defaultString: 'bookmarks.html',
+    });
+    if (path === null) return 'cancelled';
+    if (path === 'busy') return path;
+    return runOnFile('export', () => lazy.BookmarkHTMLUtils.exportToFile(path));
+  }
+
+  async function importHtml() {
+    const path = await pickFile({
+      title: 'places-bookmarks-import',
+      mode: Ci.nsIFilePicker.modeOpen,
+      filter: 'html',
+    });
+    if (path === null) return 'cancelled';
+    if (path === 'busy') return path;
+    return runOnFile('import', async () => {
+      await checkImportFile(path);
+      await lazy.BookmarkHTMLUtils.importFromURL(PathUtils.toFileURI(path));
+    });
+  }
+
+  async function backup() {
+    const path = await pickFile({
+      title: 'places-bookmarks-backup-title',
+      mode: Ci.nsIFilePicker.modeSave,
+      filter: 'json',
+      defaultString: lazy.PlacesBackups.getFilenameForDate(),
+      defaultExtension: 'json',
+      desktop: true,
+    });
+    if (path === null) return 'cancelled';
+    if (path === 'busy') return path;
+    return runOnFile('backup', () => lazy.PlacesBackups.saveBookmarksToJSONFile(path));
+  }
+
+  // Replaces every bookmark with a JSON backup: the automatic backup named `backupName`, or a
+  // file the user picks. Refused unless `confirmed` is true: the view asks first, as the Library's
+  // "Revert Bookmarks" prompt does.
+  async function restore(confirmed, backupName) {
+    if (confirmed !== true) fail('a restore replaces every bookmark and must be confirmed');
+    let path;
+    if (backupName != null) {
+      if (typeof backupName !== 'string' || !backupName || backupName.includes('/')) {
+        fail('backup must be the file name of an automatic backup');
+      }
+      const files = await lazy.PlacesBackups.getBackupFiles();
+      path = files.find((file) => PathUtils.filename(file) === backupName);
+      if (!path) fail('there is no automatic backup of that name');
+    } else {
+      path = await pickFile({
+        title: 'places-bookmarks-restore-title',
+        mode: Ci.nsIFilePicker.modeOpen,
+        filter: 'json',
+        desktop: true,
+      });
+      if (path === null) return 'cancelled';
+      if (path === 'busy') return path;
+    }
+    const lower = path.toLowerCase();
+    if (!lower.endsWith('json') && !lower.endsWith('jsonlz4')) return 'unsupportedFile';
+    return runOnFile('restore', async () => {
+      await checkImportFile(path);
+      await lazy.BookmarkJSONUtils.importFromFile(path, { replace: true });
+    });
+  }
+
+  // Firefox's automatic backups, newest first, as the Library's Restore menu lists them.
+  async function listBackups() {
+    const { PlacesBackups } = lazy;
+    const files = await PlacesBackups.getBackupFiles();
+    return Promise.all(
+      files.map(async (file) => {
+        const count = Number.parseInt(PlacesBackups.getBookmarkCountForFile(file) ?? '', 10);
+        return {
+          name: PathUtils.filename(file),
+          date: PlacesBackups.getDateForFile(file).getTime(),
+          count: Number.isFinite(count) ? count : null,
+          size: (await IOUtils.stat(file)).size ?? 0,
+        };
+      }),
+    );
+  }
+
+  function openMigrationWizard() {
+    const { MigrationUtils } = lazy;
+    MigrationUtils.showMigrationWizard(browserWindow(), {
+      entrypoint: MigrationUtils.MIGRATION_ENTRYPOINTS.PLACES,
+    });
+  }
+
   global.bentoPlaces = class extends ExtensionAPI {
     onShutdown() {
       listeners.clear();
@@ -878,6 +1315,49 @@
           // One { url, dataUrl } per requested URL, in order; dataUrl is null without an icon.
           async getFavicons(urls, width) {
             return getFavicons(urls, width);
+          },
+
+          // The Library's Copy, or Cut when `cut` is true. Roots are refused.
+          async copy(guids, cut) {
+            await copyNodes(guids, cut === true);
+          },
+
+          // { guids, invalid, cut }: the Library's Paste into a folder, as one undo step.
+          async paste(parentGuid, index) {
+            return paste(parentGuid, index);
+          },
+
+          // Whether the clipboard holds a flavour Paste takes. Reads no contents.
+          async canPaste() {
+            return canPaste();
+          },
+
+          // Each resolves to 'done', 'cancelled', 'busy' (another dialog is open) or 'failed';
+          // a restore also to 'unsupportedFile'.
+          async exportHtml() {
+            return exportHtml();
+          },
+
+          async importHtml() {
+            return importHtml();
+          },
+
+          async backup() {
+            return backup();
+          },
+
+          // Pass both: with one, the schema would match it to the other parameter.
+          async restore(confirmed, backupName) {
+            return restore(confirmed, backupName);
+          },
+
+          // [{ name, date, count, size }] newest first.
+          async listBackups() {
+            return listBackups();
+          },
+
+          async openMigrationWizard() {
+            openMigrationWizard();
           },
 
           // Fires { kind, ... } for the changes browser.bookmarks does not report, in the order

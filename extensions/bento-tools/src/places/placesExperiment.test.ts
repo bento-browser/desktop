@@ -26,6 +26,137 @@ const GUID_B = 'bbbbbbbbbbbb';
 
 type Listener = (events: Record<string, unknown>[]) => void;
 
+const URL_TYPE = 'text/x-moz-url';
+const HTML_TYPE = 'text/html';
+const TEXT_TYPE = 'text/plain';
+const ACTION_TYPE = 'text/x-moz-place-action';
+const INSTANCE = 'session-instance';
+const PROFILE = 'abcd1234.default-release';
+
+/** An nsISupportsString. */
+const supportsString = (data = '') => ({ data, QueryInterface: () => ({ data }) });
+type SupportsString = ReturnType<typeof supportsString>;
+
+/** An nsITransferable: flavours in the order added, and the data set for them. */
+class FakeTransferable {
+  readonly flavors: string[] = [];
+  readonly data = new Map<string, SupportsString>();
+  init() {}
+  addDataFlavor(type: string) {
+    this.flavors.push(type);
+  }
+  setTransferData(type: string, value: SupportsString) {
+    this.data.set(type, supportsString(value.data));
+  }
+  getTransferData(type: string, out: { value?: SupportsString }) {
+    const value = this.data.get(type);
+    if (!value) throw new Error('NS_ERROR_FAILURE');
+    out.value = value;
+  }
+  getAnyTransferData(type: { value?: string }, out: { value?: SupportsString }) {
+    const found = this.flavors.find((flavor) => this.data.has(flavor));
+    if (!found) throw new Error('NS_ERROR_FAILURE');
+    type.value = found;
+    out.value = this.data.get(found);
+  }
+}
+
+/** The system clipboard: one set of flavours and the owner that set them, told when it loses
+ * them. `put` is another application copying. */
+function fakeClipboard() {
+  let stored = new Map<string, string>();
+  let owner: { LosingOwnership(): void } | null = null;
+  const replace = (next: Map<string, string>, nextOwner: typeof owner) => {
+    const previous = owner;
+    owner = nextOwner;
+    stored = next;
+    previous?.LosingOwnership();
+  };
+  return {
+    setData(xferable: FakeTransferable, newOwner: typeof owner) {
+      replace(new Map([...xferable.data].map(([type, value]) => [type, value.data])), newOwner);
+    },
+    getData(xferable: FakeTransferable) {
+      for (const type of xferable.flavors) {
+        const value = stored.get(type);
+        if (value !== undefined) xferable.data.set(type, supportsString(value));
+      }
+    },
+    hasDataMatchingFlavors: (types: string[]) => types.some((type) => stored.has(type)),
+    put: (entries: Record<string, string>) => replace(new Map(Object.entries(entries)), null),
+    flavors: () => [...stored.keys()],
+    get: (type: string) => stored.get(type),
+  };
+}
+
+/** A history result node as wrapNode reads it. */
+interface FakeResultNode {
+  bookmarkGuid: string;
+  title: string;
+  uri?: string;
+  parentGuid: string;
+  type: string;
+}
+
+/** PlacesUtils.wrapNode, reduced to the fields Firefox's serialization carries. */
+function fakeWrapNode(node: FakeResultNode, type: string): string {
+  switch (type) {
+    case PLACE:
+      return JSON.stringify({
+        title: node.title,
+        itemGuid: node.bookmarkGuid,
+        instanceId: INSTANCE,
+        parentGuid: node.parentGuid,
+        type: node.type,
+        ...(node.uri ? { uri: node.uri } : {}),
+      });
+    case URL_TYPE:
+      return node.uri ? `${node.uri}\n${node.title}` : '';
+    case HTML_TYPE:
+      return node.uri
+        ? `<A HREF="${node.uri}">${node.title}</A>\n`
+        : `<DL><DT>${node.title}</DT></DL>`;
+    default:
+      return node.uri ?? node.title;
+  }
+}
+
+/** PlacesUtils.unwrapNodes as Firefox 161 parses each flavour. */
+function fakeUnwrapNodes(blob: string, type: string) {
+  const validNodes: unknown[] = [];
+  const invalidNodes: { uri: string }[] = [];
+  const parses = (uri: string) => {
+    try {
+      return new URL(uri);
+    } catch {
+      invalidNodes.push({ uri });
+      return null;
+    }
+  };
+  if (type === PLACE) return { validNodes: JSON.parse(`[${blob}]`), invalidNodes };
+  const parts = blob.split('\n');
+  if (type === URL_TYPE) {
+    if (parts.length !== 1 && parts.length % 2) return { validNodes, invalidNodes };
+    for (let i = 0; i < parts.length; i += 2) {
+      const uri = parts[i]!.trimStart();
+      const parsed = uri ? parses(uri) : null;
+      if (parsed && parsed.protocol !== 'place:') {
+        validNodes.push({ uri, title: parts[i + 1] || uri, type: URL_TYPE });
+      }
+    }
+    return { validNodes, invalidNodes };
+  }
+  if (type !== TEXT_TYPE) throw new Error('NS_ERROR_INVALID_ARG');
+  for (const part of parts) {
+    const uri = part.trimStart();
+    if (!uri || uri.startsWith('#')) continue;
+    const parsed = parses(uri);
+    if (parsed && parsed.protocol !== 'place:')
+      validNodes.push({ uri, title: uri, type: URL_TYPE });
+  }
+  return { validNodes, invalidNodes };
+}
+
 /** Lets the payloads the experiment queued go out. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -182,6 +313,111 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
     },
   };
   const transactions = fakeTransactions();
+  const clipboard = fakeClipboard();
+  // The folders getFolderContents opens, by parent GUID.
+  const folders = new Map<string, FakeResultNode[]>();
+  const opened: { containerOpen: boolean }[] = [];
+  Object.assign(places, {
+    TYPE_X_MOZ_URL: URL_TYPE,
+    TYPE_HTML: HTML_TYPE,
+    TYPE_PLAINTEXT: TEXT_TYPE,
+    endl: '\n',
+    instanceId: INSTANCE,
+    wrapNode: vi.fn(fakeWrapNode),
+    unwrapNodes: vi.fn(fakeUnwrapNodes),
+    getFolderContents: vi.fn((parentGuid: string) => {
+      const children = folders.get(parentGuid) ?? [];
+      const root = {
+        containerOpen: true,
+        childCount: children.length,
+        getChild: (i: number) => children[i],
+      };
+      opened.push(root);
+      return { root };
+    }),
+  });
+  let nextPasted = 0;
+  const placesUI = {
+    promptLocalization: { formatValueSync: (id: string) => `[${id}]` },
+    handleTransferItems: vi.fn(
+      async (items: { itemGuid?: string }[], _ip: unknown, doCopy: boolean) =>
+        items.map((item) =>
+          !doCopy && item.itemGuid
+            ? item.itemGuid
+            : `pasted${String(++nextPasted).padStart(6, '0')}`,
+        ),
+    ),
+  };
+  // Files the importers read and write, by path.
+  const files = new Map<string, string>();
+  const htmlUtils = {
+    exportToFile: vi.fn(async (path: string) => void files.set(path, 'exported bookmarks')),
+    importFromURL: vi.fn(async (spec: string) => {
+      if (!files.has(spec.replace('file://', ''))) throw new Error('no such file');
+    }),
+  };
+  const jsonUtils = {
+    importFromFile: vi.fn<(path: string, options: unknown) => Promise<number>>(async () => 3),
+  };
+  const backups = {
+    getBackupFiles: vi.fn(async () => [
+      '/profile/bookmarkbackups/bookmarks-2026-12-06_42_aaaaaaaaaaaaaaaaaaaaaaaa.jsonlz4',
+      '/profile/bookmarkbackups/bookmarks-2026-12-01.json',
+    ]),
+    getDateForFile: (file: string) => new Date(`${/(\d{4}-\d\d-\d\d)/.exec(file)![1]}T00:00:00Z`),
+    getBookmarkCountForFile: (file: string) => /_(\d+)_/.exec(file)?.[1] ?? null,
+    getFilenameForDate: () => 'bookmarks-2026-12-07.json',
+    saveBookmarksToJSONFile: vi.fn(async (path: string) => void files.set(path, 'backup')),
+  };
+  const migration = {
+    MIGRATION_ENTRYPOINTS: { PLACES: 'places' },
+    showMigrationWizard: vi.fn(),
+  };
+  // The next file dialog's answer: a path, or null to cancel. `pending` holds it open.
+  const picker = {
+    answer: '/Users/me/Desktop/bookmarks.html' as string | null,
+    pending: null as null | (() => void),
+    shown: [] as Record<string, unknown>[],
+  };
+  const PICKER = {
+    modeOpen: 0,
+    modeSave: 1,
+    returnOK: 0,
+    returnCancel: 1,
+    filterAll: 1,
+    filterHTML: 2,
+  };
+  const newPicker = () => {
+    const shown: Record<string, unknown> = { filters: [] as unknown[] };
+    picker.shown.push(shown);
+    const answer = picker.answer;
+    return {
+      init: (_bc: unknown, title: string, mode: number) => Object.assign(shown, { title, mode }),
+      appendFilters: (mask: number) => (shown.filters as unknown[]).push(mask),
+      appendFilter: (name: string, ext: string) => (shown.filters as unknown[]).push([name, ext]),
+      set defaultString(value: string) {
+        shown.defaultString = value;
+      },
+      set defaultExtension(value: string) {
+        shown.defaultExtension = value;
+      },
+      set displayDirectory(value: { path: string }) {
+        shown.displayDirectory = value.path;
+      },
+      get file() {
+        return answer === null ? null : { path: answer };
+      },
+      open(done: (result: number) => void) {
+        const finish = () => done(answer === null ? PICKER.returnCancel : PICKER.returnOK);
+        if (picker.pending === null) finish();
+        else picker.pending = finish;
+      },
+    };
+  };
+  const stat = vi.fn<(path: string) => Promise<{ type: string; size: number }>>(async () => ({
+    type: 'regular',
+    size: 1_000,
+  }));
   class FakeExtensionError extends Error {}
   const scope: Record<string, unknown> = {};
   const globals = {
@@ -191,7 +427,30 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
       defineESModuleGetters: (target: Record<string, unknown>) => {
         target.PlacesUtils = places;
         target.PlacesTransactions = transactions;
+        target.PlacesUIUtils = placesUI;
+        target.BookmarkHTMLUtils = htmlUtils;
+        target.BookmarkJSONUtils = jsonUtils;
+        target.PlacesBackups = backups;
+        target.MigrationUtils = migration;
       },
+      generateQI: () => () => {},
+    },
+    Cc: {
+      '@mozilla.org/widget/transferable;1': { createInstance: () => new FakeTransferable() },
+      '@mozilla.org/supports-string;1': { createInstance: () => supportsString() },
+      '@mozilla.org/filepicker;1': { createInstance: newPicker },
+    },
+    Ci: {
+      nsIClipboard: { kGlobalClipboard: 1 },
+      nsITransferable: {},
+      nsISupportsString: {},
+      nsIFile: {},
+      nsIFilePicker: PICKER,
+    },
+    IOUtils: { stat },
+    PathUtils: {
+      filename: (path: string) => path.split('/').at(-1),
+      toFileURI: (path: string) => `file://${path}`,
     },
     ExtensionAPI: class {},
     ExtensionCommon: {
@@ -203,6 +462,12 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
       },
     },
     Services: {
+      clipboard,
+      dirsvc: {
+        get: (key: string) =>
+          key === 'ProfD' ? { leafName: PROFILE } : { path: `/Users/me/${key}` },
+      },
+      wm: { getMostRecentWindow: () => ({ browsingContext: {} }) },
       io: {
         newURI(url: string) {
           return { spec: new URL(url).href };
@@ -256,6 +521,18 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
     getDefaultFolder(): Promise<string>;
     setDefaultFolder(guid: string): Promise<void>;
     getFavicons(urls: unknown, width: number): Promise<unknown>;
+    copy(guids: unknown, cut: boolean): Promise<void>;
+    paste(
+      parentGuid: string,
+      index: number,
+    ): Promise<{ guids: string[]; invalid: string[]; cut: boolean }>;
+    canPaste(): Promise<boolean>;
+    exportHtml(): Promise<string>;
+    importHtml(): Promise<string>;
+    backup(): Promise<string>;
+    restore(confirmed: unknown, backupName: string | null): Promise<string>;
+    listBackups(): Promise<unknown>;
+    openMigrationWizard(): Promise<void>;
     onChanged: { register(fire: { async(payload: unknown): Promise<void> }): () => void };
   };
   const fired: unknown[] = [];
@@ -279,6 +556,17 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
     prefObservers,
     fired,
     fire,
+    clipboard,
+    folders,
+    opened,
+    placesUI,
+    files,
+    htmlUtils,
+    jsonUtils,
+    backups,
+    migration,
+    picker,
+    stat,
   };
 }
 
@@ -802,5 +1090,312 @@ describe('default folder and favicons', () => {
       { url: 'https://c/', dataUrl: null },
     ]);
     await expect(api.getFavicons([], 24)).rejects.toThrow('width');
+  });
+});
+
+describe('clipboard', () => {
+  const FOLDER = 'folderFFFFFF';
+  const MENU_ITEM = 'menuItem0001';
+
+  /** The toolbar holds bookmark A and a folder; the menu a bookmark. */
+  function clipboardSetup() {
+    const env = setup();
+    const items: Record<string, { guid: string; parentGuid: string; type: number }> = {
+      [GUID_A]: { guid: GUID_A, parentGuid: ROOTS.toolbarGuid, type: 1 },
+      [FOLDER]: { guid: FOLDER, parentGuid: ROOTS.toolbarGuid, type: 2 },
+      [MENU_ITEM]: { guid: MENU_ITEM, parentGuid: ROOTS.menuGuid, type: 1 },
+      [ROOTS.toolbarGuid]: { guid: ROOTS.toolbarGuid, parentGuid: ROOTS.rootGuid, type: 2 },
+      [ROOTS.menuGuid]: { guid: ROOTS.menuGuid, parentGuid: ROOTS.rootGuid, type: 2 },
+    };
+    env.bookmarks.fetch.mockImplementation(async (info) => {
+      const guid = typeof info === 'string' ? info : (info as { guid: string }).guid;
+      return items[guid] ?? null;
+    });
+    env.folders.set(ROOTS.toolbarGuid, [
+      {
+        bookmarkGuid: GUID_A,
+        title: 'Example',
+        uri: 'https://example.com/',
+        parentGuid: ROOTS.toolbarGuid,
+        type: PLACE,
+      },
+      { bookmarkGuid: FOLDER, title: 'Folder', parentGuid: ROOTS.toolbarGuid, type: CONTAINER },
+    ]);
+    return env;
+  }
+
+  const lastTransfer = (env: ReturnType<typeof setup>) => {
+    const [items, ip, doCopy] = env.placesUI.handleTransferItems.mock.calls.at(-1)!;
+    return {
+      items,
+      ip: ip as { guid: string; isTag: boolean; getIndex(): Promise<number> },
+      doCopy,
+    };
+  };
+
+  it('copies in the Library flavours and pastes them back as a copy, as one step', async () => {
+    const env = clipboardSetup();
+    await env.api.copy([GUID_A, FOLDER], false);
+
+    expect(env.clipboard.flavors()).toEqual([PLACE, URL_TYPE, HTML_TYPE, TEXT_TYPE, ACTION_TYPE]);
+    expect(env.clipboard.get(ACTION_TYPE)).toBe(`copy,${PROFILE}`);
+    expect(env.clipboard.get(TEXT_TYPE)).toBe('https://example.com/\nFolder');
+    expect(env.opened.every((root) => !root.containerOpen)).toBe(true);
+    expect(await env.api.canPaste()).toBe(true);
+
+    const result = await env.api.paste(ROOTS.menuGuid, 2);
+    const { items, ip, doCopy } = lastTransfer(env);
+    expect(items).toEqual([
+      {
+        type: PLACE,
+        uri: 'https://example.com/',
+        title: 'Example',
+        itemGuid: GUID_A,
+        parentGuid: ROOTS.toolbarGuid,
+        instanceId: INSTANCE,
+      },
+      {
+        type: CONTAINER,
+        title: 'Folder',
+        itemGuid: FOLDER,
+        parentGuid: ROOTS.toolbarGuid,
+        instanceId: INSTANCE,
+      },
+    ]);
+    expect([ip.guid, ip.isTag, await ip.getIndex(), doCopy]).toEqual([
+      ROOTS.menuGuid,
+      false,
+      2,
+      true,
+    ]);
+    expect(result).toEqual({ guids: ['pasted000001', 'pasted000002'], invalid: [], cut: false });
+    // A copy pastes again.
+    expect(env.clipboard.get(ACTION_TYPE)).toBe(`copy,${PROFILE}`);
+  });
+
+  it('moves a cut on the first paste and pastes nothing the second time', async () => {
+    const env = clipboardSetup();
+    env.api.onChanged.register(env.fire);
+    await env.api.copy([GUID_A], true);
+    expect(env.clipboard.get(ACTION_TYPE)).toBe(`cut,${PROFILE}`);
+
+    expect(await env.api.paste(ROOTS.menuGuid, -1)).toEqual({
+      guids: [GUID_A],
+      invalid: [],
+      cut: true,
+    });
+    expect(lastTransfer(env).doCopy).toBe(false);
+    expect(env.clipboard.flavors()).toEqual(['text/x-moz-place-empty']);
+    expect(await env.api.canPaste()).toBe(false);
+    await settle();
+    expect(env.fired).toEqual([{ kind: 'clipboard' }]);
+
+    expect(await env.api.paste(ROOTS.menuGuid, -1)).toEqual({ guids: [], invalid: [], cut: false });
+    expect(env.placesUI.handleTransferItems).toHaveBeenCalledTimes(1);
+  });
+
+  it("pastes another profile's cut as a copy", async () => {
+    const env = clipboardSetup();
+    env.clipboard.put({
+      [PLACE]: JSON.stringify({
+        type: PLACE,
+        uri: 'https://a.test/',
+        title: 'A',
+        itemGuid: GUID_A,
+      }),
+      [ACTION_TYPE]: 'cut,other.default',
+    });
+    expect((await env.api.paste(ROOTS.menuGuid, 0)).cut).toBe(false);
+    expect(lastTransfer(env).doCopy).toBe(true);
+    expect(env.clipboard.flavors()).toContain(PLACE);
+  });
+
+  it('pastes plain-text lines and URL pairs as new bookmarks, listing what is not a URL', async () => {
+    const env = clipboardSetup();
+    env.clipboard.put({
+      [TEXT_TYPE]: 'https://a.test/\n# a comment\nnot a url\n\nhttps://b.test/\nplace:sort=8',
+    });
+    expect(await env.api.canPaste()).toBe(true);
+    const result = await env.api.paste(ROOTS.menuGuid, -1);
+    expect(lastTransfer(env).items).toEqual([
+      { type: URL_TYPE, uri: 'https://a.test/', title: 'https://a.test/' },
+      { type: URL_TYPE, uri: 'https://b.test/', title: 'https://b.test/' },
+    ]);
+    expect(lastTransfer(env).doCopy).toBe(true);
+    expect(result.invalid).toEqual(['not a url']);
+
+    env.clipboard.put({ [URL_TYPE]: 'https://c.test/\nSee C', [TEXT_TYPE]: 'ignored' });
+    await env.api.paste(ROOTS.menuGuid, -1);
+    expect(lastTransfer(env).items).toEqual([
+      { type: URL_TYPE, uri: 'https://c.test/', title: 'See C' },
+    ]);
+  });
+
+  it('drops clipboard items it cannot trust before pasting', async () => {
+    const env = clipboardSetup();
+    const blob = [
+      { type: CONTAINER, title: 'Foreign folder', itemGuid: FOLDER, instanceId: 'elsewhere' },
+      { type: PLACE, uri: 'not a url', title: 'Broken' },
+      { type: 'text/x-evil', uri: 'https://evil.test/' },
+      { type: PLACE, uri: 'https://ok.test/', title: 7 },
+      { type: PLACE, uri: 'https://ok.test/', title: 'Ok', itemGuid: '../../etc', extra: 'x' },
+      5,
+    ]
+      .map((entry) => JSON.stringify(entry))
+      .join(',');
+    env.clipboard.put({ [PLACE]: blob });
+    const result = await env.api.paste(ROOTS.menuGuid, -1);
+    expect(lastTransfer(env).items).toEqual([
+      { type: PLACE, uri: 'https://ok.test/', title: 'Ok' },
+    ]);
+    expect(result.invalid).toEqual([
+      'Foreign folder',
+      'not a url',
+      'https://evil.test/',
+      'https://ok.test/',
+      '',
+    ]);
+
+    env.clipboard.put({ [PLACE]: '{"type": ' });
+    await expect(env.api.paste(ROOTS.menuGuid, -1)).rejects.toThrow('no bookmarks');
+    env.clipboard.put({ [TEXT_TYPE]: 'x'.repeat(16 * 1024 * 1024 + 1) });
+    await expect(env.api.paste(ROOTS.menuGuid, -1)).rejects.toThrow('too much');
+    expect(env.placesUI.handleTransferItems).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports when anything else takes the clipboard from a cut', async () => {
+    const env = clipboardSetup();
+    env.api.onChanged.register(env.fire);
+    await env.api.copy([GUID_A], true);
+    await env.api.copy([GUID_A], true); // a newer cut replaces it quietly
+    await settle();
+    expect(env.fired).toEqual([]);
+    env.clipboard.put({ [TEXT_TYPE]: 'from another app' });
+    await settle();
+    expect(env.fired).toEqual([{ kind: 'clipboard' }]);
+  });
+
+  it('refuses roots, unknown nodes and targets that are not folders', async () => {
+    const env = clipboardSetup();
+    await expect(env.api.copy([ROOTS.toolbarGuid], false)).rejects.toThrow('root');
+    await expect(env.api.copy(['missing00000'], false)).rejects.toThrow('does not exist');
+    await expect(env.api.copy([], false)).rejects.toThrow('empty');
+    env.clipboard.put({ [TEXT_TYPE]: 'https://a.test/' });
+    await expect(env.api.paste(ROOTS.rootGuid, -1)).rejects.toThrow('nothing can be pasted');
+    await expect(env.api.paste(ROOTS.tagsGuid, -1)).rejects.toThrow('nothing can be pasted');
+    await expect(env.api.paste(GUID_A, -1)).rejects.toThrow('existing folder');
+    expect(env.placesUI.handleTransferItems).not.toHaveBeenCalled();
+    expect(env.clipboard.flavors()).toEqual([TEXT_TYPE]);
+  });
+});
+
+describe('files', () => {
+  it('exports to and imports from the HTML file the dialog picks', async () => {
+    const env = setup();
+    env.picker.answer = '/Users/me/Desktop/saved.html';
+    expect(await env.api.exportHtml()).toBe('done');
+    expect(env.picker.shown[0]).toEqual({
+      title: '[places-bookmarks-export]',
+      mode: 1,
+      filters: [2],
+      defaultString: 'bookmarks.html',
+    });
+    expect(env.htmlUtils.exportToFile).toHaveBeenCalledWith('/Users/me/Desktop/saved.html');
+
+    expect(await env.api.importHtml()).toBe('done');
+    expect(env.picker.shown[1]).toMatchObject({ title: '[places-bookmarks-import]', mode: 0 });
+    expect(env.htmlUtils.importFromURL).toHaveBeenCalledWith('file:///Users/me/Desktop/saved.html');
+
+    env.picker.answer = null;
+    expect(await env.api.importHtml()).toBe('cancelled');
+    expect(env.htmlUtils.importFromURL).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers failed when Firefox cannot read the file, and refuses a file that is too big', async () => {
+    const env = setup();
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    env.picker.answer = '/Users/me/missing.html';
+    expect(await env.api.importHtml()).toBe('failed');
+    env.files.set('/Users/me/huge.html', '');
+    env.picker.answer = '/Users/me/huge.html';
+    env.stat.mockResolvedValueOnce({ type: 'regular', size: 300 * 1024 * 1024 });
+    expect(await env.api.importHtml()).toBe('failed');
+    expect(env.htmlUtils.importFromURL).toHaveBeenCalledTimes(1);
+    errors.mockRestore();
+  });
+
+  it('shows one file dialog at a time', async () => {
+    const env = setup();
+    env.picker.pending = () => {};
+    const first = env.api.exportHtml();
+    await settle();
+    expect(await env.api.importHtml()).toBe('busy');
+    env.picker.pending();
+    expect(await first).toBe('done');
+  });
+
+  it('refuses a restore without confirmation and restores only a named backup or a JSON file', async () => {
+    const env = setup();
+    for (const confirmed of [false, undefined, 'true']) {
+      await expect(env.api.restore(confirmed, null)).rejects.toThrow('must be confirmed');
+    }
+    await expect(env.api.restore(true, 'bookmarks-2026-11-01.json')).rejects.toThrow(
+      'no automatic',
+    );
+    await expect(env.api.restore(true, '../places.sqlite')).rejects.toThrow('file name');
+    expect(env.picker.shown).toEqual([]);
+    expect(env.jsonUtils.importFromFile).not.toHaveBeenCalled();
+
+    expect(await env.api.restore(true, 'bookmarks-2026-12-01.json')).toBe('done');
+    expect(env.jsonUtils.importFromFile).toHaveBeenLastCalledWith(
+      '/profile/bookmarkbackups/bookmarks-2026-12-01.json',
+      { replace: true },
+    );
+
+    env.picker.answer = '/Users/me/Desktop/bookmarks.html';
+    expect(await env.api.restore(true, null)).toBe('unsupportedFile');
+    env.picker.answer = '/Users/me/Desktop/old.JSONLZ4';
+    expect(await env.api.restore(true, null)).toBe('done');
+    expect(env.picker.shown.at(-1)).toMatchObject({
+      title: '[places-bookmarks-restore-title]',
+      mode: 0,
+      filters: [['[places-bookmarks-restore-filter-name]', '*.json;*.jsonlz4'], 1],
+      displayDirectory: '/Users/me/Desk',
+    });
+    expect(env.jsonUtils.importFromFile).toHaveBeenCalledTimes(2);
+  });
+
+  it('lists the automatic backups and backs up to the file the dialog picks', async () => {
+    const env = setup();
+    expect(await env.api.listBackups()).toEqual([
+      {
+        name: 'bookmarks-2026-12-06_42_aaaaaaaaaaaaaaaaaaaaaaaa.jsonlz4',
+        date: Date.UTC(2026, 11, 6),
+        count: 42,
+        size: 1_000,
+      },
+      { name: 'bookmarks-2026-12-01.json', date: Date.UTC(2026, 11, 1), count: null, size: 1_000 },
+    ]);
+
+    env.picker.answer = '/Users/me/Desktop/bookmarks-2026-12-07.json';
+    expect(await env.api.backup()).toBe('done');
+    expect(env.backups.saveBookmarksToJSONFile).toHaveBeenCalledWith(
+      '/Users/me/Desktop/bookmarks-2026-12-07.json',
+    );
+    expect(env.picker.shown[0]).toMatchObject({
+      mode: 1,
+      defaultString: 'bookmarks-2026-12-07.json',
+      defaultExtension: 'json',
+      displayDirectory: '/Users/me/Desk',
+    });
+  });
+
+  it("opens Firefox's migration wizard from the Library entry point", async () => {
+    const env = setup();
+    await env.api.openMigrationWizard();
+    expect(env.migration.showMigrationWizard).toHaveBeenCalledWith(
+      { browsingContext: {} },
+      { entrypoint: 'places' },
+    );
   });
 });

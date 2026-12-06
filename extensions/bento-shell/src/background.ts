@@ -118,6 +118,7 @@ const WORKSPACE_BOUND_EVENTS = new Set<Event['type']>([
   'bookmarks/changed',
   'bookmarks/favicons',
   'bookmarks/openPrepared',
+  'bookmarks/fileResult',
 ]);
 
 /** Private-window documents that said hello, by hub document id. */

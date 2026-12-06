@@ -5,6 +5,7 @@ import { SAMPLE_SNAPSHOT } from './__fixtures__/bookmarks';
 import {
   bookmarkedTabIds,
   bookmarksForUrl,
+  canPasteInto,
   childrenOf,
   createdGuids,
   newPlacesGuid,
@@ -28,6 +29,8 @@ beforeEach(() => {
     tags: [],
     visits: new Map(),
     favicons: new Map(),
+    fileResult: null,
+    pasteInvalid: null,
   });
 });
 
@@ -273,5 +276,43 @@ describe('bookmarks mirror: visits, sort, undo and created requests', () => {
     });
     expect(createdGuids(state(), 'request00001')).toEqual([aeon, 'notYetThere_']);
     expect(createdGuids(state(), 'unknown00001')).toBeNull();
+  });
+});
+
+describe('bookmarks mirror: clipboard and files', () => {
+  it('offers Paste into a folder while the clipboard has something, never into a cut folder', () => {
+    state().apply(SAMPLE_SNAPSHOT);
+    const folder = childrenOf(state(), toolbar).find((entry) => entry.type === 'folder')!;
+    const inside = childrenOf(state(), folder.guid)[0]!;
+    const can = (guid: string) => canPasteInto(state(), state().snapshot, guid);
+    expect(can(toolbar)).toBe(false);
+
+    state().applyChange({ clipboard: { canPaste: true, cut: [] } });
+    expect(state().snapshot?.clipboard.canPaste).toBe(true);
+    expect(can(toolbar)).toBe(true);
+    expect(can(SAMPLE_SNAPSHOT.roots.root)).toBe(false);
+    expect(can(node('Hacker News').guid)).toBe(false);
+
+    state().applyChange({ clipboard: { canPaste: true, cut: [folder.guid] } });
+    expect(can(folder.guid)).toBe(false);
+    if (inside.type === 'folder') expect(can(inside.guid)).toBe(false);
+    expect(can(menu)).toBe(true);
+  });
+
+  it('keeps the latest paste error and file result for the view to match by request id', () => {
+    state().apply(SAMPLE_SNAPSHOT);
+    state().applyChange({
+      created: [
+        { requestId: 'pasteRequest', guids: [], invalid: ['not a url'] },
+        { requestId: 'otherRequest', guids: [] },
+      ],
+    });
+    expect(state().pasteInvalid).toEqual({ requestId: 'pasteRequest', invalid: ['not a url'] });
+    state().applyFileResult({ requestId: 'fileRequest1', operation: 'backup', outcome: 'done' });
+    expect(state().fileResult).toEqual({
+      requestId: 'fileRequest1',
+      operation: 'backup',
+      outcome: 'done',
+    });
   });
 });

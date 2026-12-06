@@ -296,7 +296,7 @@
       gDialogBox: ['isOpen'], 'FrameLoader.prototype': ['requestTabStateFlush()'],
       gURLBar: ['view', 'untrimmedValue', 'value'],
       'gURLBar.view': ['close()'], '': ['OpenBrowserWindow()'], 'Element.prototype': ['moveBefore()'],
-      PlacesUIUtils: ['lastContextMenuTriggerNode'], PlacesCommandHook: ['bookmarkPage()', 'showPlacesOrganizer()'],
+      PlacesUIUtils: ['lastContextMenuTriggerNode'], PlacesCommandHook: ['bookmarkPage()'],
     },
     // ids Bento shadows on the instance: looked up on the prototype
     proto: ['MozTabbrowserTab.splitview', 'gBrowser.tabpanels.splitViewPanels'],
@@ -2927,19 +2927,6 @@
     else showBookmarksView();
   }
 
-  // BENTO_OPEN_LIBRARY_<ts>, from the view's own menu: the view closes the way a
-  // BENTO_CLOSE_BOOKMARKS closes it, then Firefox's Library opens on All Bookmarks (a separate
-  // window; a Library that is already open is selected and focused). The Library is Firefox's
-  // and stays available with the manager off, so the setting is not asked.
-  function openLibraryFromBookmarksView() {
-    hideBookmarksView();
-    try {
-      window.PlacesCommandHook.showPlacesOrganizer('AllBookmarks');
-    } catch (err) {
-      console.warn('[bento-shell-mount] showPlacesOrganizer failed:', err);
-    }
-  }
-
   // Ends the focus record. With `restore` (the view was shown, and no dialog is taking the focus)
   // the focus goes back: to the selected tab when it changed (a tab opened from the view is what
   // the user came for), else to the element that had it before (the sidebar, usually). An overlay
@@ -5195,12 +5182,10 @@
   // Settings and show the command palette again, which still holds its query.
   const SETTINGS_BACK_TO_PALETTE_PREFIX = 'BENTO_SETTINGS_BACK_TO_PALETTE';
   const FIREFOX_SEARCH_SETTINGS_OPEN_PREFIX = 'BENTO_OPEN_FIREFOX_SEARCH_SETTINGS';
-  // The Bookmarks view: opened by the sidebar and the command palette, closed by its own document.
-  // BENTO_OPEN_LIBRARY is the view's menu item that leaves for Firefox's Library (import, export and
-  // backups live there); only the view's own frame is heard.
+  // The Bookmarks view: opened by the sidebar and the command palette, closed by its own document
+  // (only the view's own frame is heard for the close).
   const BOOKMARKS_OPEN_PREFIX = 'BENTO_OPEN_BOOKMARKS';
   const BOOKMARKS_CLOSE_PREFIX = 'BENTO_CLOSE_BOOKMARKS';
-  const LIBRARY_OPEN_PREFIX = 'BENTO_OPEN_LIBRARY';
   // The bookmark popup (showBookmarkPopup): opened by the sidebar and the Bookmarks toolbar,
   // closed by its own document. BENTO_BOOKMARKED_TABS is the sidebar's list of bookmarked tabs.
   const BOOKMARK_POPUP_OPEN_PREFIX = 'BENTO_BOOKMARK_POPUP_OPEN:';
@@ -19162,7 +19147,6 @@
         'bento-bookmarks-frame',
         (title) => {
           if (title.startsWith(BOOKMARKS_CLOSE_PREFIX)) hideBookmarksView();
-          else if (title.startsWith(LIBRARY_OPEN_PREFIX)) openLibraryFromBookmarksView();
         },
       ],
       [

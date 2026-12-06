@@ -2,15 +2,16 @@
 // pattern). Tools is the only writer: the Bookmarks view dispatches `bookmarks/*` actions, tools
 // writes to Places, and the bridge hands the answers to the setters below: `apply` for a full
 // `bookmarks/snapshot`, `applyChange` for a live `bookmarks/changed` delta, `applyFavicons` for
-// `bookmarks/favicons`, `applyOpenPrepared` for `bookmarks/openPrepared`. There is no other setter
+// `bookmarks/favicons`, `applyOpenPrepared` for `bookmarks/openPrepared`, `applyFileResult` for
+// `bookmarks/fileResult`. There is no other setter
 // on purpose. A direct edit here would put the view ahead of what Firefox stores.
 //
 // The snapshot is null until the first one arrives. Tools sends it to the documents of regular
 // windows only, so a private window's mirror stays null.
 //
 // `nodes`, `children`, `byUrl`, `tags`, `visits` and `created` are the data; `snapshot` carries the
-// rest (`status`, `roots`, `defaultFolderGuid`, `savedPanelsFolderGuid`, `viewMode`, `sort`,
-// `showMobileRoot`, `undo`) and is kept current, nodes, tags and visits included, so it can be read
+// rest (`status`, `roots`, `defaultFolderGuid`, `savedPanelsFolderGuid`, `viewMode`, `listColumns`, `sort`,
+// `showMobileRoot`, `undo`, `clipboard`) and is kept current, nodes, tags and visits included, so it can be read
 // like a full snapshot. Maps and arrays are replaced, never edited in place, so a selector that
 // returns one stays stable between changes.
 //
@@ -23,6 +24,7 @@ import type {
   BookmarkFavicon,
   BookmarkVisit,
   BookmarksChange,
+  BookmarksFileResult,
   BookmarksOpenPrepared,
   BookmarksSnapshot,
   PlacesNode,
@@ -54,10 +56,17 @@ interface BookmarksState extends BookmarksData {
   favicons: Map<string, string | null>;
   /** The latest answer to `bookmarks/prepareOpen`; match its `requestId`. */
   openPrepared: BookmarksOpenPrepared | null;
+  /** The latest answer to a file action (export, import, backup, restore, list of backups); match
+   * its `requestId`. */
+  fileResult: BookmarksFileResult | null;
+  /** The latest paste whose clipboard held addresses that are not URLs (the Library's paste
+   * error); match its `requestId`. */
+  pasteInvalid: { requestId: string; invalid: readonly string[] } | null;
   apply: (snapshot: BookmarksSnapshot) => void;
   applyChange: (change: BookmarksChange) => void;
   applyFavicons: (entries: readonly BookmarkFavicon[]) => void;
   applyOpenPrepared: (prepared: BookmarksOpenPrepared) => void;
+  applyFileResult: (result: BookmarksFileResult) => void;
 }
 
 /**
@@ -206,6 +215,14 @@ function withVisits(
   return visits;
 }
 
+/** The newest paste in the change that could not read some addresses. */
+function latestInvalid(change: BookmarksChange): Pick<BookmarksState, 'pasteInvalid'> | null {
+  const found = [...(change.created ?? [])].reverse().find((entry) => entry.invalid?.length);
+  return found?.invalid
+    ? { pasteInvalid: { requestId: found.requestId, invalid: found.invalid } }
+    : null;
+}
+
 function withCreated(
   current: ReadonlyMap<string, readonly (string | null)[]>,
   change: BookmarksChange,
@@ -230,6 +247,8 @@ export const useBookmarksStore = create<BookmarksState>((set) => ({
   visits: new Map(),
   favicons: new Map(),
   openPrepared: null,
+  fileResult: null,
+  pasteInvalid: null,
   apply: (snapshot) =>
     set({
       snapshot,
@@ -249,6 +268,7 @@ export const useBookmarksStore = create<BookmarksState>((set) => ({
         tags,
         visits,
         ...(change.created?.length ? { created: withCreated(state.created, change) } : {}),
+        ...latestInvalid(change),
         snapshot: {
           ...state.snapshot,
           nodes: edited ? [...edited.nodes.values()] : state.snapshot.nodes,
@@ -256,9 +276,11 @@ export const useBookmarksStore = create<BookmarksState>((set) => ({
           visits: visits === state.visits ? state.snapshot.visits : [...visits.values()],
           defaultFolderGuid: change.defaultFolderGuid ?? state.snapshot.defaultFolderGuid,
           viewMode: change.viewMode ?? state.snapshot.viewMode,
+          listColumns: change.listColumns ?? state.snapshot.listColumns,
           sort: change.sort ?? state.snapshot.sort,
           showMobileRoot: change.showMobileRoot ?? state.snapshot.showMobileRoot,
           undo: change.undo ?? state.snapshot.undo,
+          clipboard: change.clipboard ?? state.snapshot.clipboard,
         },
       };
     }),
@@ -270,6 +292,7 @@ export const useBookmarksStore = create<BookmarksState>((set) => ({
       return { favicons };
     }),
   applyOpenPrepared: (openPrepared) => set({ openPrepared }),
+  applyFileResult: (fileResult) => set({ fileResult }),
 }));
 
 // --- Selectors ----------------------------------------------------------------------------------
@@ -326,6 +349,20 @@ export function pathOf(state: BookmarksData, guid: string): PlacesNode[] {
   }
   byGuid.set(guid, path);
   return path;
+}
+
+/** Whether Paste into `parentGuid` is offered: the clipboard holds something to paste (Firefox's
+ * own test, kept current by `bookmarks/clipboard/refresh`) and the target is a folder below the
+ * invisible root. A cut folder cannot go into itself or below itself. */
+export function canPasteInto(
+  data: BookmarksData,
+  snapshot: Pick<BookmarksSnapshot, 'roots' | 'clipboard'> | null,
+  parentGuid: string,
+): boolean {
+  if (!snapshot?.clipboard.canPaste || parentGuid === snapshot.roots.root) return false;
+  if (data.nodes.get(parentGuid)?.type !== 'folder') return false;
+  const cut = new Set(snapshot.clipboard.cut);
+  return !pathOf(data, parentGuid).some((node) => cut.has(node.guid));
 }
 
 /** The GUIDs a request created, in request order without the slots that created nothing, once

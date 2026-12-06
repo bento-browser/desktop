@@ -64,6 +64,7 @@ describe('init and snapshot', () => {
     state.stored['bento.bookmarks.ui.v1'] = {
       viewMode: 'list',
       sort: { key: 'visitCount', direction: 'descending' },
+      listColumns: ['visitCount', 'bogus', 'address'],
     };
     const fresh = new PlacesBookmarksStore({ savedPanelsFolderGuid: () => null });
     await fresh.init();
@@ -101,6 +102,8 @@ describe('init and snapshot', () => {
     expect(snapshot.showMobileRoot).toBe(false);
     expect(fresh.snapshot().viewMode).toBe('list');
     expect(fresh.snapshot().sort).toEqual({ key: 'visitCount', direction: 'descending' });
+    expect(snapshot.listColumns).toEqual(['address', 'tags', 'dateAdded']);
+    expect(fresh.snapshot().listColumns).toEqual(['address', 'visitCount']);
     expect(fresh.snapshot().savedPanelsFolderGuid).toBeNull();
   });
 
@@ -793,17 +796,20 @@ describe('writes', () => {
     expect(store.snapshot().defaultFolderGuid).toBe(unfiled);
   });
 
-  it('persists the view mode and the sort together and sends each as a delta', async () => {
+  it('persists the view mode, the list columns and the sort together and sends each as a delta', async () => {
     const { store, deltas, state } = await setup();
 
     await store.setViewMode({ mode: 'list' });
     expect(await deltas()).toEqual([{ viewMode: 'list' }]);
     await store.setSort({ sort: { key: 'lastModified', direction: 'descending' } });
     expect(await deltas()).toEqual([{ sort: { key: 'lastModified', direction: 'descending' } }]);
+    await store.setListColumns({ columns: ['tags', 'address'] });
+    expect(await deltas()).toEqual([{ listColumns: ['address', 'tags'] }]);
 
     expect(state.stored['bento.bookmarks.ui.v1']).toEqual({
       viewMode: 'list',
       sort: { key: 'lastModified', direction: 'descending' },
+      listColumns: ['address', 'tags'],
     });
     expect(store.snapshot()).toMatchObject({
       viewMode: 'list',
@@ -1147,5 +1153,125 @@ describe('favicons', () => {
       type: 'bookmarks/favicons',
       entries: [{ url: 'https://none.test/', dataUrl: null }],
     });
+  });
+});
+
+describe('clipboard', () => {
+  it('copies the top nodes in order, keeps a cut until it is pasted, and sends the clipboard', async () => {
+    const { store, bentoPlaces, deltas } = await setup();
+    expect(store.snapshot().clipboard).toEqual({ canPaste: false, cut: [] });
+
+    await store.cut({ guids: [GAMMA, ALPHA, DESIGN, GAMMA] });
+    // Alpha goes with Design; a repeat counts once.
+    expect(bentoPlaces.copy.mock.calls).toEqual([[[GAMMA, DESIGN], true]]);
+    expect((await deltas()).at(-1)?.clipboard).toEqual({ canPaste: true, cut: [GAMMA, DESIGN] });
+
+    bentoPlaces.paste.mockResolvedValueOnce({ guids: [GAMMA, DESIGN], invalid: [], cut: true });
+    await store.paste({ parentGuid: unfiled, index: null, requestId: 'pasteReq0001' });
+    expect(bentoPlaces.paste.mock.calls).toEqual([[unfiled, -1]]);
+    const change = (await deltas()).find((each) => each.created);
+    expect(change?.created).toEqual([{ requestId: 'pasteReq0001', guids: [GAMMA, DESIGN] }]);
+    expect(store.snapshot().clipboard.cut).toEqual([]);
+  });
+
+  it('answers the addresses a paste could not read beside its GUIDs', async () => {
+    const { store, bentoPlaces, deltas } = await setup();
+    bentoPlaces.paste.mockResolvedValueOnce({
+      guids: ['pasted000001'],
+      invalid: ['nope'],
+      cut: false,
+    });
+    await store.paste({ parentGuid: DESIGN, index: 1, requestId: 'pasteReq0002' });
+    const change = (await deltas()).find((each) => each.created);
+    expect(change?.created).toEqual([
+      { requestId: 'pasteReq0002', guids: ['pasted000001'], invalid: ['nope'] },
+    ]);
+  });
+
+  it('refuses roots, unknown nodes and targets that are not folders', async () => {
+    const { store, bentoPlaces } = await setup();
+    await store.copy({ guids: [toolbar] });
+    await store.cut({ guids: ['missing00000'] });
+    await store.paste({ parentGuid: ALPHA, index: null });
+    await store.paste({ parentGuid: 'root________', index: null });
+    await store.paste({ parentGuid: 'tags________', index: null });
+    expect(bentoPlaces.copy).not.toHaveBeenCalled();
+    expect(bentoPlaces.paste).not.toHaveBeenCalled();
+  });
+
+  it('forgets the cut when something else takes the clipboard, and refreshes on request', async () => {
+    const { store, state, placesChanged, deltas } = await setup();
+    await store.cut({ guids: [ALPHA] });
+    await deltas();
+    state.canPaste = true;
+    placesChanged.fire({ kind: 'clipboard' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.snapshot().clipboard).toEqual({ canPaste: true, cut: [] });
+
+    state.canPaste = false;
+    await store.refreshClipboard();
+    expect((await deltas()).at(-1)?.clipboard).toEqual({ canPaste: false, cut: [] });
+  });
+});
+
+describe('files', () => {
+  it('answers every file action to the asking window', async () => {
+    const { store, bentoPlaces } = await setup();
+    const replies: unknown[] = [];
+    const reply = (result: unknown) => void replies.push(result);
+    bentoPlaces.exportHtml.mockResolvedValueOnce('cancelled');
+    await store.exportHtml('request00001', reply);
+    await store.backup('request00002', reply);
+    bentoPlaces.listBackups.mockResolvedValueOnce([
+      { name: 'bookmarks-2026-12-01.json', date: 1, count: null, size: 2 },
+    ]);
+    await store.listBackups('request00003', reply);
+    bentoPlaces.importHtml.mockRejectedValueOnce(new Error('broken'));
+    await store.importHtml('request00004', reply);
+    expect(replies).toEqual([
+      { requestId: 'request00001', operation: 'exportHtml', outcome: 'cancelled' },
+      { requestId: 'request00002', operation: 'backup', outcome: 'done' },
+      {
+        requestId: 'request00003',
+        operation: 'listBackups',
+        outcome: 'done',
+        backups: [{ name: 'bookmarks-2026-12-01.json', date: 1, count: null, size: 2 }],
+      },
+      { requestId: 'request00004', operation: 'importHtml', outcome: 'failed' },
+    ]);
+  });
+
+  it('refuses a restore without confirmation', async () => {
+    const { store, bentoPlaces } = await setup();
+    const replies: unknown[] = [];
+    const unconfirmed = { requestId: 'request00005', confirmed: false } as unknown as {
+      requestId: string;
+      confirmed: true;
+    };
+    await store.restoreBackup(unconfirmed, (result) => void replies.push(result));
+    expect(bentoPlaces.restore).not.toHaveBeenCalled();
+    expect(replies).toEqual([
+      { requestId: 'request00005', operation: 'restoreBackup', outcome: 'failed' },
+    ]);
+
+    await store.restoreBackup(
+      { requestId: 'request00006', confirmed: true, backup: 'bookmarks-2026-12-01.json' },
+      () => {},
+    );
+    expect(bentoPlaces.restore.mock.calls).toEqual([[true, 'bookmarks-2026-12-01.json']]);
+  });
+
+  it('reads the whole tree after an import or restore, even without the restore topics', async () => {
+    const { store, state, bentoPlaces, events } = await setup();
+    state.nodes = [...sampleTree(), node('imported0001', unfiled, 0)];
+    await store.importHtml('request00007', () => {});
+    expect(bentoPlaces.getTree).toHaveBeenCalledTimes(2);
+    expect(guidsOf(store.snapshot().nodes)).toContain('imported0001');
+    expect(events.some((event) => event.type === 'bookmarks/snapshot')).toBe(true);
+
+    bentoPlaces.restore.mockResolvedValueOnce('cancelled');
+    await store.restoreBackup({ requestId: 'request00008', confirmed: true }, () => {});
+    expect(bentoPlaces.restore.mock.calls).toEqual([[true, null]]);
+    expect(bentoPlaces.getTree).toHaveBeenCalledTimes(2);
   });
 });

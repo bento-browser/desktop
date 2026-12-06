@@ -9,7 +9,9 @@ import { useState } from 'react';
 import type {
   Action,
   BookmarkFavicon,
+  BookmarksBackup,
   BookmarksChange,
+  BookmarksFileOperation,
   BookmarksSnapshot,
   PlacesNode,
   PlacesTag,
@@ -175,6 +177,7 @@ function snapshotOf(
       ? SAVED_PANELS_GUID
       : null,
     viewMode: 'grid',
+    listColumns: ['address', 'tags', 'dateAdded'],
     sort: { key: 'manual', direction: 'ascending' },
     visits: nodes.flatMap((node, at) =>
       node.type === 'bookmark' && node.url && at % 3 === 0
@@ -183,6 +186,7 @@ function snapshotOf(
     ),
     showMobileRoot: false,
     undo: { canUndo: false, canRedo: false },
+    clipboard: { canPaste: false, cut: [] },
   };
 }
 
@@ -538,6 +542,8 @@ export function fakeChange(
         : null;
     case 'bookmarks/setViewMode':
       return { viewMode: action.mode };
+    case 'bookmarks/setListColumns':
+      return { listColumns: action.columns };
     case 'bookmarks/saveTabs': {
       if (!isFolder(data, action.parentGuid)) return null;
       const list = siblings(action.parentGuid);
@@ -611,6 +617,54 @@ export function fakeBookmarksTools(
   const undone: PlacesNode[][] = [];
   const done: PlacesNode[][] = [];
   const stackState = () => ({ canUndo: done.length > 0, canRedo: undone.length > 0 });
+  /** What Copy or Cut put on the fake clipboard. */
+  let clipboard: { guids: string[]; cut: boolean } | null = null;
+  /** A cut moves the nodes and empties the clipboard; a copy puts new copies of the bookmarks and
+   * separators there (a folder goes as an empty one), as one undo step. */
+  const paste = (action: Extract<BookmarksAction, { type: 'bookmarks/paste' }>) => {
+    const store = useBookmarksStore.getState();
+    if (!clipboard || store.snapshot?.status !== 'ready') return;
+    const before = [...store.nodes.values()];
+    let guids: string[] = [];
+    if (clipboard.cut) {
+      const change = fakeChange(store, {
+        type: 'bookmarks/move',
+        guids: clipboard.guids,
+        parentGuid: action.parentGuid,
+        index: action.index,
+      });
+      if (!change) return;
+      store.applyChange(change);
+      guids = clipboard.guids;
+      clipboard = null;
+    } else {
+      let index = action.index;
+      for (const node of clipboard.guids.flatMap((guid) => store.nodes.get(guid) ?? [])) {
+        const requestId = newPlacesGuid();
+        const change = fakeChange(useBookmarksStore.getState(), {
+          type: 'bookmarks/create',
+          requestId,
+          parentGuid: action.parentGuid,
+          ...(index === null ? {} : { index }),
+          nodeType: node.type,
+          title: node.title,
+          ...(node.url ? { url: node.url } : {}),
+          ...(node.tags ? { tags: node.tags } : {}),
+        });
+        if (!change) continue;
+        useBookmarksStore.getState().applyChange(change);
+        guids.push(...(change.created?.[0]?.guids ?? []).flatMap((guid) => guid ?? []));
+        if (index !== null) index += 1;
+      }
+    }
+    done.push(before);
+    undone.length = 0;
+    useBookmarksStore.getState().applyChange({
+      undo: stackState(),
+      clipboard: { canPaste: clipboard !== null, cut: [] },
+      ...(action.requestId ? { created: [{ requestId: action.requestId, guids }] } : {}),
+    });
+  };
   /** Moves the mirror to `nodes`, as a delta. */
   const travel = (nodes: PlacesNode[]) => {
     const store = useBookmarksStore.getState();
@@ -638,6 +692,34 @@ export function fakeBookmarksTools(
         return;
       case 'bookmarks/favicons/request':
         store.applyFavicons(fakeFavicons(action.urls));
+        return;
+      case 'bookmarks/copy':
+      case 'bookmarks/cut':
+        clipboard = { guids: [...action.guids], cut: action.type === 'bookmarks/cut' };
+        store.applyChange({
+          clipboard: { canPaste: true, cut: clipboard.cut ? clipboard.guids : [] },
+        });
+        return;
+      case 'bookmarks/paste':
+        paste(action);
+        return;
+      case 'bookmarks/listBackups':
+        store.applyFileResult({
+          requestId: action.requestId,
+          operation: 'listBackups',
+          outcome: 'done',
+          backups: FAKE_BACKUPS,
+        });
+        return;
+      case 'bookmarks/exportHtml':
+      case 'bookmarks/importHtml':
+      case 'bookmarks/backup':
+      case 'bookmarks/restoreBackup':
+        store.applyFileResult({
+          requestId: action.requestId,
+          operation: action.type.slice('bookmarks/'.length) as BookmarksFileOperation,
+          outcome: 'done',
+        });
         return;
       case 'bookmarks/undo': {
         const before = done.pop();
@@ -669,6 +751,13 @@ export function fakeBookmarksTools(
 }
 
 /** `fakeBookmarksTools` for a story: seeded once, the same `send` on every render. */
+/** The fake's automatic backups for the Restore submenu, newest first. */
+export const FAKE_BACKUPS: BookmarksBackup[] = [
+  { name: 'bookmarks-2026-11-08_42_fake.jsonlz4', date: BASE_TIME, count: 42, size: 18_000 },
+  { name: 'bookmarks-2026-11-07_41_fake.jsonlz4', date: BASE_TIME - DAY, count: 41, size: 17_600 },
+  { name: 'bookmarks-2026-11-01.jsonlz4', date: BASE_TIME - 7 * DAY, count: null, size: 16_900 },
+];
+
 export function useFakeBookmarks(
   initial: BookmarksSnapshot = SAMPLE_SNAPSHOT,
   tabs: readonly { id: number; title: string; url: string }[] = SAMPLE_TABS,

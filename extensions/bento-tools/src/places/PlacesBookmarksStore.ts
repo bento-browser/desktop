@@ -24,17 +24,32 @@
 // node the mirror already dropped. A tags, keyword, time or `added` change for an unknown node is
 // held briefly instead, because it can arrive before the node's `onCreated`.
 //
+// Clipboard: copy, cut and paste are Firefox's own (bentoPlaces), so the Library and Bento paste
+// each other's nodes. Paste is a write; copy and cut only wait for the load. `clipboard.canPaste`
+// is read again after each of them, on `bookmarks/clipboard/refresh` (the view sends it on focus
+// and before a menu opens), on every snapshot request, and when Bento's cut loses the clipboard.
+// Nothing polls it.
+//
+// Files: export, import, backup and restore open a native file dialog in the parent process, so
+// they run beside the write queue (a dialog left open must not hold up edits) and answer with
+// `bookmarks/fileResult` under the request's id. An import or restore sends the restore topics, which reload
+// the tree; a finished one also reads the tree once more in case they never came.
+//
 // Loading: `init()` reads the tree once; when that fails the store is `loadFailed`, every action
 // is refused (logged, nothing written) and `requestSnapshot` tries again. Writes run one at a time
 // in arrival order.
 
-import { BOOKMARK_LIMITS } from '@shared/protocol';
+import { BOOKMARK_LIMITS, BOOKMARKS_LIST_COLUMNS } from '@shared/protocol';
 import type {
   Action,
   BookmarkFavicon,
   BookmarkVisit,
   BookmarksChange,
+  BookmarksClipboard,
   BookmarksCreated,
+  BookmarksFileOperation,
+  BookmarksFileResult,
+  BookmarksListColumn,
   BookmarksOpenPrepared,
   BookmarksSnapshot,
   BookmarksSort,
@@ -44,7 +59,7 @@ import type {
   PlacesNodeType,
   PlacesTag,
 } from '@shared/protocol';
-import type { PlacesChangeEvent, PlacesUndoState } from './global';
+import type { PlacesChangeEvent, PlacesFileOutcome, PlacesUndoState } from './global';
 import { FaviconCache } from './FaviconCache';
 import { PLACES_ROOTS, PlacesMirror, TAGS_ROOT, isRootGuid } from './PlacesMirror';
 import { isPageUrl } from './urls';
@@ -105,6 +120,10 @@ const SORT_KEYS = new Set<string>([
 ]);
 
 const NO_UNDO: PlacesUndoState = { canUndo: false, canRedo: false, undoId: null };
+const NO_CLIPBOARD: BookmarksClipboard = { canPaste: false, cut: [] };
+
+/** Answers a file action to the window that asked. */
+export type FileReply = (result: BookmarksFileResult) => void;
 
 const sameTags = (a: readonly PlacesTag[], b: readonly PlacesTag[]) =>
   a.length === b.length &&
@@ -127,6 +146,15 @@ function storedSort(value: unknown): BookmarksSort | null {
     : null;
 }
 
+/** The list's columns before the user picks: the Library's Location, Tags and Added. */
+const DEFAULT_LIST_COLUMNS: readonly BookmarksListColumn[] = ['address', 'tags', 'dateAdded'];
+
+/** Stored columns in standing order, unknown ones dropped; null when it is not a list. */
+function storedColumns(value: unknown): BookmarksListColumn[] | null {
+  if (!Array.isArray(value)) return null;
+  return BOOKMARKS_LIST_COLUMNS.filter((column) => value.includes(column));
+}
+
 const hasVisit = (visit: BookmarkVisit) => visit.visitCount > 0 || visit.lastVisitDate !== null;
 
 export interface PlacesBookmarksDeps {
@@ -144,9 +172,11 @@ export class PlacesBookmarksStore {
   #tags: PlacesTag[] = [];
   #defaultFolderGuid: string = PLACES_ROOTS.toolbar;
   #viewMode: BookmarksViewMode = 'grid';
+  #listColumns: BookmarksListColumn[] = [...DEFAULT_LIST_COLUMNS];
   #sort: BookmarksSort = DEFAULT_SORT;
   #showMobileRoot = false;
   #undo: PlacesUndoState = NO_UNDO;
+  #clipboard: BookmarksClipboard = NO_CLIPBOARD;
   /** The history of bookmarked URLs that have any, by URL. */
   readonly #visits = new Map<string, BookmarkVisit>();
   #listening = false;
@@ -170,9 +200,11 @@ export class PlacesBookmarksStore {
   #loads = 0;
   #sendDefaultFolder = false;
   #sendViewMode = false;
+  #sendListColumns = false;
   #sendSort = false;
   #sendMobile = false;
   #sendUndo = false;
+  #sendClipboard = false;
   /** Visit entries changed since the last delta, by URL. */
   readonly #visitChanges = new Map<string, BookmarkVisit>();
   /** Requests whose GUIDs have not gone out. A snapshot does not carry them, so they survive one. */
@@ -207,12 +239,14 @@ export class PlacesBookmarksStore {
       defaultFolderGuid: ready ? this.#defaultFolderGuid : PLACES_ROOTS.toolbar,
       savedPanelsFolderGuid: ready ? this.#deps.savedPanelsFolderGuid() : null,
       viewMode: this.#viewMode,
+      listColumns: [...this.#listColumns],
       sort: this.#sort,
       visits: ready
         ? [...this.#visits.values()].filter((visit) => this.#mirror.hasBookmarkUrl(visit.url))
         : [],
       showMobileRoot: ready && this.#showMobileRoot,
       undo: { canUndo: this.#undo.canUndo, canRedo: this.#undo.canRedo },
+      clipboard: this.#clipboard,
     };
   }
 
@@ -229,7 +263,10 @@ export class PlacesBookmarksStore {
     else if (this.#status !== 'ready' || this.#needsRead) {
       await this.#read(this.#status === 'loadFailed');
     }
-    if (this.#status === 'ready') await this.#refreshDefaultFolder();
+    if (this.#status === 'ready') {
+      await this.#refreshDefaultFolder();
+      await this.#refreshClipboard();
+    }
     return this.snapshot();
   }
 
@@ -388,6 +425,15 @@ export class PlacesBookmarksStore {
     });
   }
 
+  setListColumns({ columns }: Fields<'bookmarks/setListColumns'>): Promise<void> {
+    return this.#write('setListColumns', async () => {
+      this.#listColumns = storedColumns(columns) ?? [];
+      this.#sendListColumns = true;
+      this.#scheduleFlush();
+      await this.#storeUi();
+    });
+  }
+
   setSort({ sort }: Fields<'bookmarks/setSort'>): Promise<void> {
     return this.#write('setSort', async () => {
       this.#sort = { key: sort.key, direction: sort.direction };
@@ -507,6 +553,156 @@ export class PlacesBookmarksStore {
     });
   }
 
+  // ---- Clipboard ------------------------------------------------------------------------
+
+  copy({ guids }: Fields<'bookmarks/copy'>): Promise<void> {
+    return this.#copy('copy', guids, false);
+  }
+
+  /** Copies as a cut: the first paste moves the nodes; until then `clipboard.cut` lists them. */
+  cut({ guids }: Fields<'bookmarks/cut'>): Promise<void> {
+    return this.#copy('cut', guids, true);
+  }
+
+  /** Copies the listed nodes in order; one inside another listed folder goes with the folder. */
+  #copy(label: 'copy' | 'cut', guids: readonly string[], cut: boolean): Promise<void> {
+    return this.#whenReady(label, async () => {
+      if (guids.some(isRootGuid)) return this.#refuse(label, 'a root cannot be copied');
+      if (!guids.every((guid) => this.#mirror.has(guid))) {
+        return this.#refuse(label, 'not a known node');
+      }
+      const listed = new Set(guids);
+      const top = [...listed].filter((guid) => !this.#mirror.hasAncestorIn(guid, listed));
+      if (!top.length) return;
+      await browser.bentoPlaces.copy(top, cut);
+      this.#setClipboard({ canPaste: true, cut: cut ? top : [] });
+      await this.#refreshClipboard();
+    });
+  }
+
+  /** The Library's paste into a folder, as one step. The pasted GUIDs (and the addresses that
+   * could not be read) come back under `requestId` in `created`. */
+  paste({ parentGuid, index, requestId }: Fields<'bookmarks/paste'>): Promise<void> {
+    return this.#write(
+      'paste',
+      async () => {
+        if (parentGuid === PLACES_ROOTS.root || this.#mirror.get(parentGuid)?.type !== 'folder') {
+          return this.#refuse('paste', 'not a folder');
+        }
+        const result = await browser.bentoPlaces.paste(parentGuid, index ?? -1);
+        if (result.cut) this.#setClipboard({ ...this.#clipboard, cut: [] });
+        await this.#refreshClipboard();
+        if (requestId) {
+          this.#announceCreated({
+            requestId,
+            guids: result.guids,
+            ...(result.invalid.length ? { invalid: result.invalid } : {}),
+          });
+        }
+      },
+      requestId,
+    );
+  }
+
+  /** For `bookmarks/clipboard/refresh`. */
+  refreshClipboard(): Promise<void> {
+    return this.#whenReady('clipboard/refresh', () => this.#refreshClipboard());
+  }
+
+  /** Reads whether the clipboard holds something to paste. Never rejects. */
+  async #refreshClipboard(): Promise<void> {
+    try {
+      const canPaste = await browser.bentoPlaces.canPaste();
+      this.#setClipboard({ ...this.#clipboard, canPaste });
+    } catch (err) {
+      console.warn('[bento-tools] bookmarks: reading the clipboard failed:', err);
+    }
+  }
+
+  #setClipboard(next: BookmarksClipboard): void {
+    const current = this.#clipboard;
+    if (
+      next.canPaste === current.canPaste &&
+      next.cut.length === current.cut.length &&
+      next.cut.every((guid, at) => guid === current.cut[at])
+    ) {
+      return;
+    }
+    this.#clipboard = next;
+    if (this.#status !== 'ready') return;
+    this.#sendClipboard = true;
+    this.#scheduleFlush();
+  }
+
+  // ---- Files ----------------------------------------------------------------------------
+
+  exportHtml(requestId: string, reply: FileReply): Promise<void> {
+    return this.#file('exportHtml', requestId, reply, () => browser.bentoPlaces.exportHtml());
+  }
+
+  importHtml(requestId: string, reply: FileReply): Promise<void> {
+    return this.#file('importHtml', requestId, reply, () => browser.bentoPlaces.importHtml());
+  }
+
+  backup(requestId: string, reply: FileReply): Promise<void> {
+    return this.#file('backup', requestId, reply, () => browser.bentoPlaces.backup());
+  }
+
+  /** Replaces every bookmark with a backup; refused unless the view says the user agreed. */
+  restoreBackup(
+    { requestId, confirmed, backup }: Fields<'bookmarks/restoreBackup'>,
+    reply: FileReply,
+  ): Promise<void> {
+    return this.#file('restoreBackup', requestId, reply, async () => {
+      if (confirmed !== true) {
+        this.#refuse('restoreBackup', 'not confirmed');
+        return 'failed';
+      }
+      return browser.bentoPlaces.restore(true, backup ?? null);
+    });
+  }
+
+  listBackups(requestId: string, reply: FileReply): Promise<void> {
+    return (async () => {
+      try {
+        const backups = await browser.bentoPlaces.listBackups();
+        reply({ requestId, operation: 'listBackups', outcome: 'done', backups });
+      } catch (err) {
+        console.warn('[bento-tools] bookmarks/listBackups failed:', err);
+        reply({ requestId, operation: 'listBackups', outcome: 'failed' });
+      }
+    })();
+  }
+
+  /** Firefox's "Import Data from Another Browser" wizard. */
+  async importFromBrowser(): Promise<void> {
+    try {
+      await browser.bentoPlaces.openMigrationWizard();
+    } catch (err) {
+      console.warn('[bento-tools] bookmarks/importFromBrowser failed:', err);
+    }
+  }
+
+  /** Runs one file operation and always answers it. After an import or restore the tree is read
+   * again (the restore topics normally did that already) and so is the undo stack. */
+  async #file(
+    operation: BookmarksFileOperation,
+    requestId: string,
+    reply: FileReply,
+    run: () => Promise<PlacesFileOutcome>,
+  ): Promise<void> {
+    let outcome: PlacesFileOutcome = 'failed';
+    try {
+      outcome = await run();
+    } catch (err) {
+      console.warn(`[bento-tools] bookmarks/${operation} failed:`, err);
+    }
+    reply({ requestId, operation, outcome });
+    const changed = operation === 'importHtml' || operation === 'restoreBackup';
+    if (changed && outcome === 'done' && !this.#reading) await this.#read(true);
+    if (this.#status === 'ready') await this.#refreshUndo();
+  }
+
   // ---- Running actions ------------------------------------------------------------------
 
   /** Runs a write once the load has settled and the writes before it are done, then reads where
@@ -560,7 +756,9 @@ export class PlacesBookmarksStore {
   }
 
   async #storeUi(): Promise<void> {
-    await browser.storage.local.set({ [UI_KEY]: { viewMode: this.#viewMode, sort: this.#sort } });
+    await browser.storage.local.set({
+      [UI_KEY]: { viewMode: this.#viewMode, sort: this.#sort, listColumns: this.#listColumns },
+    });
   }
 
   /** Reads where the shared undo stack stands, and sends `undo` when it changed. Never rejects. */
@@ -629,7 +827,10 @@ export class PlacesBookmarksStore {
           break;
         }
       }
-      if (!loaded) await this.#loadUi();
+      if (!loaded) {
+        await this.#loadUi();
+        await this.#refreshClipboard();
+      }
       this.#status = 'ready';
       this.#needsRead = false;
       this.#dropPending();
@@ -646,9 +847,10 @@ export class PlacesBookmarksStore {
   async #loadUi(): Promise<void> {
     try {
       const stored: unknown = (await browser.storage.local.get(UI_KEY))[UI_KEY];
-      const { viewMode, sort } = (stored ?? {}) as { viewMode?: unknown; sort?: unknown };
+      const { viewMode, sort, listColumns } = (stored ?? {}) as Record<string, unknown>;
       if (viewMode === 'grid' || viewMode === 'list') this.#viewMode = viewMode;
       this.#sort = storedSort(sort) ?? DEFAULT_SORT;
+      this.#listColumns = storedColumns(listColumns) ?? [...DEFAULT_LIST_COLUMNS];
     } catch {
       // Unreadable preferences leave the defaults.
     }
@@ -802,6 +1004,11 @@ export class PlacesBookmarksStore {
         return;
       case 'visitsChanged':
         this.#refetchVisits(event.url);
+        return;
+      case 'clipboard':
+        // Bento's cut lost the clipboard: nothing will move it now.
+        this.#setClipboard({ ...this.#clipboard, cut: [] });
+        void this.#refreshClipboard();
         return;
       case 'mobile':
         if (this.#status !== 'ready' || event.show === this.#showMobileRoot) return;
@@ -982,11 +1189,13 @@ export class PlacesBookmarksStore {
     }
     if (this.#sendDefaultFolder) change.defaultFolderGuid = this.#defaultFolderGuid;
     if (this.#sendViewMode) change.viewMode = this.#viewMode;
+    if (this.#sendListColumns) change.listColumns = [...this.#listColumns];
     if (this.#sendSort) change.sort = this.#sort;
     if (this.#sendMobile) change.showMobileRoot = this.#showMobileRoot;
     if (this.#sendUndo) change.undo = { canUndo: this.#undo.canUndo, canRedo: this.#undo.canRedo };
     if (this.#visitChanges.size) change.visits = [...this.#visitChanges.values()];
     if (this.#created.length) change.created = this.#created;
+    if (this.#sendClipboard) change.clipboard = this.#clipboard;
     this.#clearFlags();
     this.#created = [];
     if (Object.keys(change).length) this.#emit({ type: 'bookmarks/changed', change });
@@ -996,9 +1205,11 @@ export class PlacesBookmarksStore {
   #clearFlags(): void {
     this.#sendDefaultFolder = false;
     this.#sendViewMode = false;
+    this.#sendListColumns = false;
     this.#sendSort = false;
     this.#sendMobile = false;
     this.#sendUndo = false;
+    this.#sendClipboard = false;
     this.#visitChanges.clear();
   }
 

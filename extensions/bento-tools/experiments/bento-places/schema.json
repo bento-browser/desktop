@@ -22,7 +22,8 @@
                   "resync",
                   "visit",
                   "visitsChanged",
-                  "mobile"
+                  "mobile",
+                  "clipboard"
                 ]
               },
               "guid": { "type": "string", "optional": true },
@@ -224,7 +225,40 @@
           { "name": "urls", "type": "array", "items": { "type": "string" } },
           { "name": "width", "type": "integer" }
         ]
-      }
+      },
+      {
+        "name": "copy",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "guids", "type": "array", "items": { "type": "string" } },
+          { "name": "cut", "type": "boolean" }
+        ]
+      },
+      {
+        "name": "paste",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "parentGuid", "type": "string" },
+          { "name": "index", "type": "integer", "minimum": -1 }
+        ]
+      },
+      { "name": "canPaste", "type": "function", "async": true, "parameters": [] },
+      { "name": "exportHtml", "type": "function", "async": true, "parameters": [] },
+      { "name": "importHtml", "type": "function", "async": true, "parameters": [] },
+      { "name": "backup", "type": "function", "async": true, "parameters": [] },
+      {
+        "name": "restore",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "confirmed", "type": "boolean" },
+          { "name": "backupName", "type": "string", "optional": true }
+        ]
+      },
+      { "name": "listBackups", "type": "function", "async": true, "parameters": [] },
+      { "name": "openMigrationWizard", "type": "function", "async": true, "parameters": [] }
     ]
   }
 ]

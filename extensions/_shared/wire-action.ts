@@ -22,6 +22,7 @@ import {
 } from './export-schema';
 import {
   BOOKMARK_LIMITS,
+  BOOKMARKS_LIST_COLUMNS,
   type Action,
   type BentoSettings,
   type BookmarksSort,
@@ -160,6 +161,13 @@ const bookmarksSort = shape<BookmarksSort>({
   key: sortKey,
   direction: oneOf('ascending', 'descending'),
 });
+/** The file name of one of Firefox's automatic backups; never a path. The experiment looks it up
+ * among the backups it lists. */
+const backupName: Guard<string> = (v): v is string =>
+  typeof v === 'string' && /^[\w.=+-]{1,255}$/.test(v) && !v.startsWith('.');
+const isTrue: Guard<true> = (v): v is true => v === true;
+/** A restore replaces every bookmark, so the sender must say the user agreed. */
+const confirmed = isTrue;
 /** Actions that name a folder or a list of bookmarks, never both or neither. */
 const FOLDER_OR_GUIDS = new Set(['bookmarks/openAll', 'bookmarks/prepareOpen']);
 
@@ -322,8 +330,11 @@ const ACTION_FIELDS: { [T in ActionType]: Guards<Omit<ActionOf<T>, 'type'>> } = 
   'bookmarks/redo': {},
   'bookmarks/setDefaultFolder': { guid },
   'bookmarks/setViewMode': { mode: oneOf('grid', 'list') },
+  'bookmarks/setListColumns': {
+    columns: list(oneOf(...BOOKMARKS_LIST_COLUMNS), BOOKMARKS_LIST_COLUMNS.length),
+  },
   'bookmarks/setSort': { sort: bookmarksSort },
-  'bookmarks/open': { guid, where: openWhere },
+  'bookmarks/open': { guid, where: openWhere, background: optional(isTrue) },
   // Exactly one of parentGuid and guids; parseWireAction checks that.
   'bookmarks/openAll': {
     parentGuid: optional(guid),
@@ -342,6 +353,16 @@ const ACTION_FIELDS: { [T in ActionType]: Guards<Omit<ActionOf<T>, 'type'>> } = 
     requestId: optional(guid),
   },
   'bookmarks/favicons/request': { urls: list(existingUrl, BOOKMARK_LIMITS.favicons) },
+  'bookmarks/copy': { guids: guids(BOOKMARK_LIMITS.guids) },
+  'bookmarks/cut': { guids: guids(BOOKMARK_LIMITS.guids) },
+  'bookmarks/paste': { parentGuid: guid, index: nullable(nat), requestId: optional(guid) },
+  'bookmarks/clipboard/refresh': {},
+  'bookmarks/exportHtml': { requestId: guid },
+  'bookmarks/importHtml': { requestId: guid },
+  'bookmarks/backup': { requestId: guid },
+  'bookmarks/restoreBackup': { requestId: guid, confirmed, backup: optional(backupName) },
+  'bookmarks/listBackups': { requestId: guid },
+  'bookmarks/importFromBrowser': {},
   'externalMerge/requestSources': { requestId: id },
   'externalMerge/merge': {
     sourceId: id,

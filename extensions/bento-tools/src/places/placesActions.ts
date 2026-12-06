@@ -2,7 +2,7 @@
 // after its private-window check, so nothing here runs for a private window. The wire validator
 // has already checked every field.
 import type { Action, BookmarksOpenTarget, Event } from '@shared/protocol';
-import type { OpenSource, PlacesBookmarksStore, UrlSink } from './PlacesBookmarksStore';
+import type { FileReply, OpenSource, PlacesBookmarksStore, UrlSink } from './PlacesBookmarksStore';
 
 export type BookmarksAction = Extract<Action, { type: `bookmarks/${string}` }>;
 
@@ -24,15 +24,20 @@ export interface BookmarksActionContext {
 }
 
 /** Where one open action's URLs go: panels and tabs one at a time in order, each panel in place
- * before the next; a window takes them all at once. The first tab takes focus. */
-function sinkFor(target: BookmarksOpenTarget, ctx: BookmarksActionContext): UrlSink {
+ * before the next; a window takes them all at once. The first tab takes focus, unless the open is
+ * a background one. */
+function sinkFor(
+  target: BookmarksOpenTarget,
+  ctx: BookmarksActionContext,
+  background = false,
+): UrlSink {
   switch (target.where) {
     case 'panel':
       return async (urls) => {
         for (const url of urls) await ctx.openPanel(url);
       };
     case 'tab':
-      return (urls) => urls.forEach((url, at) => ctx.openTab(url, at === 0));
+      return (urls) => urls.forEach((url, at) => ctx.openTab(url, at === 0 && !background));
     case 'window':
     case 'privateWindow':
       return (urls) => ctx.openWindow(urls, target.where === 'privateWindow');
@@ -44,6 +49,7 @@ const sourceOf = (action: { parentGuid?: string; guids?: string[] }): OpenSource
 
 export function handleBookmarksAction(action: BookmarksAction, ctx: BookmarksActionContext): void {
   const { bookmarks, reply } = ctx;
+  const fileReply: FileReply = (result) => reply({ type: 'bookmarks/fileResult', result });
   switch (action.type) {
     case 'bookmarks/requestSnapshot':
       void bookmarks
@@ -92,11 +98,14 @@ export function handleBookmarksAction(action: BookmarksAction, ctx: BookmarksAct
     case 'bookmarks/setViewMode':
       void bookmarks.setViewMode(action);
       return;
+    case 'bookmarks/setListColumns':
+      void bookmarks.setListColumns(action);
+      return;
     case 'bookmarks/setSort':
       void bookmarks.setSort(action);
       return;
     case 'bookmarks/open':
-      void bookmarks.open(action.guid, sinkFor(action, ctx));
+      void bookmarks.open(action.guid, sinkFor(action, ctx, action.background === true));
       return;
     case 'bookmarks/openAll':
       void bookmarks.openAll(sourceOf(action), sinkFor(action, ctx));
@@ -111,6 +120,36 @@ export function handleBookmarksAction(action: BookmarksAction, ctx: BookmarksAct
       return;
     case 'bookmarks/favicons/request':
       void bookmarks.requestFavicons(action.urls, reply);
+      return;
+    case 'bookmarks/copy':
+      void bookmarks.copy(action);
+      return;
+    case 'bookmarks/cut':
+      void bookmarks.cut(action);
+      return;
+    case 'bookmarks/paste':
+      void bookmarks.paste(action);
+      return;
+    case 'bookmarks/clipboard/refresh':
+      void bookmarks.refreshClipboard();
+      return;
+    case 'bookmarks/exportHtml':
+      void bookmarks.exportHtml(action.requestId, fileReply);
+      return;
+    case 'bookmarks/importHtml':
+      void bookmarks.importHtml(action.requestId, fileReply);
+      return;
+    case 'bookmarks/backup':
+      void bookmarks.backup(action.requestId, fileReply);
+      return;
+    case 'bookmarks/restoreBackup':
+      void bookmarks.restoreBackup(action, fileReply);
+      return;
+    case 'bookmarks/listBackups':
+      void bookmarks.listBackups(action.requestId, fileReply);
+      return;
+    case 'bookmarks/importFromBrowser':
+      void bookmarks.importFromBrowser();
       return;
     default: {
       const unhandled: never = action;

@@ -1,5 +1,6 @@
 import type {
   BookmarkFavicon,
+  BookmarksBackup,
   BookmarkVisit,
   PlacesKeyword,
   PlacesNode,
@@ -37,7 +38,9 @@ export type PlacesChangeEvent =
   | { kind: 'resync' }
   | { kind: 'visit'; url: string; visitCount: number; lastVisitDate: number }
   | { kind: 'visitsChanged'; url?: string }
-  | { kind: 'mobile'; show: boolean };
+  | { kind: 'mobile'; show: boolean }
+  /** Something else took the clipboard from Bento's latest cut. */
+  | { kind: 'clipboard' };
 
 /** The tags, keywords and charset of a URL as Places holds them (`fetchUrlMeta`). */
 export interface PlacesUrlMeta {
@@ -45,6 +48,17 @@ export interface PlacesUrlMeta {
   keywords: PlacesKeyword[];
   charset?: string;
 }
+
+/** What `bentoPlaces.paste` did: the GUIDs it copied, moved or created, the clipboard addresses
+ * it could not read (at most 20, each at most 100 characters), and whether it moved a cut. */
+export interface PlacesPasteResult {
+  guids: string[];
+  invalid: string[];
+  cut: boolean;
+}
+
+/** How a file operation of `bentoPlaces` ended. */
+export type PlacesFileOutcome = 'done' | 'cancelled' | 'busy' | 'failed' | 'unsupportedFile';
 
 /** Where Firefox's shared undo stack stands. `undoId` names the top undo step. */
 export interface PlacesUndoState {
@@ -123,6 +137,23 @@ declare global {
       setDefaultFolder(guid: string): Promise<void>;
       /** One entry per URL, in order. `width` is 16 or 32; at most 64 URLs. */
       getFavicons(urls: string[], width: 16 | 32): Promise<BookmarkFavicon[]>;
+      /** The Library's Copy (or Cut) of these nodes to the system clipboard; roots are refused. */
+      copy(guids: string[], cut: boolean): Promise<void>;
+      /** The Library's Paste into a folder at `index` (-1 appends), as one undo step. */
+      paste(parentGuid: string, index: number): Promise<PlacesPasteResult>;
+      /** Whether the clipboard holds a flavour Paste takes; reads no contents. */
+      canPaste(): Promise<boolean>;
+      /** The Library's Import and Backup menu, each with its native file dialog. */
+      exportHtml(): Promise<Exclude<PlacesFileOutcome, 'unsupportedFile'>>;
+      importHtml(): Promise<Exclude<PlacesFileOutcome, 'unsupportedFile'>>;
+      backup(): Promise<Exclude<PlacesFileOutcome, 'unsupportedFile'>>;
+      /** Replaces every bookmark; rejects unless `confirmed` is true. `backupName` names an
+       * automatic backup; null shows a file dialog. Always pass both. */
+      restore(confirmed: boolean, backupName: string | null): Promise<PlacesFileOutcome>;
+      /** Firefox's automatic backups, newest first. */
+      listBackups(): Promise<BookmarksBackup[]>;
+      /** Firefox's "Import Data from Another Browser" wizard. */
+      openMigrationWizard(): Promise<void>;
       onChanged: WebExtEvent<(event: PlacesChangeEvent) => void>;
     };
   }

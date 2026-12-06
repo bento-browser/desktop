@@ -684,12 +684,15 @@ export type Action =
   /** The folder new saves go to: Firefox's `browser.bookmarks.defaultLocation`. */
   | { type: 'bookmarks/setDefaultFolder'; guid: string }
   | { type: 'bookmarks/setViewMode'; mode: BookmarksViewMode }
+  /** The list view's shown columns besides Name, persisted for every folder (as the Library's). */
+  | { type: 'bookmarks/setListColumns'; columns: BookmarksListColumn[] }
   /** The view sort, persisted for every folder (as the Library's columns are). */
   | { type: 'bookmarks/setSort'; sort: BookmarksSort }
   /** Open a bookmark: `panel` as a new panel at the end of the sending window's active workspace
    * (the `panel/openAt` path), `tab` as a new active tab there, `window` and `privateWindow` in a
-   * new window. Bookmarks that are not `openable` are refused. */
-  | ({ type: 'bookmarks/open'; guid: string } & BookmarksOpenTarget)
+   * new window. Bookmarks that are not `openable` are refused. `background` opens a `tab` target
+   * without selecting it (a middle-click), so the view stays. */
+  | ({ type: 'bookmarks/open'; guid: string; background?: true } & BookmarksOpenTarget)
   /** Open several bookmarks one after another, in order: the direct bookmark children of
    * `parentGuid`, or the listed `guids` (exactly one of the two is set). Folders, separators,
    * unknown GUIDs and bookmarks that are not `openable` are skipped; at most
@@ -731,6 +734,40 @@ export type Action =
   /** Ask for the favicons of `urls` (the visible rows). The answer arrives as
    * `bookmarks/favicons`, from the cache or the parent process. */
   | { type: 'bookmarks/favicons/request'; urls: string[] }
+  /** Copy nodes to the system clipboard in the flavours Firefox's Library writes (Places JSON,
+   * URL, HTML, plain text), so the Library, the toolbar and other apps can paste them. A node
+   * inside another listed folder goes with that folder. Roots are refused. */
+  | { type: 'bookmarks/copy'; guids: string[] }
+  /** Copy as a cut: the first paste (in Bento or the Library) moves the nodes and empties the
+   * clipboard. `BookmarksClipboard.cut` lists them until then. Roots are refused. */
+  | { type: 'bookmarks/cut'; guids: string[] }
+  /** Paste the clipboard into `parentGuid` at `index` (null appends), as one undo step, as the
+   * Library does: Places nodes from this session are copied (or moved after a cut), URLs and
+   * plain-text lines become new bookmarks. `requestId` comes back in `BookmarksChange.created`
+   * with the pasted GUIDs and the addresses that could not be read (`invalid`). */
+  | { type: 'bookmarks/paste'; parentGuid: string; index: number | null; requestId?: string }
+  /** Read again whether the clipboard holds something to paste (`BookmarksClipboard.canPaste`).
+   * Send it when the window gains focus and before a menu with Paste opens; it never reads the
+   * clipboard's contents. */
+  | { type: 'bookmarks/clipboard/refresh' }
+  /** The Library's Import and Backup menu. Each opens a native file dialog over the front browser
+   * window and answers `bookmarks/fileResult` (sent to the regular windows; the asking one matches
+   * `requestId`); only one dialog at a time. Export bookmarks to an HTML file. */
+  | { type: 'bookmarks/exportHtml'; requestId: string }
+  /** Import bookmarks from an HTML file, added to what is there. */
+  | { type: 'bookmarks/importHtml'; requestId: string }
+  /** Save a JSON backup. */
+  | { type: 'bookmarks/backup'; requestId: string }
+  /** Replace every bookmark with a JSON backup: `backup` names one of Firefox's automatic backups
+   * (`BookmarksBackup.name`); without it a file dialog picks a .json or .jsonlz4 file. The view
+   * must ask first; `confirmed` must be true or nothing happens. */
+  | { type: 'bookmarks/restoreBackup'; requestId: string; confirmed: true; backup?: string }
+  /** List Firefox's automatic backups, newest first, in a `bookmarks/fileResult`. */
+  | { type: 'bookmarks/listBackups'; requestId: string }
+  /** Open Firefox's migration wizard ("Import Data from Another Browser") with the Library's entry
+   * point: it opens in about:preferences in a tab of the front window, under the Bookmarks view,
+   * so the view closes after sending this. */
+  | { type: 'bookmarks/importFromBrowser' }
   | { type: 'externalMerge/requestSources'; requestId: string }
   | {
       type: 'externalMerge/merge';
@@ -796,6 +833,17 @@ export interface PlacesTag {
 
 export type BookmarksViewMode = 'grid' | 'list';
 
+/** The list view's optional columns, in the order they stand (Name is always shown). */
+export const BOOKMARKS_LIST_COLUMNS = [
+  'address',
+  'tags',
+  'visitDate',
+  'visitCount',
+  'dateAdded',
+  'lastModified',
+] as const;
+export type BookmarksListColumn = (typeof BOOKMARKS_LIST_COLUMNS)[number];
+
 /** The Library's sort columns: `manual` is Places' own order, `visitDate` the most recent visit. */
 export type BookmarksSortKey =
   'manual' | 'title' | 'tags' | 'url' | 'visitDate' | 'visitCount' | 'dateAdded' | 'lastModified';
@@ -840,6 +888,46 @@ export interface BookmarksOpenPrepared {
 export interface BookmarksCreated {
   requestId: string;
   guids: (string | null)[];
+  /** `bookmarks/paste` only, when some exist: the addresses on the clipboard that are not URLs
+   * (at most 20, each cut to 100 characters, as the Library's paste error lists them). */
+  invalid?: string[];
+}
+
+/** The system clipboard as the Bookmarks manager sees it. */
+export interface BookmarksClipboard {
+  /** It holds a Places, URL or text flavour, so Paste is offered (the Library's test; the
+   * contents are read only by a paste). */
+  canPaste: boolean;
+  /** The nodes Bento cut that no paste has moved yet, shown dimmed. Emptied by a paste of them,
+   * by a later copy or cut, and when anything else takes the clipboard. */
+  cut: string[];
+}
+
+/** One of Firefox's automatic bookmark backups. */
+export interface BookmarksBackup {
+  /** The file name, which `bookmarks/restoreBackup` takes. */
+  name: string;
+  /** The day of the backup, milliseconds since the epoch. */
+  date: number;
+  /** Bookmarks in it, when the file name records it. */
+  count: number | null;
+  /** File size in bytes. */
+  size: number;
+}
+
+export type BookmarksFileOperation =
+  'exportHtml' | 'importHtml' | 'backup' | 'restoreBackup' | 'listBackups';
+
+/** The answer to a file action. `cancelled`: the dialog was dismissed. `unsupportedFile`: a
+ * restore file that is not .json or .jsonlz4 (the Library's "Unsupported file type"). `busy`:
+ * another file dialog was open. `failed`: Firefox could not read or write it (the Library's
+ * "Unable to process the backup file" for a restore). */
+export interface BookmarksFileResult {
+  requestId: string;
+  operation: BookmarksFileOperation;
+  outcome: 'done' | 'cancelled' | 'unsupportedFile' | 'busy' | 'failed';
+  /** `listBackups` only, newest first. */
+  backups?: BookmarksBackup[];
 }
 
 /** The favicon of a page as a data URI, or null when Firefox has none. The shell cannot load
@@ -886,6 +974,8 @@ export interface BookmarksSnapshot {
   savedPanelsFolderGuid: string | null;
   /** Persisted by bento-tools. */
   viewMode: BookmarksViewMode;
+  /** The list view's shown columns besides Name, in standing order. Persisted by bento-tools. */
+  listColumns: BookmarksListColumn[];
   /** Persisted by bento-tools, one for every folder. */
   sort: BookmarksSort;
   /** The history of the bookmarked URLs that have any. */
@@ -894,6 +984,7 @@ export interface BookmarksSnapshot {
    * when it is empty. */
   showMobileRoot: boolean;
   undo: BookmarksUndoState;
+  clipboard: BookmarksClipboard;
 }
 
 /** A partial patch to the mirrored snapshot; every field is optional. */
@@ -905,6 +996,7 @@ export interface BookmarksChange {
   tags?: PlacesTag[];
   defaultFolderGuid?: string;
   viewMode?: BookmarksViewMode;
+  listColumns?: BookmarksListColumn[];
   sort?: BookmarksSort;
   /** Replaces the entries of these URLs; one with no visit count and no date is dropped. */
   visits?: BookmarkVisit[];
@@ -912,6 +1004,7 @@ export interface BookmarksChange {
   undo?: BookmarksUndoState;
   /** Requests whose nodes this delta (or an earlier one) added. */
   created?: BookmarksCreated[];
+  clipboard?: BookmarksClipboard;
 }
 
 /** A pinned-panel entry. Identity is `(workspaceId, tabId)` while the
@@ -1240,6 +1333,9 @@ export type Event =
   | { type: 'bookmarks/favicons'; entries: BookmarkFavicon[] }
   /** The answer to `bookmarks/prepareOpen`, to the window that asked. */
   | { type: 'bookmarks/openPrepared'; prepared: BookmarksOpenPrepared }
+  /** The answer to a file action (export, import, backup, restore, list of backups). Sent to the
+   * regular windows; the one that asked matches `requestId`. */
+  | { type: 'bookmarks/fileResult'; result: BookmarksFileResult }
   | {
       type: 'externalMerge/sources';
       requestId: string;

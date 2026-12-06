@@ -129,6 +129,16 @@ describe('a regular window', () => {
     });
   });
 
+  it('opens a background tab without selecting it', async () => {
+    const { ctx } = await setup(REGULAR_WINDOW);
+
+    handle({ type: 'bookmarks/open', guid: GAMMA, where: 'tab', background: true }, ctx);
+
+    await vi.waitFor(() => expect(browser.tabs.create).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(browser.tabs.update).not.toHaveBeenCalledWith(expect.anything(), { active: true });
+  });
+
   it('opens a bookmark as a new tab through tab/openUrl', async () => {
     const { ctx } = await setup(REGULAR_WINDOW);
 
@@ -219,6 +229,21 @@ describe('a regular window', () => {
       {
         type: 'bookmarks/openPrepared',
         prepared: expect.objectContaining({ requestId: 'request00001', count: 2, warnAbove: 15 }),
+      },
+    ]);
+  });
+
+  it('answers file actions to the window that asked', async () => {
+    const { ctx, sendAudience } = await setup(REGULAR_WINDOW);
+
+    handle({ type: 'bookmarks/exportHtml', requestId: 'request00002' }, ctx);
+
+    await vi.waitFor(() => expect(sendAudience).toHaveBeenCalledTimes(1));
+    expect(sendAudience.mock.calls[0]).toEqual([
+      'regular',
+      {
+        type: 'bookmarks/fileResult',
+        result: { requestId: 'request00002', operation: 'exportHtml', outcome: 'done' },
       },
     ]);
   });

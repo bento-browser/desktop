@@ -146,7 +146,6 @@ const FUNCTIONS = [
   'showBookmarksView',
   'hideBookmarksView',
   'toggleBookmarksView',
-  'openLibraryFromBookmarksView',
   'isOverlayAboveBookmarksViewShown',
   'shownBrowsers',
   'isTabDialogShowing',
@@ -271,7 +270,6 @@ const CONSTANTS = [
   'MERGE_PALETTE_CLOSE_PREFIX',
   'BOOKMARKS_OPEN_PREFIX',
   'BOOKMARKS_CLOSE_PREFIX',
-  'LIBRARY_OPEN_PREFIX',
   'BOOKMARK_GUID_PATTERN',
   'BOOKMARKS_VIEW_ATTR',
   'BOOKMARKS_TOOLBAR_ATTR',
@@ -620,15 +618,10 @@ function makeWorld({
     }
   }
   const firefoxBookmarkPage = [];
-  /** What Firefox's showPlacesOrganizer was asked to select, in order. */
-  const organizerOpens = [];
   const placesCommandHook = {
     bookmarkPage(...args) {
       firefoxBookmarkPage.push(args);
       return 'firefox';
-    },
-    showPlacesOrganizer(item) {
-      organizerOpens.push(item);
     },
   };
   // The tab that is selected: opening a tab from a view selects another one.
@@ -983,7 +976,6 @@ function makeWorld({
     /** Firefox's own PlacesCommandHook, and what it was called with. */
     placesCommandHook,
     firefoxBookmarkPage,
-    organizerOpens,
     /** The mutation observers the mount made, and a change reported to all of them. */
     mutationObservers,
     mutate: () => mutationObservers.filter((o) => !o.disconnected).forEach((o) => o.callback([], o)),
@@ -2261,49 +2253,6 @@ test('only the sidebar, the command palette and the view itself speak for the Bo
   world.titleChanged('bento-merge-palette-frame', 'BENTO_OPEN_BOOKMARKS_1');
   assert.equal(world.isShown('bookmarks'), false);
   assert.equal(world.overlays.hasPendingOpen('bookmarks'), false);
-});
-
-test("the view's Library item closes it and opens Firefox's Library on All Bookmarks; only the view can ask", () => {
-  const world = popupWorld();
-  world.ready('bookmarks');
-  world.overlays.ensure('bookmarks-popup', 'idle');
-  world.titleChanged('bento-shell-frame', 'BENTO_OPEN_BOOKMARKS_1792650000000');
-  assert.equal(hasBookmarksAttr(world), true);
-
-  // The palettes and the popup do not speak for the Library.
-  for (const frame of [
-    'bento-palette-frame',
-    'bento-merge-palette-frame',
-    'bento-bookmarks-popup-frame',
-  ]) {
-    world.titleChanged(frame, 'BENTO_OPEN_LIBRARY_1792650000001');
-  }
-  assert.deepEqual(world.organizerOpens, []);
-  assert.equal(hasBookmarksAttr(world), true, 'the view is still open');
-
-  world.titleChanged('bento-bookmarks-frame', 'BENTO_OPEN_LIBRARY_1792650000002');
-  assert.equal(hasBookmarksAttr(world), false, 'the chrome comes back at once, as for a close');
-  assert.equal(world.bookmarksHides().length, 1, 'the document is told to hide');
-  assert.deepEqual(world.organizerOpens, ['AllBookmarks']);
-  world.advance(1000);
-  assert.equal(world.isShown('bookmarks'), false);
-
-  // Firefox's Library is not the manager's to withhold: a document that asks while the manager is
-  // off (a title already on its way) still gets it.
-  world.applyChromeBookmarksEnabled(false);
-  world.titleChanged('bento-bookmarks-frame', 'BENTO_OPEN_LIBRARY_1792650000003');
-  assert.deepEqual(world.organizerOpens, ['AllBookmarks', 'AllBookmarks']);
-});
-
-test('a failing showPlacesOrganizer still leaves the view closed', () => {
-  const world = bookmarksWorld();
-  world.titleChanged('bento-shell-frame', 'BENTO_OPEN_BOOKMARKS_1792650000000');
-  world.placesCommandHook.showPlacesOrganizer = () => {
-    throw new Error('no window');
-  };
-  world.titleChanged('bento-bookmarks-frame', 'BENTO_OPEN_LIBRARY_1792650000001');
-  assert.equal(hasBookmarksAttr(world), false);
-  assert.deepEqual(world.events.errors, []);
 });
 
 test('a private window refuses the Bookmarks view and keeps the stock Library key', () => {

@@ -157,6 +157,7 @@ const VALID: { [T in ActionType]: ActionOf<T> } = {
   'bookmarks/prepareOpen': { type: 'bookmarks/prepareOpen', requestId: GUID_A, guids: [GUID_B] },
   'bookmarks/setDefaultFolder': { type: 'bookmarks/setDefaultFolder', guid: 'unfiled_____' },
   'bookmarks/setViewMode': { type: 'bookmarks/setViewMode', mode: 'list' },
+  'bookmarks/setListColumns': { type: 'bookmarks/setListColumns', columns: ['address', 'tags'] },
   'bookmarks/open': { type: 'bookmarks/open', guid: GUID_A, where: 'panel' },
   'bookmarks/openAll': { type: 'bookmarks/openAll', parentGuid: GUID_A, where: 'tab' },
   'bookmarks/saveTabs': {
@@ -170,6 +171,26 @@ const VALID: { [T in ActionType]: ActionOf<T> } = {
     type: 'bookmarks/favicons/request',
     urls: ['https://example.com/', 'ftp://example.com/'],
   },
+  'bookmarks/copy': { type: 'bookmarks/copy', guids: [GUID_A, GUID_B] },
+  'bookmarks/cut': { type: 'bookmarks/cut', guids: [GUID_A] },
+  'bookmarks/paste': {
+    type: 'bookmarks/paste',
+    parentGuid: 'toolbar_____',
+    index: 2,
+    requestId: GUID_A,
+  },
+  'bookmarks/clipboard/refresh': { type: 'bookmarks/clipboard/refresh' },
+  'bookmarks/exportHtml': { type: 'bookmarks/exportHtml', requestId: GUID_A },
+  'bookmarks/importHtml': { type: 'bookmarks/importHtml', requestId: GUID_A },
+  'bookmarks/backup': { type: 'bookmarks/backup', requestId: GUID_A },
+  'bookmarks/restoreBackup': {
+    type: 'bookmarks/restoreBackup',
+    requestId: GUID_A,
+    confirmed: true,
+    backup: 'bookmarks-2026-12-01_42_abcDEF-_1234567890abcdef+12=.jsonlz4',
+  },
+  'bookmarks/listBackups': { type: 'bookmarks/listBackups', requestId: GUID_A },
+  'bookmarks/importFromBrowser': { type: 'bookmarks/importFromBrowser' },
   'externalMerge/requestSources': { type: 'externalMerge/requestSources', requestId: 'r-1' },
   'externalMerge/merge': {
     type: 'externalMerge/merge',
@@ -521,6 +542,9 @@ describe('parseWireAction: malformed messages', () => {
     expect(parse({ type: 'bookmarks/openAll', where: 'tab' })).toBeNull(); // neither
     expect(parse(withFields('bookmarks/openAll', { parentGuid: undefined }))).toBeNull();
     expect(parse(withFields('bookmarks/setViewMode', { mode: 'columns' }))).toBeNull();
+    expect(parse(withFields('bookmarks/setListColumns', { columns: ['name'] }))).toBeNull();
+    expect(parse(withFields('bookmarks/open', { background: true }))).not.toBeNull();
+    expect(parse(withFields('bookmarks/open', { background: false }))).toBeNull();
     expect(parse(withFields('bookmarks/saveTabs', { tabIds: [1, -1] }))).toBeNull();
     expect(parse(withFields('bookmarks/saveTabs', { index: undefined }))).toBeNull();
     expect(
@@ -534,6 +558,24 @@ describe('parseWireAction: malformed messages', () => {
     expect(parse(withFields('bookmarks/favicons/request', { urls: urls(64) }))).not.toBeNull();
     expect(parse(withFields('bookmarks/favicons/request', { urls: urls(65) }))).toBeNull();
     expect(parse(withFields('bookmarks/requestSnapshot', { force: true }))).toBeNull();
+
+    // Clipboard: GUID lists capped like remove; paste appends with a null index.
+    expect(parse(withFields('bookmarks/copy', { guids: many(5_001) }))).toBeNull();
+    expect(parse(withFields('bookmarks/cut', { guids: ['bad'] }))).toBeNull();
+    expect(parse(withFields('bookmarks/paste', { index: null }))).not.toBeNull();
+    expect(parse(withFields('bookmarks/paste', { index: -1 }))).toBeNull();
+
+    // A restore replaces every bookmark: refused unless confirmed is exactly true, and a backup
+    // is a file name, never a path.
+    const restore = VALID['bookmarks/restoreBackup'];
+    expect(parse({ ...restore, backup: undefined })).not.toBeNull();
+    for (const confirmed of [false, 'true', 1, undefined]) {
+      expect(parse({ ...restore, confirmed })).toBeNull();
+    }
+    for (const backup of ['../places.sqlite', '/tmp/a.json', '.hidden.json', '', 'a b.json']) {
+      expect(parse({ ...restore, backup })).toBeNull();
+    }
+    expect(parse(withFields('bookmarks/exportHtml', { requestId: 'r-1' }))).toBeNull();
   });
 
   it('validates settings patches, workspace changes, move targets, and advanced keys', () => {
