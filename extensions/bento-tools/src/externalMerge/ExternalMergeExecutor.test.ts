@@ -724,6 +724,76 @@ describe('executeExternalMerge', () => {
     ]);
   });
 
+  it('logs an icon lookup that throws without failing the merge', async () => {
+    // A WebExtension argument error throws synchronously; a failed lookup rejects. Both are logged.
+    const applyImportedFavicons = vi.fn(() => {
+      throw new Error('Incorrect argument types for bentoExternalSessions.applyImportedFavicons.');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('browser', {
+      tabs: {
+        query: vi.fn(async () => []),
+        create: vi.fn(async () => ({ id: 100 })),
+        update: vi.fn(async (id: number) => ({ id })),
+      },
+      bentoExternalSessions: { applyImportedFavicons },
+    });
+    const ctx = {
+      tabs: {
+        snapshot: vi.fn(() => []),
+        assignWorkspaceEagerly: vi.fn(async () => true),
+        rename: vi.fn(),
+      },
+      workspaces: {
+        snapshot: vi.fn(() => ({ workspaces: [] })),
+        create: vi.fn(() => ({ id: 'imported-workspace', name: 'Chrome', createdAt: 1 })),
+        delete: vi.fn(),
+        activate: vi.fn(() => 'activated'),
+      },
+      panels: { getPanels: vi.fn(() => []) },
+      tabFolders: { create: vi.fn() },
+      sourceWindowId: 7,
+    } as unknown as HandlerContext;
+
+    const summary = await executeExternalMerge(
+      {
+        sourceId: 'chrome-default',
+        kind: 'chrome',
+        browserName: 'Chrome',
+        profileName: 'Default',
+        capturedAt: 1,
+        lastModified: 1,
+        windows: [
+          {
+            id: 'window-1',
+            active: true,
+            groups: [],
+            tabs: [
+              {
+                id: 'tab-1',
+                url: 'https://site1.example/',
+                title: 'Site 1',
+                index: 0,
+                active: false,
+                pinned: false,
+              },
+            ],
+          },
+        ],
+      },
+      ctx,
+    );
+
+    expect(summary).toMatchObject({ tabsOpened: 1, failedTabs: 0 });
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(
+        '[bento-tools] externalMerge: imported tab icons failed:',
+        expect.any(Error),
+      ),
+    );
+    warn.mockRestore();
+  });
+
   it('stops importing after cancellation without rolling back already-created tabs', async () => {
     const controller = new AbortController();
     let nextTabId = 100;

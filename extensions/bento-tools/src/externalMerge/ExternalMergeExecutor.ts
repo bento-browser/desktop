@@ -254,9 +254,12 @@ function startImportedFaviconLookup(
 ): void {
   const api = browser.bentoExternalSessions;
   if (tabs.length === 0 || typeof api?.applyImportedFavicons !== 'function') return;
-  api.applyImportedFavicons(sourceId, tabs).catch((err: unknown) => {
-    console.warn('[bento-tools] externalMerge: imported tab icons failed:', err);
-  });
+  // Through a promise, so a synchronous argument error from the WebExtension layer is caught too.
+  Promise.resolve()
+    .then(() => api.applyImportedFavicons(sourceId, tabs))
+    .catch((err: unknown) => {
+      console.warn('[bento-tools] externalMerge: imported tab icons failed:', err);
+    });
 }
 
 async function createImportedTab(

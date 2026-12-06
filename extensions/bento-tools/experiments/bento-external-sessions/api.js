@@ -47,6 +47,8 @@
   // How long the queries on one icon store may run before they are interrupted.
   const ICON_QUERY_DEADLINE_MS = 10000;
   const ICON_TEMP_PREFIX = 'bento-import-icons';
+  // A temp folder older than this is left over; a younger one may belong to another Bento process.
+  const STALE_ICON_TEMP_MS = 10 * 60 * 1000;
   // The tab icon is drawn at 16 px, so the largest bitmap at or under 32 px (2x) is best; a
   // source with only larger ones gives its smallest.
   const PREFERRED_ICON_PX = 32;
@@ -968,8 +970,9 @@
     return icons;
   }
 
-  // Temp folders of icon lookups still running; any other ICON_TEMP_PREFIX folder is left over
-  // from an earlier run that did not finish (a crash or a quit mid-copy).
+  // Temp folders of icon lookups this process is running. Another ICON_TEMP_PREFIX folder older
+  // than STALE_ICON_TEMP_MS is left over from a run that did not finish (a crash or a quit
+  // mid-copy); a younger one may be another Bento instance's lookup, so it is kept.
   const activeIconTempDirs = new Set();
 
   async function removeStaleIconTempDirs() {
@@ -978,6 +981,8 @@
         if (!filename(child).startsWith(ICON_TEMP_PREFIX) || activeIconTempDirs.has(child)) {
           continue;
         }
+        const stat = await statPath(child);
+        if (!stat || now() - mtimeMs(stat) < STALE_ICON_TEMP_MS) continue;
         await IOUtils.remove(child, { recursive: true, ignoreAbsent: true }).catch(() => {});
       }
     } catch {
@@ -1004,12 +1009,12 @@
     return files;
   }
 
-  // Runs `run(db)` on a private, read-only copy of an SQLite file (and its -wal or -journal), never
-  // on the source: the other browser may hold it open with exclusive locks (Chrome does), and
+  // Runs `run(query)` on a private copy of an SQLite file (and its -wal or -journal), never on the
+  // source: the other browser may hold it open with exclusive locks (Chrome does), and
   // opening Firefox's WAL database in place would write -shm and -wal files into its profile. The
   // source is skipped unless every table in `tables` is a real table (a view could run any query),
-  // and its queries are interrupted after ICON_QUERY_DEADLINE_MS. A failure is logged and leaves
-  // whatever `run` had already collected.
+  // and its queries are interrupted after ICON_QUERY_DEADLINE_MS (`query` refuses to start another
+  // after that). A failure is logged and leaves whatever `run` had already collected.
   async function withIconDatabase(path, tables, run) {
     let dir = null;
     try {
@@ -1021,24 +1026,29 @@
       activeIconTempDirs.add(dir);
       const copy = PathUtils.join(dir, 'icons.sqlite');
       for (const suffix of files) await IOUtils.copy(path + suffix, copy + suffix);
-      // Without a -wal file a read-only connection reads the WAL database as a rollback one;
-      // with one, SQLite opens the copied -wal and creates the -shm beside it in the temp folder.
-      const db = await Sqlite.openConnection({ path: copy, readOnly: true });
+      // Read-write, since the copy is private: a copied hot -journal must be rolled back
+      // (read-only fails with SQLITE_READONLY_ROLLBACK), and a WAL database gets its -wal and
+      // -shm created or replayed in the temp folder. Only SELECTs run on it.
+      const db = await Sqlite.openConnection({ path: copy });
+      const state = { timedOut: false };
+      const query = (sql, values, trailing, onRow) =>
+        queryByText(db, state, sql, values, trailing, onRow);
       let timer = null;
       try {
         const work = (async () => {
           const found = await db.execute(
-            `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (${tables
+            `SELECT name FROM sqlite_master WHERE type = 'table' AND sql LIKE 'CREATE TABLE%' AND name IN (${tables
               .map(() => '?')
               .join(', ')})`,
             tables,
           );
           if (found.length !== tables.length) return;
-          await run(db);
+          await run(query);
         })();
         work.catch(() => {});
         const deadline = new Promise((_, reject) => {
           timer = setTimeout(() => {
+            state.timedOut = true;
             try {
               db.interrupt();
             } catch {
@@ -1064,8 +1074,11 @@
 
   // Runs `sql` once per chunk of `values`, with the chunk's placeholders in place of `?list`
   // followed by `trailing`, handing each row to `onRow` as it arrives instead of buffering them.
-  async function queryByText(db, sql, values, trailing, onRow) {
+  // It stops before the next chunk once the deadline has passed: an interrupt that lands between
+  // two statements would not stop the next one.
+  async function queryByText(db, state, sql, values, trailing, onRow) {
     for (let i = 0; i < values.length; i += ICON_QUERY_CHUNK) {
+      if (state.timedOut) throw new Error('icon store query timed out');
       const chunk = values.slice(i, i + ICON_QUERY_CHUNK);
       const list = chunk.map(() => '?').join(', ');
       await db.execute(sql.replace('?list', list), [...chunk, ...trailing], onRow);
@@ -1079,9 +1092,8 @@
     await withIconDatabase(
       PathUtils.join(descriptor.profilePath, 'Favicons'),
       ['icon_mapping', 'favicon_bitmaps'],
-      (db) =>
-        queryByText(
-          db,
+      (query) =>
+        query(
           'SELECT m.page_url AS page_url, b.width AS width, b.image_data AS data ' +
             'FROM icon_mapping m JOIN favicon_bitmaps b ON b.icon_id = m.icon_id ' +
             'WHERE m.page_url IN (?list) AND length(b.image_data) BETWEEN 1 AND ?',
@@ -1142,10 +1154,9 @@
     await withIconDatabase(
       PathUtils.join(descriptor.profilePath, 'favicons.sqlite'),
       ['moz_pages_w_icons', 'moz_icons_to_pages', 'moz_icons'],
-      async (db) => {
+      async (query) => {
         const pageKeys = [...new Set(remaining.flatMap((url) => [url, withoutFragment(url)]))];
-        await queryByText(
-          db,
+        await query(
           'SELECT p.page_url AS page_url, i.width AS width, i.data AS data ' +
             'FROM moz_pages_w_icons p JOIN moz_icons_to_pages ip ON ip.page_id = p.id ' +
             'JOIN moz_icons i ON i.id = ip.icon_id ' +
@@ -1161,8 +1172,7 @@
               .filter(Boolean),
           ),
         ];
-        await queryByText(
-          db,
+        await query(
           'SELECT icon_url, width, data FROM moz_icons ' +
             'WHERE icon_url IN (?list) AND length(data) BETWEEN 1 AND ?',
           iconKeys,
@@ -1210,8 +1220,8 @@
   }
 
   // sourceId -> the session icons of the last snapshot a merge read (readSnapshot without
-  // forPreview), kept apart from the descriptor so a listCandidates in between does not lose
-  // them. applyImportedFavicons takes and drops the entry.
+  // forPreview; it holds only that one source), kept apart from the descriptor so a
+  // listCandidates in between does not lose them. applyImportedFavicons takes and drops the entry.
   const mergeSessionIcons = new Map();
 
   global.bentoExternalSessions = class extends ExtensionAPI {
@@ -1261,6 +1271,9 @@
                 }
                 // Icons are extra: a failure here costs them, not this snapshot.
                 if (!options?.forPreview) {
+                  // Only the latest merge's map is kept, so one that never reached
+                  // applyImportedFavicons (cancelled, failed, no tabs) leaves nothing behind.
+                  mergeSessionIcons.clear();
                   try {
                     mergeSessionIcons.set(sourceId, collectSessionIcons(json));
                   } catch {

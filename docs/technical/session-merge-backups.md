@@ -391,13 +391,16 @@ browser's files. Nothing is fetched and no page loads.
   not by `normalizeExternalUrl`), and after the creation loop, on the cancel path
   too, starts one `browser.bentoExternalSessions.applyImportedFavicons(sourceId,
   tabs)` call without awaiting it. Cancellation, `finalizing`, `complete` and the
-  protocol handler's in-flight guard never wait for the lookup; a missing method
-  or a rejection is logged. Icons can therefore appear just after the merge card
+  protocol handler's in-flight guard never wait for the lookup. The call is made
+  inside a promise chain, so a missing method, a synchronous WebExtension argument
+  error or a rejection is logged. Icons can therefore appear just after the merge card
   reports the result.
 - Session icons: the merge's own `readSnapshot(sourceId)` keeps the session's
   URL-to-`image` map (at most 5000 entries) in `mergeSessionIcons`, keyed by
   source and separate from the descriptor, so a `listCandidates` in between does
-  not lose it; `applyImportedFavicons` takes and drops the entry. The picker's
+  not lose it; `applyImportedFavicons` takes and drops the entry, and each merge
+  read clears the map first, so a merge that never gets that far (cancelled,
+  failed, no tabs) leaves at most one source's map behind. The picker's
   listing reads with `{ forPreview: true }` (`loadExternalMergeSources`) and
   collects nothing. The map is built after the snapshot parsed, outside the
   `try` whose `catch` falls back to an older snapshot, so an icon failure never
@@ -405,18 +408,23 @@ browser's files. Nothing is fetched and no page loads.
   out.
 - Reader (`experiments/bento-external-sessions/api.js`, `withIconDatabase`): one
   lookup per merge, which first removes `bento-import-icons*` temp folders left
-  by an earlier run that did not finish (not ones a running lookup holds). The
+  by an earlier run that did not finish: ones older than 10 minutes that this
+  process is not using (a younger one may be another Bento instance's). The
   store and whichever of its `-wal` and `-journal` exist must all be regular
   files, at most 256 MB together; they are copied into a new temp folder, the
-  copy is opened `readOnly` with `Sqlite.openConnection` (with no `-wal` SQLite
-  reads a WAL database as a rollback one; with one, it opens the copied `-wal`
-  and creates `-shm` in the temp folder), and the source is skipped unless
-  `sqlite_master` lists every queried name as a `table` (a view could run any
-  query). Queries use chunked `IN (...)` lists of URLs, keep only blobs of 1 byte
+  copy is opened read-write with `Sqlite.openConnection` (it is private, and only
+  SELECTs run on it), and the source is skipped unless `sqlite_master` lists every
+  queried name as a `table` whose SQL starts `CREATE TABLE` (a view or virtual
+  table could run any query). Pitfall: do not open the copy `readOnly`. A copied
+  hot `-journal` (Chrome mid-write) must be rolled back, and a read-only pager
+  fails with `SQLITE_READONLY_ROLLBACK` instead, so the merge would get no
+  Chromium icons. For a WAL database SQLite opens the copied `-wal`, or creates
+  `-wal` and `-shm` in the temp folder when there is none (`lockBtree`). Queries use chunked `IN (...)` lists of URLs, keep only blobs of 1 byte
   to 32 KB in SQL (`length(...) BETWEEN 1 AND ?`), and stream rows through
   `onRow` into a collector that holds one icon per key and reads a row's blob
   only when its size beats the kept one. After 10 s the queries are interrupted
-  (`db.interrupt()`); the connection is then closed and the folder removed in
+  (`db.interrupt()`) and no further chunk starts (an interrupt that lands
+  between two statements would not stop the next); the connection is then closed and the folder removed in
   `finally`. Any failure is logged and keeps what was found so far, so a Firefox
   source still gets its session icons when `favicons.sqlite` is unreadable.
 - Sources: Chromium browsers read the profile's `Favicons`

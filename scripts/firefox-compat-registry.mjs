@@ -3234,7 +3234,7 @@ export const MEMBERS = [
     how: 'calls',
     probe: 'E',
     sites: ['extensions/bento-tools/experiments/bento-external-sessions/api.js#SQLITE_URL'],
-    use: "Opens the session merge's private copy of a source browser's icon database read-only (resource://gre/modules/Sqlite.sys.mjs, export Sqlite), runs its SELECTs with positional parameters and an onRow callback so rows are not buffered, interrupts them at a deadline (interrupt) and closes the connection; a BLOB column comes back as an array of byte values.",
+    use: "Opens the session merge's private copy of a source browser's icon database (resource://gre/modules/Sqlite.sys.mjs, export Sqlite; read-write, because a read-only pager fails with SQLITE_READONLY_ROLLBACK on a copied hot journal), runs its SELECTs with positional parameters and an onRow callback so rows are not buffered, interrupts them at a deadline (interrupt) and closes the connection; a BLOB column comes back as an array of byte values.",
     at: [FF.sqlite, '^function openConnection\\(options\\) \\{', 1408],
     reg: ['toolkit/modules/moz.build', '"Sqlite\\.sys\\.mjs",'],
   },

@@ -16,7 +16,12 @@ const base64 = (bytes: number[]) => btoa(String.fromCharCode(...bytes));
 const pngUrl = (marker: number) => `data:image/png;base64,${base64(png(marker))}`;
 
 type Row = Record<string, unknown>;
-type FakeEntry = { type: 'directory' | 'regular'; size?: number; json?: unknown };
+type FakeEntry = {
+  type: 'directory' | 'regular';
+  size?: number;
+  json?: unknown;
+  lastModified?: number;
+};
 
 interface FakeTab {
   linkedPanel: string;
@@ -38,7 +43,7 @@ function setup() {
     stat: async (path: string) => {
       const entry = files.get(path);
       if (!entry) throw new Error('not found');
-      return { type: entry.type, size: entry.size, lastModified: 1 };
+      return { type: entry.type, size: entry.size, lastModified: entry.lastModified ?? 1 };
     },
     getChildren: async (path: string) => [...files.keys()].filter((p) => parentOf(p) === path),
     read: async () => new Uint8Array([1, 2, 3]),
@@ -64,7 +69,7 @@ function setup() {
     'moz_icons_to_pages',
     'moz_icons',
   ]);
-  const opened: { path: string; readOnly?: boolean }[] = [];
+  const opened: { path: string }[] = [];
   const db = {
     close: vi.fn(async () => undefined),
     interrupt: vi.fn(),
@@ -95,7 +100,7 @@ function setup() {
     },
   };
   const Sqlite = {
-    openConnection: vi.fn(async (options: { path: string; readOnly?: boolean }) => {
+    openConnection: vi.fn(async (options: { path: string }) => {
       opened.push(options);
       return db;
     }),
@@ -193,6 +198,7 @@ function setup() {
 
   return {
     api,
+    files,
     dir,
     file,
     rows,
@@ -242,6 +248,11 @@ describe('bentoExternalSessions.applyImportedFavicons', () => {
   it('Chrome: takes the 32 px bitmap, else the smallest larger one, from a read-only copy', async () => {
     chromeProfile();
     env.dir(`${TEMP}/bento-import-icons-old`); // left by an earlier run that crashed
+    // Just made, perhaps by another Bento instance's lookup: kept.
+    env.files.set(`${TEMP}/bento-import-icons-recent`, {
+      type: 'directory',
+      lastModified: Date.now(),
+    });
     env.dir(`${TEMP}/unrelated`);
     env.rows.chrome.push(
       { page_url: 'https://a.example/', width: 16, data: png(16) },
@@ -280,10 +291,8 @@ describe('bentoExternalSessions.applyImportedFavicons', () => {
     });
     expect(env.Sqlite.openConnection).toHaveBeenCalledTimes(1);
     expect(env.copies).toEqual([[`${CHROME_PROFILE}/Favicons`, env.opened[0]!.path]]);
-    expect(env.opened[0]).toEqual({
-      path: `${TEMP}/bento-import-icons-1/icons.sqlite`,
-      readOnly: true,
-    });
+    // Read-write: the copy is private, and a copied hot -journal needs a rollback.
+    expect(env.opened[0]).toEqual({ path: `${TEMP}/bento-import-icons-1/icons.sqlite` });
     expect(env.db.close).toHaveBeenCalledTimes(1);
     expect(env.removed).toEqual([`${TEMP}/bento-import-icons-old`, `${TEMP}/bento-import-icons-1`]);
   });
