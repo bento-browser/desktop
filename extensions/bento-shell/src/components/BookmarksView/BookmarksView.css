@@ -206,6 +206,22 @@ html[data-bento-document='bookmarks'] #root {
     gap: var(--muxui-semantic-layout-control-content-gap);
   }
 
+  /* An entry with a second line (why it is disabled): the line wraps to the menu's width and does
+     not widen it. */
+  .bento-bookmarks__menu-text {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+  }
+
+  .bento-bookmarks__menu-hint {
+    display: block;
+    inline-size: 0;
+    min-inline-size: 100%;
+    white-space: normal;
+  }
+
   /* The point a right-click menu opens at (ContextMenu.tsx): an empty box placed by the view. */
   .bento-bookmarks__context-anchor {
     position: absolute;
@@ -332,11 +348,21 @@ html[data-bento-document='bookmarks'] #root {
     flex-direction: column;
   }
 
+  /* The list's column tracks (listColumns.ts writes the template from them). A narrow window
+     narrows a column to nothing here, whichever columns are shown. */
   .bento-bookmarks__content {
     display: flex;
     min-height: 0;
     flex: 1 1 auto;
     flex-direction: column;
+    --bm-track-name: var(--bento-bookmarks-col-name);
+    --bm-track-address: var(--bento-bookmarks-col-address);
+    --bm-track-tags: var(--bento-bookmarks-col-tags);
+    --bm-track-visitDate: var(--bento-bookmarks-col-date);
+    --bm-track-visitCount: var(--bento-bookmarks-col-count);
+    --bm-track-dateAdded: var(--bento-bookmarks-col-date);
+    --bm-track-lastModified: var(--bento-bookmarks-col-date);
+    --bm-track-folder: var(--bento-bookmarks-col-folder);
   }
 
   .bento-bookmarks__nodes {
@@ -393,21 +419,49 @@ html[data-bento-document='bookmarks'] #root {
     gap: var(--muxui-semantic-layout-inset-small);
   }
 
+  /* Head and rows share the template (inline, from listColumns.ts). The space between columns is
+     each cell's own start padding rather than a grid gap, so a column narrowed to nothing leaves
+     no gap behind. */
   .bento-bookmarks__list-head,
   .bento-bookmarks__node[data-layout='list'] {
     display: grid;
     box-sizing: border-box;
-    grid-template-columns: var(--bento-bookmarks-list-columns);
     align-items: center;
-    gap: var(--muxui-semantic-layout-inset-small);
+    column-gap: 0;
     padding-inline: var(--muxui-semantic-layout-inset-medium);
   }
 
+  /* The rows sit inside the list's own inline padding, so the head starts as far in. */
   .bento-bookmarks__list-head {
+    position: relative;
     flex: none;
     min-height: var(--bento-bookmarks-row-min-height);
-    padding-inline-end: calc(var(--muxui-semantic-layout-inset-medium) + var(--muxui-semantic-layout-inset-small));
+    padding-inline: calc(var(--muxui-semantic-layout-inset-medium) + var(--muxui-semantic-layout-inset-small));
     border-block-end: var(--bento-border-hairline) solid var(--muxui-semantic-border-default);
+  }
+
+  .bento-bookmarks__list-head > .bento-bookmarks__cell {
+    display: flex;
+    align-items: center;
+  }
+
+  /* The last heading stops short of the columns button that floats over the head's end. */
+  .bento-bookmarks__list-head > .bento-bookmarks__cell:nth-last-child(2) {
+    padding-inline-end: var(--muxui-control-size-sm);
+  }
+
+  .bento-bookmarks__column-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .bento-bookmarks__columns-menu {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: var(--muxui-semantic-layout-dense-gap);
+    margin-block: auto;
   }
 
   /* ---- Tiles, rows, separators ---------------------------------------------------------- */
@@ -453,6 +507,11 @@ html[data-bento-document='bookmarks'] #root {
 
   .bento-bookmarks__node[data-dragging] {
     opacity: var(--bento-bookmarks-dragging-opacity);
+  }
+
+  .bento-bookmarks__node[data-cut],
+  .bento-bookmarks__tree-row[data-cut] {
+    opacity: var(--bento-bookmarks-cut-opacity);
   }
 
   .bento-bookmarks__node[data-readonly] > :not(.bento-bookmarks__editor) {
@@ -518,13 +577,23 @@ html[data-bento-document='bookmarks'] #root {
 
   /* ---- Tags ----------------------------------------------------------------------------- */
 
-  /* A tile's or row's tags: at most two (a dot and a name each), then "+N", on one line. The
-     second gives way first, down to its dot; then the first one's name truncates. */
+  /* A tile's or row's tags: at most two (a dot and a name each), then "+N", on one line one text
+     line tall. The second tag and its "+N" (the rest) take the room the first leaves, down to
+     --bento-bookmarks-tag-rest-min; with less, the rest wraps onto a second line the box clips,
+     and the fuller "+N" (the fallback, which counts the second tag too) shows instead: it sits in
+     the rest, lifted one line up to the end of the first line, where it is clipped while the rest
+     is on that line. The first tag's name truncates to leave the fallback its room. */
   .bento-bookmarks__tags {
+    position: relative;
     display: flex;
     min-width: 0;
+    height: 1lh;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--muxui-semantic-layout-inset-small);
+    column-gap: var(--muxui-semantic-layout-inset-small);
+    overflow: clip;
+    font-size: var(--muxui-semantic-typography-text-xs-font-size);
+    line-height: var(--muxui-semantic-typography-text-line-height);
   }
 
   .bento-bookmarks__tag {
@@ -536,10 +605,17 @@ html[data-bento-document='bookmarks'] #root {
     overflow: hidden;
   }
 
-  /* The first keeps room for the second's dot. */
-  .bento-bookmarks__tag:first-child:has(+ .bento-bookmarks__tag) {
-    flex-shrink: 0;
-    max-width: calc(100% - var(--bento-bookmarks-tag-dot-size) - var(--muxui-semantic-layout-inset-small));
+  .bento-bookmarks__tag:first-child:has(+ .bento-bookmarks__tag-rest) {
+    max-width: calc(100% - var(--bento-bookmarks-tag-more-room));
+  }
+
+  .bento-bookmarks__tag-rest {
+    display: flex;
+    min-width: 0;
+    max-width: max-content;
+    flex: 1 1 var(--bento-bookmarks-tag-rest-min);
+    align-items: center;
+    gap: var(--muxui-semantic-layout-inset-small);
   }
 
   .bento-bookmarks__tag-label {
@@ -549,6 +625,12 @@ html[data-bento-document='bookmarks'] #root {
   .bento-bookmarks__tags-more {
     flex: none;
     font-variant-numeric: tabular-nums;
+  }
+
+  .bento-bookmarks__tags-fallback {
+    position: absolute;
+    inset-inline-end: 0;
+    transform: translateY(-100%);
   }
 
   /* A tag's dot outside a TagGroup: a tile's or row's tags and the tag rail. The colour is Mux's
@@ -599,7 +681,12 @@ html[data-bento-document='bookmarks'] #root {
   }
 
   .bento-bookmarks__cell {
+    box-sizing: border-box;
     min-width: 0;
+  }
+
+  .bento-bookmarks__cell:not([data-column='name']) {
+    padding-inline-start: var(--muxui-semantic-layout-inset-small);
   }
 
   .bento-bookmarks__cell--name {
@@ -1067,9 +1154,14 @@ html[data-bento-document='bookmarks'] #root {
     position: absolute;
     z-index: 5;
     inset-block-end: var(--muxui-semantic-layout-viewport-inset);
-    inset-inline-start: var(--muxui-semantic-layout-viewport-inset);
+    /* Beside the folder tree, so a toast never covers its "..." menu, where file actions start. */
+    inset-inline-start: calc(
+      var(--bento-bookmarks-tree-width) + var(--muxui-semantic-layout-viewport-inset)
+    );
     display: flex;
-    max-width: calc(100% - (var(--muxui-semantic-layout-viewport-inset) * 2));
+    max-width: calc(
+      100% - var(--bento-bookmarks-tree-width) - (var(--muxui-semantic-layout-viewport-inset) * 2)
+    );
     flex-direction: column;
     gap: var(--muxui-semantic-layout-inset-small);
     pointer-events: none;
@@ -1130,6 +1222,79 @@ html[data-bento-document='bookmarks'] #root {
     .bento-bookmarks__toast[data-exiting] {
       animation: none;
     }
+  }
+
+  /* ---- A question -------------------------------------------------------------------- */
+
+  /* ConfirmBar.tsx: the toast's surface, centred at the foot of the view, above the toasts. */
+  .bento-bookmarks__confirm-layer {
+    position: absolute;
+    z-index: 6;
+    inset-block-end: var(--muxui-semantic-layout-viewport-inset);
+    inset-inline: 0;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+  }
+
+  .bento-bookmarks__confirm {
+    width: auto;
+    max-width: calc(100% - (var(--muxui-semantic-layout-viewport-inset) * 2));
+  }
+
+  /* ---- Folder picker ------------------------------------------------------------------- */
+
+  /* The picker's trigger: an unseen box where the Move… button or the right-click menu was. */
+  .bento-bookmarks__picker-anchor.muxui-button {
+    position: absolute;
+    min-block-size: 0;
+    min-inline-size: 0;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Mux paints an unscoped Popover on its strong (inverted) surface; the picker is a floating
+     layer of the view, so it takes the raised surface the menus have (as the save popover does). */
+  .muxui-popover.bento-bookmarks__picker-popover {
+    border: var(--bento-border-hairline) solid var(--muxui-semantic-border-default);
+    background-color: var(--muxui-semantic-surface-raised);
+    color: var(--muxui-semantic-content-default);
+    --muxui-field-bg: var(--bento-bookmarks-field-fill);
+  }
+
+  .bento-bookmarks__picker {
+    display: flex;
+    box-sizing: border-box;
+    width: var(--bento-bookmarks-picker-width);
+    flex-direction: column;
+    gap: var(--muxui-semantic-layout-inset-small);
+    padding: var(--muxui-semantic-layout-inset-small);
+  }
+
+  .bento-bookmarks__picker-tree {
+    max-height: var(--bento-bookmarks-picker-tree-height);
+    overflow-y: auto;
+  }
+
+  .bento-bookmarks__picker-label {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: var(--muxui-semantic-layout-control-content-gap);
+    font-size: var(--muxui-semantic-typography-small-size);
+  }
+
+  .bento-bookmarks__picker-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .bento-bookmarks__picker-spacer {
+    flex: 1 1 auto;
   }
 
   /* ---- Narrow windows ------------------------------------------------------------------ */
@@ -1195,27 +1360,37 @@ html[data-bento-document='bookmarks'] #root {
     }
   }
 
+  /* A column narrowed to nothing keeps its cell (so the cells after it stay in their tracks),
+     unseen and without padding. */
   @container bento-bookmarks (max-width: 62.5rem) {
-    .bento-bookmarks__list-head,
-    .bento-bookmarks__node[data-layout='list'] {
-      grid-template-columns: var(--bento-bookmarks-list-columns-no-date);
+    .bento-bookmarks__content {
+      --bm-track-visitDate: 0;
+      --bm-track-visitCount: 0;
+      --bm-track-dateAdded: 0;
+      --bm-track-lastModified: 0;
+      --bm-track-folder: 0;
     }
 
-    .bento-bookmarks__list-head > :nth-child(4),
-    .bento-bookmarks__node[data-layout='list'] > :nth-child(4) {
-      display: none;
+    .bento-bookmarks__cell:is(
+        [data-column='visitDate'],
+        [data-column='visitCount'],
+        [data-column='dateAdded'],
+        [data-column='lastModified'],
+        [data-column='folder']
+      ) {
+      visibility: hidden;
+      padding: 0;
     }
   }
 
   @container bento-bookmarks (max-width: 56rem) {
-    .bento-bookmarks__list-head,
-    .bento-bookmarks__node[data-layout='list'] {
-      grid-template-columns: var(--bento-bookmarks-list-columns-name-tags);
+    .bento-bookmarks__content {
+      --bm-track-address: 0;
     }
 
-    .bento-bookmarks__list-head > :nth-child(2),
-    .bento-bookmarks__node[data-layout='list'] > :nth-child(2) {
-      display: none;
+    .bento-bookmarks__cell[data-column='address'] {
+      visibility: hidden;
+      padding: 0;
     }
   }
 
@@ -1315,6 +1490,59 @@ html[data-bento-document='bookmarks'] #root {
 /* The header's tag filter is a chip: a hairline round the dot, the name and its remove button. */
 .bento-bookmarks__filter .muxui-tag-group__tag {
   box-shadow: inset 0 0 0 var(--bento-border-hairline) var(--muxui-semantic-border-default);
+}
+
+/* A column heading: a ghost button whose text lines up with the column's cells, and truncates. */
+.bento-bookmarks__column-button.muxui-button {
+  min-width: 0;
+  max-width: calc(100% + var(--muxui-semantic-layout-inset-tight));
+  min-block-size: 0;
+  justify-content: flex-start;
+  margin-inline-start: calc(var(--muxui-semantic-layout-inset-tight) * -1);
+  padding-block: var(--muxui-semantic-layout-dense-gap);
+  padding-inline: var(--muxui-semantic-layout-inset-tight);
+  color: var(--muxui-semantic-content-muted);
+  font-size: var(--muxui-semantic-typography-text-xs-font-size);
+  font-weight: inherit;
+}
+
+.bento-bookmarks__column-button .muxui-button__label {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--muxui-semantic-layout-dense-gap);
+  overflow: hidden;
+}
+
+.bento-bookmarks__column-button.muxui-button[data-sorted] {
+  color: var(--muxui-semantic-content-default);
+}
+
+/* The folder picker's tree (FolderPicker.tsx) at the view's density: rows the height of the
+   folder tree's, and a leaf folder's name in line with its siblings' (Mux draws a parent's
+   triangle in the item's ::before and gives a leaf nothing there, so a leaf gets an empty box as
+   wide as the triangle's hit area). */
+.bento-bookmarks__picker-tree .muxui-tree__item-content {
+  min-block-size: var(--bento-bookmarks-row-min-height);
+  padding-block: 0;
+}
+
+.bento-bookmarks__picker-tree .muxui-tree__item-content::before {
+  display: inline-block;
+  flex: none;
+  inline-size: var(--bento-bookmarks-chevron-size);
+  text-align: center;
+}
+
+.bento-bookmarks__picker-tree .muxui-tree__item:not([data-muxui-state-has-child-items]) .muxui-tree__item-content::before {
+  content: '';
+}
+
+/* The folder field's Move…: as small as the text beside it. */
+.bento-bookmarks__move-small.muxui-button {
+  flex: none;
+  min-block-size: 0;
+  padding-block: var(--muxui-semantic-layout-dense-gap);
 }
 
 /* "Save all here" and the like: a quiet ghost button, left aligned. */

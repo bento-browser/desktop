@@ -21,24 +21,47 @@ export const tagItem = (name: string) => ({
   label: name,
 });
 
-/** A tile's or row's tags: at most two, each a dot and a name, then "+N". */
+function InlineTag({ name }: { name: string }) {
+  return (
+    <span className="bento-bookmarks__tag">
+      <TagDot name={name} />
+      <Text variant="body" size="xs" color="muted" truncate className="bento-bookmarks__tag-label">
+        {name}
+      </Text>
+    </span>
+  );
+}
+
+/** A tile's or row's tags: at most two, each a dot and a name, then "+N". When the second one's
+ * name has no room left beside the first, it gives way to "+N" counting it too, rather than shrink
+ * to a lone dot. That is the stylesheet's doing (BookmarksView.css, "Tags"): the second tag and its
+ * count wrap onto a clipped second line, and the fuller count, placed one line above it at the
+ * end, comes into view only then. */
 export function InlineTags({ tags }: { tags: readonly string[] }) {
-  if (tags.length === 0) return null;
+  const [first, second] = tags;
+  if (first === undefined) return null;
   const more = tags.length - INLINE_TAGS;
   return (
     <span className="bento-bookmarks__tags">
-      {tags.slice(0, INLINE_TAGS).map((name) => (
-        <span key={name} className="bento-bookmarks__tag">
-          <TagDot name={name} />
-          <Text variant="body" size="xs" color="muted" truncate className="bento-bookmarks__tag-label">
-            {name}
+      <InlineTag name={first} />
+      {second !== undefined ? (
+        <span className="bento-bookmarks__tag-rest">
+          <InlineTag name={second} />
+          {more > 0 ? (
+            <Text variant="body" size="xs" color="muted" className="bento-bookmarks__tags-more">
+              {`+${more}`}
+            </Text>
+          ) : null}
+          <Text
+            variant="body"
+            size="xs"
+            color="muted"
+            aria-hidden="true"
+            className="bento-bookmarks__tags-more bento-bookmarks__tags-fallback"
+          >
+            {`+${more + 1}`}
           </Text>
         </span>
-      ))}
-      {more > 0 ? (
-        <Text variant="body" size="xs" color="muted" className="bento-bookmarks__tags-more">
-          {`+${more}`}
-        </Text>
       ) : null}
     </span>
   );

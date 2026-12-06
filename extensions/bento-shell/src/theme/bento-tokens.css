@@ -271,23 +271,36 @@
     --bento-bookmarks-search-width: 17.5rem;
     --bento-bookmarks-toast-width: 21rem;
     --bento-bookmarks-dragging-opacity: 0.45;
+    --bento-bookmarks-cut-opacity: 0.5;
     --bento-bookmarks-tree-width: 15rem;
     --bento-bookmarks-inspector-width: 18rem;
     --bento-bookmarks-bar-height: 3rem;
     --bento-bookmarks-tile-min-width: 12rem;
     --bento-bookmarks-tile-min-height: 5.25rem;
     --bento-bookmarks-tile-icon-size: 2rem;
-    --bento-bookmarks-list-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
     --bento-bookmarks-tag-input-min: 5rem;
     --bento-bookmarks-chevron-size: 0.875rem;
     --bento-bookmarks-readonly-opacity: 0.6;
     /* The icon slot every grid tile shares (a folder's 2 by 2 preview fills it, a bookmark's icon
-       sits centred in it), the size of a bare tag dot (Mux's TagGroup dot), and the list's column
-       templates once the narrow view drops the Added column, then the Address column too. */
+       sits centred in it) and the size of a bare tag dot (Mux's TagGroup dot). */
     --bento-bookmarks-tile-slot-size: 2.5rem;
     --bento-bookmarks-tag-dot-size: 0.375rem;
-    --bento-bookmarks-list-columns-no-date: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr);
-    --bento-bookmarks-list-columns-name-tags: minmax(0, 3fr) minmax(0, 1fr);
+    /* The list's column tracks, one per kind of column (listColumns.ts builds the template from
+       whichever are shown): the name, an address, the tags, a date (most recent visit, added,
+       modified), the visit count and a search result's folder. */
+    --bento-bookmarks-col-name: minmax(0, 3fr);
+    --bento-bookmarks-col-address: minmax(0, 2fr);
+    --bento-bookmarks-col-tags: minmax(0, 1.5fr);
+    --bento-bookmarks-col-date: minmax(0, 1fr);
+    --bento-bookmarks-col-count: minmax(0, 0.75fr);
+    --bento-bookmarks-col-folder: minmax(0, 1.5fr);
+    /* Inline tags: the least room the second tag and its "+N" take beside the first before they
+       give way to one "+N", and the room the first leaves for that "+N". */
+    --bento-bookmarks-tag-rest-min: 4rem;
+    --bento-bookmarks-tag-more-room: 1.75rem;
+    /* The folder picker: its width, and the tallest its tree grows before it scrolls. */
+    --bento-bookmarks-picker-width: 18rem;
+    --bento-bookmarks-picker-tree-height: 18rem;
 
     /* Bookmark popup (src/components/BookmarkPopup): the width of the save popover and the widest a
        menu of links grows before its titles truncate. Bookmarks toolbar (BookmarksToolbar): the

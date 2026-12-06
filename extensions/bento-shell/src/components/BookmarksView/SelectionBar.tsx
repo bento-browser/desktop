@@ -9,25 +9,25 @@ import X from 'lucide-react/dist/esm/icons/x';
 import type { PlacesNode } from '@shared/protocol';
 
 import { BentoIcon } from '../primitives';
-import { EntryMenu } from './EntryMenu';
-import type { MenuEntry } from './menuEntries';
-import { isPlaceQuery } from './model';
+import { canOpen, isPlaceQuery } from './model';
 
 export interface SelectionBarProps {
   barRef: RefObject<HTMLDivElement | null>;
   nodes: readonly PlacesNode[];
   exiting: boolean;
-  moveEntries: readonly MenuEntry[];
+  /** Opens the folder picker against the Move… button. */
+  onMove: (guids: readonly string[], anchor: Element) => void;
   onOpen: (guids: readonly string[]) => void;
   onTag: (guids: readonly string[]) => void;
   onDelete: (guids: readonly string[]) => void;
   onClear: () => void;
 }
 
-export function SelectionBar({ barRef, nodes, exiting, moveEntries, ...on }: SelectionBarProps) {
+export function SelectionBar({ barRef, nodes, exiting, ...on }: SelectionBarProps) {
   const bookmarks = nodes
     .filter((node) => node.type === 'bookmark' && !isPlaceQuery(node))
     .map((node) => node.guid);
+  const openable = nodes.filter(canOpen).map((node) => node.guid);
   return (
     <div
       ref={barRef}
@@ -39,12 +39,17 @@ export function SelectionBar({ barRef, nodes, exiting, moveEntries, ...on }: Sel
       <Text variant="label" size="sm" className="bento-bookmarks__summary">
         {`${nodes.length} selected`}
       </Text>
-      <Button variant="ghost" size="sm" disabled={bookmarks.length === 0} onActivate={() => on.onOpen(bookmarks)}>
+      <Button variant="ghost" size="sm" disabled={openable.length === 0} onActivate={() => on.onOpen(openable)}>
         Open
       </Button>
-      <EntryMenu label="Move to" entries={moveEntries} placement="top-start">
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-haspopup="dialog"
+        onActivate={(event) => on.onMove(nodes.map((node) => node.guid), event.target)}
+      >
         Move{'…'}
-      </EntryMenu>
+      </Button>
       <Button variant="ghost" size="sm" disabled={bookmarks.length === 0} onActivate={() => on.onTag(bookmarks)}>
         Tag
       </Button>

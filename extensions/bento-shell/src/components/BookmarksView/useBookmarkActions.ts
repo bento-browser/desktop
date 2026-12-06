@@ -4,21 +4,38 @@
 // just saved) waits for tools to say which GUIDs Places gave the request id it sent, and for those
 // nodes to show in the mirror (followups.ts, `createdGuids`). The mirror
 // is read through a ref, so the handlers stay the same objects between renders. A selection has no
-// size limit but an action does (`BOOKMARK_LIMITS`), so a bulk move, delete or save is sent as
-// several actions; tools runs its writes one after another, in the order they arrive.
+// size limit but an action does (`BOOKMARK_LIMITS`), so a bulk move, delete, save or tag change is
+// sent as several actions only past that cap; tools runs its writes one after another, in the
+// order they arrive, and each action is one step of Firefox's undo stack. Opening more than one
+// bookmark is counted first and may ask (`ActionUi.openMany`, openMany.ts).
 
 import { useMemo } from 'react';
 import type { RefObject } from 'react';
-import { BOOKMARK_LIMITS, type PlacesNode } from '@shared/protocol';
+import {
+  BOOKMARK_LIMITS,
+  type BookmarksBackup,
+  type BookmarksFileOperation,
+  type PlacesNode,
+} from '@shared/protocol';
 
 import { createdGuids, newPlacesGuid } from '../../state/bookmarks';
+import type { ConfirmRequest } from './ConfirmBar';
 import { exists, type Followup } from './followups';
 import type { MenuHandlers } from './menuEntries';
-import { isPlaceQuery, withTag } from './model';
+import {
+  bookmarksWithTag,
+  canOpen,
+  formatDate,
+  isPlaceQuery,
+  parseTag,
+  plural,
+  tagRename,
+} from './model';
+import type { OpenSource } from './openMany';
 import type { InspectorHandlers } from './Inspector';
 import type { UndoToast } from './UndoToasts';
 import { captureForRestore, deletedToast, restoredTops } from './undo';
-import type { BookmarksAction, BookmarksMirror } from './types';
+import type { BookmarksAction, BookmarksMirror, OpenWhere } from './types';
 
 /** What the actions ask of the view: the parts of its state they change. */
 export interface ActionUi {
@@ -30,6 +47,19 @@ export interface ActionUi {
   toast: (toast: Omit<UndoToast, 'id'>) => void;
   reveal: (guid: string) => void;
   focusTags: () => void;
+  /** Counts a multiple open with tools first and asks when Firefox would (openMany.ts); then
+   * `openNow`. */
+  openMany: (source: OpenSource, where: OpenWhere) => void;
+  /** Asks one plain question at the foot of the view. */
+  confirm: (request: Omit<ConfirmRequest, 'id'>) => void;
+  /** Starts renaming a tag in the tag list. */
+  renameTag: (name: string) => void;
+  /** A tag was renamed: a view of it follows the new name. */
+  tagRenamed: (from: string, to: string) => void;
+  /** Opens the folder picker for these nodes, at `anchor` or where the right-click menu was. */
+  chooseFolder: (guids: readonly string[], anchor?: Element) => void;
+  /** A file action went out with this request id: its `bookmarks/fileResult` is the view's. */
+  fileSent: (requestId: string) => void;
 }
 
 export interface ActionDeps {
@@ -44,6 +74,19 @@ export type BookmarkActions = MenuHandlers &
   InspectorHandlers & {
     /** Saves open tabs as bookmarks in a folder, at a slot (null appends). */
     saveTabs: (parentGuid: string, index: number | null, tabIds: readonly number[]) => void;
+    /** Opens several bookmarks without asking (after `ActionUi.openMany`). */
+    openNow: (source: OpenSource, where: OpenWhere) => void;
+    /** A middle-click: a tab behind the view, which stays and keeps the focus. */
+    openInBackground: (guid: string) => void;
+    /** The end of an inline tag rename: renames, or asks first when it merges two tags. */
+    commitTagRename: (from: string, input: string) => void;
+    /** Creates a folder for the folder picker and hands back the request id to wait on. */
+    createFolder: (parentGuid: string, title: string) => string;
+    /** Export, import, back up or list the backups; the answer is a `bookmarks/fileResult`. */
+    file: (operation: Exclude<BookmarksFileOperation, 'restoreBackup'>) => void;
+    /** Replaces every bookmark with an automatic backup, or a file picked next (null), after a
+     * yes to the question; nothing is sent before it. */
+    restore: (backup: BookmarksBackup | null) => void;
   };
 
 /** `items` in runs of at most `size`, in order. */
@@ -53,10 +96,24 @@ function runsOf<T>(items: readonly T[], size: number): T[][] {
   return runs;
 }
 
-const bookmarkOf = (mirror: BookmarksMirror, guid: string): PlacesNode | undefined => {
+/** A bookmark Bento opens (`openable`), by GUID. */
+const openableOf = (mirror: BookmarksMirror, guid: string): PlacesNode | undefined => {
   const node = mirror.nodes.get(guid);
-  return node?.type === 'bookmark' && node.url && !isPlaceQuery(node) ? node : undefined;
+  return node && canOpen(node) ? node : undefined;
 };
+
+/** The URLs of these bookmarks, each once: tags belong to the address. */
+function urlsOf(mirror: BookmarksMirror, guids: readonly string[]): string[] {
+  const urls = new Set<string>();
+  for (const guid of guids) {
+    const node = mirror.nodes.get(guid);
+    if (node?.type === 'bookmark' && node.url && !isPlaceQuery(node)) urls.add(node.url);
+  }
+  return [...urls];
+}
+
+/** A panel or tab takes the window, so the view closes; a new window leaves it as it is. */
+const closesView = (where: OpenWhere) => where === 'panel' || where === 'tab';
 
 export function useBookmarkActions({
   mirrorRef,
@@ -98,22 +155,42 @@ export function useBookmarkActions({
       }
     };
 
+    const openNow = (source: OpenSource, where: OpenWhere) => {
+      send(
+        'parentGuid' in source
+          ? { type: 'bookmarks/openAll', parentGuid: source.parentGuid, where }
+          : { type: 'bookmarks/openAll', guids: [...source.guids], where },
+      );
+      if (closesView(where)) onClose();
+    };
+
+    /** Adds or removes tags on every address of these bookmarks, one step per run of addresses. */
+    const retag = (type: 'bookmarks/tag' | 'bookmarks/untag', guids: readonly string[], tag: string) => {
+      for (const urls of runsOf(urlsOf(mirror(), guids), BOOKMARK_LIMITS.guids)) {
+        send({ type, urls, tags: [tag] });
+      }
+    };
+
     return {
       open: (guids, where) => {
-        const bookmarks = guids.flatMap((guid) => bookmarkOf(mirror(), guid) ?? []);
+        const bookmarks = guids
+          .flatMap((guid) => openableOf(mirror(), guid) ?? [])
+          .slice(0, BOOKMARK_LIMITS.openAll)
+          .map((node) => node.guid);
         if (bookmarks.length === 0) return;
-        // One action, because tools opens its list one after another, so the panels land in
-        // selection order; separate `bookmarks/open` actions would open concurrently.
-        send({
-          type: 'bookmarks/openAll',
-          guids: bookmarks.slice(0, BOOKMARK_LIMITS.openAll).map((node) => node.guid),
-          where,
-        });
-        onClose();
+        if (bookmarks.length > 1) {
+          ui.openMany({ guids: bookmarks }, where);
+          return;
+        }
+        send({ type: 'bookmarks/open', guid: bookmarks[0]!, where });
+        if (closesView(where)) onClose();
       },
-      openAll: (parentGuid) => {
-        send({ type: 'bookmarks/openAll', parentGuid, where: 'panel' });
-        onClose();
+      openAll: (parentGuid, where) => ui.openMany({ parentGuid }, where),
+      openNow,
+      openInBackground: (guid) => {
+        if (openableOf(mirror(), guid)) {
+          send({ type: 'bookmarks/open', guid, where: 'tab', background: true });
+        }
       },
       copyUrl: (url) => {
         // Needs the Clipboard API's user activation, which the menu item's click or key gives.
@@ -124,6 +201,7 @@ export function useBookmarkActions({
         ui.focusTags();
       },
       rename: ui.rename,
+      chooseFolder: ui.chooseFolder,
       moveTo: (guids, parentGuid) => {
         // Appended run after run, so the nodes keep their order.
         for (const run of runsOf(guids, BOOKMARK_LIMITS.guids)) {
@@ -182,34 +260,75 @@ export function useBookmarkActions({
         });
       },
       sortFolder: (guid) => send({ type: 'bookmarks/sortByName', parentGuid: guid }),
-      removeTag: (guids, tag) => {
-        const lower = tag.toLowerCase();
-        const done = new Set<string>();
-        for (const guid of guids) {
-          const node = mirror().nodes.get(guid);
-          if (node?.type !== 'bookmark' || !node.url || done.has(node.url)) continue;
-          done.add(node.url);
-          setTags(
-            node.url,
-            (node.tags ?? []).filter((entry) => entry.toLowerCase() !== lower),
+      removeTag: (guids, tag) => retag('bookmarks/untag', guids, tag),
+      renameTag: ui.renameTag,
+      commitTagRename: (from, input) => {
+        const plan = tagRename(mirror().tags, from, input);
+        if (plan.kind === 'none') return;
+        const rename = () => {
+          const lower = plan.to.toLowerCase();
+          follow(
+            (data) =>
+              [...data.nodes.values()].some((node) =>
+                node.tags?.some((tag) => tag.toLowerCase() === lower),
+              ),
+            () => ui.tagRenamed(from, plan.to),
           );
+          send({ type: 'bookmarks/renameTag', from, to: plan.to });
+        };
+        if (plan.kind === 'rename') {
+          rename();
+          return;
         }
+        const count = bookmarksWithTag(mirror(), from).length;
+        ui.confirm({
+          title: `Merge “${from}” into “${plan.to}”?`,
+          detail: `${plural(count, 'bookmark')} tagged “${from}” will be tagged “${plan.to}”.`,
+          confirmLabel: 'Merge',
+          onConfirm: rename,
+        });
       },
       saveTab: (tab, parentGuid) => saveTabs(parentGuid, null, [tab.id]),
+      cut: (guids) => {
+        if (guids.length > 0) send({ type: 'bookmarks/cut', guids: [...guids] });
+      },
+      copy: (guids) => {
+        if (guids.length > 0) send({ type: 'bookmarks/copy', guids: [...guids] });
+      },
+      paste: ({ parentGuid, index }) => {
+        const requestId = newPlacesGuid();
+        // What was pasted is selected once it shows; addresses that were not URLs are listed, as
+        // the Library's paste error does.
+        follow(
+          (data) => createdGuids(data, requestId) !== null,
+          () => {
+            const pasted = createdGuids(mirror(), requestId) ?? [];
+            if (pasted[0]) {
+              ui.select(pasted);
+              ui.reveal(pasted[0]);
+            }
+            const rejected = mirror().pasteInvalid;
+            if (rejected?.requestId === requestId) {
+              ui.toast({ title: 'Some addresses were not pasted', label: rejected.invalid.join(', ') });
+            }
+          },
+        );
+        send({ type: 'bookmarks/paste', parentGuid, index, requestId });
+      },
       saveTabs,
 
       update: (guid, fields) => send({ type: 'bookmarks/update', guid, ...fields }),
       setTags,
-      setKeyword: (url, keyword) => send({ type: 'bookmarks/setKeyword', url, keyword }),
-      addTag: (nodes, tag) => {
-        // Tags belong to the address: one change per address, whichever bookmark carries it.
-        const done = new Set<string>();
-        for (const node of nodes) {
-          if (!node.url || done.has(node.url)) continue;
-          done.add(node.url);
-          const next = withTag(node.tags ?? [], tag);
-          if (next) setTags(node.url, next);
-        }
+      setKeyword: (url, keyword, previous) =>
+        send({ type: 'bookmarks/setKeyword', url, keyword, ...(previous ? { previous } : {}) }),
+      addTag: (nodes, input) => {
+        const tag = parseTag(input);
+        if (tag) retag('bookmarks/tag', nodes.map((node) => node.guid), tag);
+      },
+      createFolder: (parentGuid, title) => {
+        const requestId = newPlacesGuid();
+        send({ type: 'bookmarks/create', requestId, parentGuid, nodeType: 'folder', title });
+        return requestId;
       },
       createBookmark: ({ parentGuid, title, url, tags }) => {
         const requestId = newPlacesGuid();
@@ -234,6 +353,31 @@ export function useBookmarkActions({
         ui.closeCreate();
       },
       cancelCreate: ui.closeCreate,
+
+      file: (operation) => {
+        const requestId = newPlacesGuid();
+        ui.fileSent(requestId);
+        send({ type: `bookmarks/${operation}`, requestId });
+      },
+      restore: (backup) => {
+        ui.confirm({
+          title: 'Replace all bookmarks?',
+          detail: backup
+            ? `All of your current bookmarks will be replaced with the backup from ${formatDate(backup.date)}.`
+            : 'All of your current bookmarks will be replaced with the backup file you choose next.',
+          confirmLabel: backup ? 'Replace all' : 'Choose file…',
+          onConfirm: () => {
+            const requestId = newPlacesGuid();
+            ui.fileSent(requestId);
+            send({
+              type: 'bookmarks/restoreBackup',
+              requestId,
+              confirmed: true,
+              ...(backup ? { backup: backup.name } : {}),
+            });
+          },
+        });
+      },
     };
   }, [mirrorRef, send, onClose, follow, ui]);
 }

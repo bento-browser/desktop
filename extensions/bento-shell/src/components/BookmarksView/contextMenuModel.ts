@@ -4,17 +4,21 @@
 //
 //   - a text field (the search field, an inline editor, the inspector's fields): the native menu
 //     stays, for cut, copy, paste and spelling;
-//   - an element with actions (a node of the content, a folder of the tree, an open tab, the
-//     content's background): the Bento menu;
+//   - an element with actions (a node of the content, a folder or tag of the tree, an open tab,
+//     the content's background, the list's column headings): the Bento menu;
 //   - anything else: the native menu is suppressed and nothing opens.
 //
 // Pure: the DOM is read through the `Probe` shape, so it is tested on plain data.
+
+import { isTextEntry } from './shortcuts';
 
 /** What a menu is about. */
 export type ContextTarget =
   | { kind: 'node'; guid: string }
   | { kind: 'tree'; guid: string }
+  | { kind: 'tag'; name: string }
   | { kind: 'tab'; id: number }
+  | { kind: 'columns' }
   | { kind: 'background' };
 
 /** What the view does with a context-menu request. */
@@ -28,33 +32,15 @@ export interface Probe {
   getAttribute(name: string): string | null;
 }
 
-/** Inputs that take no typed text keep no native menu either. */
-const NON_TEXT_INPUTS = new Set([
-  'button',
-  'checkbox',
-  'color',
-  'file',
-  'image',
-  'radio',
-  'range',
-  'reset',
-  'submit',
-]);
-
-function isTextField(element: Probe): boolean {
-  const tag = element.tagName.toUpperCase();
-  if (tag === 'TEXTAREA') return true;
-  return (
-    tag === 'INPUT' && !NON_TEXT_INPUTS.has((element.getAttribute('type') ?? '').toLowerCase())
-  );
-}
-
 /** The nearest element that says what it is. The content list itself is the background. */
 function targetOf(element: Probe): ContextTarget | null {
   const guid = element.getAttribute('data-bm-guid');
   if (guid !== null) return { kind: 'node', guid };
   const treeGuid = element.getAttribute('data-bm-tree-guid');
   if (treeGuid !== null) return { kind: 'tree', guid: treeGuid };
+  const tagName = element.getAttribute('data-bm-tag-name');
+  if (tagName !== null && tagName !== '') return { kind: 'tag', name: tagName };
+  if (element.getAttribute('data-bm-columns') !== null) return { kind: 'columns' };
   const tabId = element.getAttribute('data-bm-tab-id');
   if (tabId !== null && tabId !== '' && Number.isFinite(Number(tabId))) {
     return { kind: 'tab', id: Number(tabId) };
@@ -65,7 +51,7 @@ function targetOf(element: Probe): ContextTarget | null {
 
 /** Decides what a right-click (or the context-menu key) on `element` does. */
 export function routeContextMenu(element: Probe | null): ContextRoute {
-  if (element && isTextField(element)) return { route: 'native' };
+  if (isTextEntry(element)) return { route: 'native' };
   for (let node = element; node; node = node.parentElement) {
     const target = targetOf(node);
     if (target) return { route: 'menu', target };

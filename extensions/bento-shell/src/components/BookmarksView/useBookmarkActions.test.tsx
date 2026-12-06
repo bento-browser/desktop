@@ -17,6 +17,10 @@ function setup(snapshot: BookmarksSnapshot = SAMPLE_SNAPSHOT) {
   const onClose = vi.fn();
   const toast = vi.fn<ActionUi['toast']>();
   const select = vi.fn<ActionUi['select']>();
+  const openMany = vi.fn<ActionUi['openMany']>();
+  const confirm = vi.fn<ActionUi['confirm']>();
+  const tagRenamed = vi.fn<ActionUi['tagRenamed']>();
+  const fileSent = vi.fn<ActionUi['fileSent']>();
   let followups: Followup[] = [];
   let actions!: BookmarkActions;
   function Probe() {
@@ -33,6 +37,12 @@ function setup(snapshot: BookmarksSnapshot = SAMPLE_SNAPSHOT) {
         toast,
         reveal: () => {},
         focusTags: () => {},
+        openMany,
+        confirm,
+        renameTag: () => {},
+        tagRenamed,
+        chooseFolder: () => {},
+        fileSent,
       },
     });
     return null;
@@ -51,7 +61,20 @@ function setup(snapshot: BookmarksSnapshot = SAMPLE_SNAPSHOT) {
       if (change) arrive(change);
     }
   };
-  return { actions, send, onClose, toast, select, settle, arrive, mirrorRef };
+  return {
+    actions,
+    send,
+    onClose,
+    toast,
+    select,
+    openMany,
+    confirm,
+    tagRenamed,
+    fileSent,
+    settle,
+    arrive,
+    mirrorRef,
+  };
 }
 
 const tabsOf = (count: number) =>
@@ -62,32 +85,44 @@ const tabsOf = (count: number) =>
   }));
 
 describe('opening bookmarks', () => {
-  it('sends a selection as one ordered openAll, skipping folders, and closes the view', () => {
-    const { actions, send, onClose } = setup();
-    const guids = ['Firefox Source Docs', 'Bento', 'Bento Browser'].map((t) => byTitle(t).guid);
+  it('opens one bookmark at once and closes the view for a panel or tab, not a window', () => {
+    const { actions, send, onClose, openMany } = setup();
+    const { guid } = byTitle('Bento Browser');
 
-    actions.open(guids, 'panel');
-
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenCalledWith({
-      type: 'bookmarks/openAll',
-      guids: [guids[0], guids[2]],
-      where: 'panel',
-    });
+    actions.open([guid, byTitle('Bento').guid], 'panel');
+    expect(send).toHaveBeenCalledWith({ type: 'bookmarks/open', guid, where: 'panel' });
     expect(onClose).toHaveBeenCalledTimes(1);
+
+    actions.open([guid], 'privateWindow');
+    expect(send).toHaveBeenLastCalledWith({ type: 'bookmarks/open', guid, where: 'privateWindow' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(openMany).not.toHaveBeenCalled();
   });
 
-  it('sends nothing when no bookmark is among the GUIDs', () => {
-    const { actions, send, onClose } = setup();
+  it('counts several first, skipping folders and what Bento does not open', () => {
+    const { actions, send, openMany } = setup();
+    const guids = ['Firefox Source Docs', 'Bento', 'Recently bookmarked', 'Bento Browser'].map(
+      (t) => byTitle(t).guid,
+    );
+
+    actions.open(guids, 'tab');
+
+    expect(send).not.toHaveBeenCalled();
+    expect(openMany).toHaveBeenCalledWith({ guids: [guids[0], guids[3]] }, 'tab');
+  });
+
+  it('sends nothing when no bookmark that opens is among the GUIDs', () => {
+    const { actions, send, onClose, openMany } = setup();
 
     actions.open([byTitle('Bento').guid, 'unknownGuid1'], 'tab');
 
     expect(send).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+    expect(openMany).not.toHaveBeenCalled();
   });
 
   it('keeps the first 500 of a longer list, the most the wire accepts', () => {
-    const { actions, send } = setup();
+    const { actions, openMany } = setup();
     const guid = byTitle('Bento Browser').guid;
 
     actions.open(
@@ -95,24 +130,82 @@ describe('opening bookmarks', () => {
       'panel',
     );
 
-    const [action] = send.mock.calls[0]!;
-    expect(action).toMatchObject({ type: 'bookmarks/openAll' });
-    expect(action.type === 'bookmarks/openAll' && action.guids).toHaveLength(
-      BOOKMARK_LIMITS.openAll,
-    );
+    const [source] = openMany.mock.calls[0]!;
+    expect('guids' in source && source.guids).toHaveLength(BOOKMARK_LIMITS.openAll);
   });
 
-  it('opens the whole folder through the folder form', () => {
-    const { actions, send } = setup();
+  it('counts a whole folder through the folder form, then opens it as one openAll', () => {
+    const { actions, send, onClose, openMany } = setup();
     const { guid } = byTitle('Bento');
 
-    actions.openAll(guid);
+    actions.openAll(guid, 'tab');
+    expect(openMany).toHaveBeenCalledWith({ parentGuid: guid }, 'tab');
 
-    expect(send).toHaveBeenCalledWith({
-      type: 'bookmarks/openAll',
-      parentGuid: guid,
-      where: 'panel',
-    });
+    actions.openNow({ parentGuid: guid }, 'tab');
+    expect(send).toHaveBeenCalledWith({ type: 'bookmarks/openAll', parentGuid: guid, where: 'tab' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens a middle-clicked bookmark in a background tab and leaves the view open', () => {
+    const { actions, send, onClose } = setup();
+    const { guid } = byTitle('Hacker News');
+
+    actions.openInBackground(guid);
+    actions.openInBackground(byTitle('Recently bookmarked').guid);
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith({ type: 'bookmarks/open', guid, where: 'tab', background: true });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('tags', () => {
+  it('adds and removes a tag on many bookmarks as one action, each address once', () => {
+    const { actions, send } = setup();
+    const nodes = ['Bento Browser', 'Mux UI on GitHub', 'Bento'].map(byTitle);
+
+    actions.addTag(nodes, ' later ');
+    actions.removeTag(
+      nodes.map((node) => node.guid),
+      'bento',
+    );
+
+    expect(send.mock.calls.map(([action]) => action)).toEqual([
+      { type: 'bookmarks/tag', urls: [nodes[0]!.url, nodes[1]!.url], tags: ['later'] },
+      { type: 'bookmarks/untag', urls: [nodes[0]!.url, nodes[1]!.url], tags: ['bento'] },
+    ]);
+  });
+
+  it('renames a tag at once, and the view follows it when it shows', () => {
+    const { actions, send, confirm, tagRenamed, settle } = setup();
+
+    actions.commitTagRename('docs', 'documentation');
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledWith({ type: 'bookmarks/renameTag', from: 'docs', to: 'documentation' });
+    settle([]);
+    expect(tagRenamed).toHaveBeenCalledWith('docs', 'documentation');
+  });
+
+  it('asks before a rename that merges two tags, naming the one that stays', () => {
+    const { actions, send, confirm } = setup();
+
+    actions.commitTagRename('docs', 'Browser');
+
+    expect(send).not.toHaveBeenCalled();
+    const [question] = confirm.mock.calls[0]!;
+    expect(question.title).toBe('Merge “docs” into “browser”?');
+    expect(question.detail).toBe('2 bookmarks tagged “docs” will be tagged “browser”.');
+    question.onConfirm();
+    expect(send).toHaveBeenCalledWith({ type: 'bookmarks/renameTag', from: 'docs', to: 'browser' });
+  });
+
+  it('does nothing for an empty or unchanged name', () => {
+    const { actions, send, confirm } = setup();
+    actions.commitTagRename('docs', '  ');
+    actions.commitTagRename('docs', 'docs');
+    expect(send).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
   });
 });
 
@@ -213,5 +306,76 @@ describe('bulk actions', () => {
       [tabs[0]!.id, 1],
     ]);
     expect(titlesIn(ROOTS.toolbar)).toEqual([first, ...tabs.map((tab) => tab.title), ...rest]);
+  });
+});
+
+describe('the clipboard', () => {
+  it('cuts and copies the GUIDs as given, and sends nothing for none', () => {
+    const { actions, send } = setup();
+    const guids = [byTitle('Hacker News').guid, byTitle('Bento').guid];
+
+    actions.cut(guids);
+    actions.copy(guids);
+    actions.copy([]);
+
+    expect(send.mock.calls.map(([action]) => action)).toEqual([
+      { type: 'bookmarks/cut', guids },
+      { type: 'bookmarks/copy', guids },
+    ]);
+  });
+
+  it('selects what a paste brought once it shows, and lists the addresses it could not read', () => {
+    const { actions, send, select, toast, arrive } = setup();
+    const moved = byTitle('Hacker News').guid;
+
+    actions.paste({ parentGuid: ROOTS.menu, index: 0 });
+    const [action] = send.mock.calls[0]!;
+    if (action.type !== 'bookmarks/paste') throw new Error('expected a paste');
+    expect(action).toMatchObject({ parentGuid: ROOTS.menu, index: 0 });
+    arrive({ created: [{ requestId: action.requestId!, guids: [moved], invalid: ['not a url'] }] });
+
+    expect(select).toHaveBeenCalledWith([moved]);
+    expect(toast).toHaveBeenCalledWith({ title: 'Some addresses were not pasted', label: 'not a url' });
+  });
+});
+
+describe('files', () => {
+  it('marks each file action as the view\'s before sending it', () => {
+    const { actions, send, fileSent } = setup();
+
+    actions.file('exportHtml');
+
+    const [action] = send.mock.calls[0]!;
+    expect(action).toMatchObject({ type: 'bookmarks/exportHtml' });
+    expect(fileSent).toHaveBeenCalledWith('requestId' in action ? action.requestId : null);
+  });
+
+  it('asks before a restore and sends it, confirmed, only after a yes', () => {
+    const { actions, send, confirm, fileSent } = setup();
+    const backup = { name: 'bookmarks-2026-12-07.jsonlz4', date: Date.UTC(2026, 11, 7), count: 3, size: 10 };
+
+    actions.restore(backup);
+    expect(send).not.toHaveBeenCalled();
+    const [question] = confirm.mock.calls[0]!;
+    expect(question).toMatchObject({ title: 'Replace all bookmarks?', confirmLabel: 'Replace all' });
+    expect(question.detail).toContain('All of your current bookmarks will be replaced');
+
+    question.onConfirm();
+    const [action] = send.mock.calls[0]!;
+    expect(action).toMatchObject({
+      type: 'bookmarks/restoreBackup',
+      confirmed: true,
+      backup: backup.name,
+    });
+    expect(fileSent).toHaveBeenCalledTimes(1);
+  });
+
+  it('restores from a file without naming a backup', () => {
+    const { actions, send, confirm } = setup();
+
+    actions.restore(null);
+    confirm.mock.calls[0]![0].onConfirm();
+
+    expect(send.mock.calls[0]![0]).not.toHaveProperty('backup');
   });
 });

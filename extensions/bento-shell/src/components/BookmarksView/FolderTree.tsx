@@ -1,17 +1,22 @@
 // The left column: the folder tree from the four Firefox roots (each with its own glyph), the tag
-// rail below it (each tag with its dot, tagHue.ts), and a "..." menu in the footer. Folder rows are drop targets (a drag onto one moves into it). The tree and
-// the tags are one outline with a single tab stop and arrow-key navigation (treeNav.ts); a
-// chevron, or the Left and Right keys, opens and closes a folder.
+// rail below it (each tag with its dot, tagHue.ts), and a "..." menu in the footer (undo, the
+// Library's Import and Backup entries). Folder rows are
+// drop targets (a drag onto one moves into it). The tree and the tags are one outline with a single
+// tab stop and arrow-key navigation (treeNav.ts); a chevron, or the Left and Right keys, opens and
+// closes a folder. A tag is renamed in place, as a folder is in the content: a double-click, F2 or
+// Rename tag in its menu opens the editor in its row, and the view decides what the name does
+// (a rename, or a merge after a question).
 
 import { useMemo, useRef } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
 import { Text } from '@muxui/react';
 import ChevronRight from 'lucide-react/dist/esm/icons/chevron-right';
 import Ellipsis from 'lucide-react/dist/esm/icons/ellipsis';
-import type { PlacesTag } from '@shared/protocol';
+import { BOOKMARK_LIMITS, type PlacesTag } from '@shared/protocol';
 
 import { BentoIcon } from '../primitives';
 import { EntryMenu } from './EntryMenu';
+import { InlineEditor } from './InlineEditor';
 import { folderIcon } from './folderIcon';
 import { footerEntries, type FooterHandlers } from './menuEntries';
 import type { TreeRow } from './model';
@@ -26,8 +31,18 @@ export interface FolderTreeProps {
   location: Location;
   treeRef: RefObject<HTMLElement | null>;
   footer: FooterHandlers;
+  /** The "..." menu opened. */
+  onFooterOpen: () => void;
+  /** Folders cut to the clipboard and not pasted yet: shown dimmed. */
+  cut: ReadonlySet<string>;
+  /** The tag whose name is being edited in its row, if any. */
+  renamingTag: string | null;
   onNavigate: (location: Location) => void;
   onToggle: (guid: string, open: boolean) => void;
+  onRenameTag: (name: string) => void;
+  /** The tag editor was answered with this text. */
+  onTagRenamed: (from: string, text: string) => void;
+  onTagRenameCancel: () => void;
 }
 
 const isCurrent = (location: Location, row: NavRow): boolean =>
@@ -42,8 +57,14 @@ export function FolderTree({
   location,
   treeRef,
   footer,
+  onFooterOpen,
+  cut,
+  renamingTag,
   onNavigate,
   onToggle,
+  onRenameTag,
+  onTagRenamed,
+  onTagRenameCancel,
 }: FolderTreeProps) {
   const itemsRef = useRef<HTMLDivElement>(null);
   const nav = useMemo<NavRow[]>(
@@ -74,9 +95,26 @@ export function FolderTree({
     else if (row) onNavigate({ kind: 'tag', name: row.name });
   };
 
+  /** After a tag rename, the keyboard goes back to the tree, unless something took it meanwhile
+   * (the merge question). */
+  const refocus = () =>
+    requestAnimationFrame(() => {
+      const now = document.activeElement;
+      if (now !== null && now !== document.body) return;
+      itemsRef.current?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')?.focus();
+    });
+
   const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    const at = Number(event.target instanceof HTMLElement ? event.target.dataset.bmNavIndex : -1);
+    // Keys typed into the tag editor are the editor's.
+    if (!(event.target instanceof HTMLElement) || event.target.dataset.bmNavIndex === undefined) return;
+    const at = Number(event.target.dataset.bmNavIndex);
+    const focused = nav[at];
+    if (event.key === 'F2' && focused?.kind === 'tag') {
+      event.preventDefault();
+      onRenameTag(focused.name);
+      return;
+    }
     const result = navKey(nav, at, event.key);
     if (!result) return;
     event.preventDefault();
@@ -107,6 +145,7 @@ export function FolderTree({
             data-bm-tree-guid={row.guid}
             data-bm-nav-index={index}
             data-selected={isCurrent(location, nav[index]!) ? 'true' : undefined}
+            data-cut={cut.has(row.guid) ? 'true' : undefined}
             style={{ paddingInlineStart: `calc(${row.depth} * var(--muxui-semantic-layout-inset-medium))` }}
             onClick={() => onNavigate({ kind: 'folder', guid: row.guid })}
             onDoubleClick={() => row.expandable && onToggle(row.guid, !row.expanded)}
@@ -144,6 +183,7 @@ export function FolderTree({
             </div>
             {tags.map((tag, i) => {
               const index = rows.length + i;
+              const renaming = renamingTag === tag.name;
               return (
                 <div
                   key={tag.name}
@@ -153,19 +193,42 @@ export function FolderTree({
                   aria-selected={isCurrent(location, nav[index]!)}
                   tabIndex={stop === index ? 0 : -1}
                   data-bm-nav-index={index}
+                  data-bm-tag-name={tag.name}
                   data-selected={isCurrent(location, nav[index]!) ? 'true' : undefined}
-                  onClick={() => onNavigate({ kind: 'tag', name: tag.name })}
+                  onClick={() => {
+                    if (!renaming) onNavigate({ kind: 'tag', name: tag.name });
+                  }}
+                  onDoubleClick={() => onRenameTag(tag.name)}
                 >
                   <span className="bento-bookmarks__chevron" data-empty="true" aria-hidden="true" />
                   <span className="bento-bookmarks__tag-slot">
                     <TagDot name={tag.name} />
                   </span>
-                  <Text variant="body" size="sm" truncate className="bento-bookmarks__tree-title">
-                    {tag.name}
-                  </Text>
-                  <Text variant="body" size="sm" color="muted" className="bento-bookmarks__count">
-                    {tag.count}
-                  </Text>
+                  {renaming ? (
+                    <InlineEditor
+                      label={`Rename tag ${tag.name}`}
+                      initial={tag.name}
+                      selectAll
+                      maxLength={BOOKMARK_LIMITS.tag}
+                      onCommit={(text, reason) => {
+                        onTagRenamed(tag.name, text);
+                        if (reason === 'enter') refocus();
+                      }}
+                      onCancel={() => {
+                        onTagRenameCancel();
+                        refocus();
+                      }}
+                    />
+                  ) : (
+                    <>
+                      <Text variant="body" size="sm" truncate className="bento-bookmarks__tree-title">
+                        {tag.name}
+                      </Text>
+                      <Text variant="body" size="sm" color="muted" className="bento-bookmarks__count">
+                        {tag.count}
+                      </Text>
+                    </>
+                  )}
                 </div>
               );
             })}
@@ -178,6 +241,9 @@ export function FolderTree({
           className="bento-bookmarks__more bento-bookmarks__more--visible"
           placement="top-start"
           entries={footerEntries(footer)}
+          onOpenChange={(open) => {
+            if (open) onFooterOpen();
+          }}
         >
           <BentoIcon icon={Ellipsis} size="sm" />
         </EntryMenu>

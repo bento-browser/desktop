@@ -4,24 +4,28 @@ import {
   ancestorsOf,
   bookmarksWithTag,
   breadcrumb,
+  canOpen,
   contentItems,
   countOf,
   displayTitle,
   folderChoices,
   folderPreview,
+  folderTree,
   formatDate,
   isRootGuid,
   moveExclusions,
+  openBlockedReason,
   parseBookmarkUrl,
   parseTag,
   resolveFavicon,
   resolveLocation,
   searchItems,
-  sortNodes,
   suggestTags,
+  tagRename,
   treeRows,
   withTag,
 } from './model';
+import { MANUAL } from './sortModel';
 import { ROOTS, byTitle, sampleMirror } from './testData';
 import type { BookmarksMirror } from './types';
 
@@ -85,7 +89,7 @@ describe('the folder tree', () => {
 
 describe('the content of a location', () => {
   it('keeps Places order in a folder, separators and folders included', () => {
-    const items = contentItems(mirror, { kind: 'folder', guid: ROOTS.toolbar }, 'manual');
+    const items = contentItems(mirror, { kind: 'folder', guid: ROOTS.toolbar }, MANUAL, new Map());
     expect(items.map((item) => item.node.type)).toEqual([
       'folder',
       'folder',
@@ -96,19 +100,22 @@ describe('the content of a location', () => {
     expect(titles(items).filter(Boolean)).toEqual(['Bento', 'Climbing', 'Hacker News', 'MDN Web Docs']);
   });
 
-  it('sorts by name with folders first and drops separators, or by date newest first', () => {
-    const nodes = mirror.children.get(ROOTS.toolbar)!.map((guid) => mirror.nodes.get(guid)!);
-    expect(titles(sortNodes(nodes, 'name').map((node) => ({ node })))).toEqual([
-      'Bento',
-      'Climbing',
-      'Hacker News',
-      'MDN Web Docs',
-    ]);
-    const byDate = sortNodes(nodes, 'date');
-    expect(byDate.some((node) => node.type === 'separator')).toBe(false);
-    expect(byDate.map((node) => node.dateAdded)).toEqual(
-      [...byDate.map((node) => node.dateAdded)].sort((a, b) => b - a),
-    );
+  it('sorts in the Library\'s order and leaves the separators out of a sorted folder', () => {
+    const folder = { kind: 'folder', guid: ROOTS.toolbar } as const;
+    const byName = contentItems(mirror, folder, { key: 'title', direction: 'ascending' }, new Map());
+    expect(titles(byName)).toEqual(['Bento', 'Climbing', 'Hacker News', 'MDN Web Docs']);
+    const reversed = contentItems(mirror, folder, { key: 'title', direction: 'descending' }, new Map());
+    expect(titles(reversed)).toEqual([...titles(byName)].reverse());
+    const manual = contentItems(mirror, folder, MANUAL, new Map());
+    expect(manual.some((item) => item.node.type === 'separator')).toBe(true);
+  });
+
+  it('sorts by visits from the mirror, most visited first', () => {
+    const folder = { kind: 'folder', guid: ROOTS.toolbar } as const;
+    const hn = byTitle('Hacker News').url!;
+    const visits = new Map([[hn, { url: hn, visitCount: 9, lastVisitDate: 1 }]]);
+    const items = contentItems(mirror, folder, { key: 'visitCount', direction: 'descending' }, visits);
+    expect(titles(items)[0]).toBe('Hacker News');
   });
 
   it('shows a tag as a virtual folder of its bookmarks by title, ignoring case', () => {
@@ -118,7 +125,7 @@ describe('the content of a location', () => {
       'Paper',
       'Refero',
     ]);
-    expect(titles(contentItems(mirror, { kind: 'tag', name: 'design' }, 'manual'))).toHaveLength(4);
+    expect(titles(contentItems(mirror, { kind: 'tag', name: 'design' }, MANUAL, new Map()))).toHaveLength(4);
   });
 
   it('falls back to the toolbar for a folder that is gone and a tag nothing has', () => {
@@ -199,10 +206,10 @@ describe('addresses and tags', () => {
     expect(parseBookmarkUrl('place:sort=12')).toBe('place:sort=12');
   });
 
-  it('refuses what Bento cannot save', () => {
+  it('keeps any scheme, as Firefox does, and refuses what is not an address', () => {
+    expect(parseBookmarkUrl('javascript:alert(1)')).toBe('javascript:alert(1)');
+    expect(parseBookmarkUrl('ftp://example.com/')).toBe('ftp://example.com/');
     expect(parseBookmarkUrl('')).toBeNull();
-    expect(parseBookmarkUrl('ftp://example.com/')).toBeNull();
-    expect(parseBookmarkUrl('javascript:alert(1)')).toBeNull();
     expect(parseBookmarkUrl('not a url')).toBeNull();
   });
 
@@ -249,5 +256,47 @@ describe('a bookmark icon', () => {
     expect(resolveFavicon(favicons, tabs, 'https://b.test/')).toBe('data:tab');
     expect(resolveFavicon(favicons, tabs, 'https://c.test/')).toBeNull();
     expect(resolveFavicon(favicons, tabs, undefined)).toBeNull();
+  });
+});
+
+describe('tag renames', () => {
+  const tags = [
+    { name: 'design', count: 4 },
+    { name: 'Reading', count: 3 },
+  ];
+
+  it('renames, merges into an existing tag as it is spelled, or does nothing', () => {
+    expect(tagRename(tags, 'design', 'visual')).toEqual({ kind: 'rename', to: 'visual' });
+    expect(tagRename(tags, 'design', 'reading')).toEqual({ kind: 'merge', to: 'Reading' });
+    expect(tagRename(tags, 'design', 'Design')).toEqual({ kind: 'rename', to: 'Design' });
+    expect(tagRename(tags, 'design', ' design ')).toEqual({ kind: 'none' });
+    expect(tagRename(tags, 'design', 'a,b')).toEqual({ kind: 'none' });
+    expect(tagRename(tags, 'design', '')).toEqual({ kind: 'none' });
+  });
+});
+
+describe('addresses Bento does not open', () => {
+  it('names the scheme', () => {
+    const base = { guid: 'bookmarklet1', parentGuid: ROOTS.toolbar, index: 0, dateAdded: 0, lastModified: 0 };
+    const bookmarklet = { ...base, type: 'bookmark' as const, title: 'b', url: 'javascript:void(0)' };
+    expect(canOpen(bookmarklet)).toBe(false);
+    expect(openBlockedReason(bookmarklet)).toBe('Bento does not open javascript: addresses');
+    expect(openBlockedReason({ ...bookmarklet, openable: true })).toBeNull();
+    expect(openBlockedReason({ ...base, type: 'folder', title: 'f' })).toBeNull();
+  });
+});
+
+describe('the folder picker tree', () => {
+  it('nests the folders under the roots and leaves out the moving folder', () => {
+    const tree = folderTree(mirror, ROOTS, false, new Set([byTitle('Design').guid]));
+    expect(tree.map((node) => node.title)).toEqual([
+      'Bookmarks Toolbar',
+      'Bookmarks Menu',
+      'Other Bookmarks',
+      'Mobile Bookmarks',
+    ]);
+    const bento = tree[0]!.children.find((node) => node.title === 'Bento')!;
+    expect(bento.children).toEqual([]);
+    expect(tree[0]!.children.map((node) => node.title)).toEqual(['Bento', 'Climbing']);
   });
 });

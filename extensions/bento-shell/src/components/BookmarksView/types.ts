@@ -1,5 +1,6 @@
 import type {
   Action,
+  BookmarksOpenTarget,
   BookmarksSnapshot,
   BookmarksViewMode,
   PlacesNode,
@@ -30,8 +31,8 @@ export interface OpenTab {
 /** What the content area shows: a real folder, or the virtual folder of one tag. */
 export type Location = { kind: 'folder'; guid: string } | { kind: 'tag'; name: string };
 
-/** A view-only ordering of the shown nodes. `manual` is Places' own index order. */
-export type SortMode = 'manual' | 'name' | 'date';
+/** Where a bookmark opens: a panel of the active workspace, a tab, or a new (private) window. */
+export type OpenWhere = BookmarksOpenTarget['where'];
 
 /** A node in the content area. `path` is the folders above it, set only for search results. */
 export interface ContentItem {

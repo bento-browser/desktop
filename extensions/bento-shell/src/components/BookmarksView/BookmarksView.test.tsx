@@ -21,7 +21,6 @@ function render(snapshot = SAMPLE_SNAPSHOT, props: Partial<BookmarksViewProps> =
       openTabs={SAMPLE_TABS}
       send={() => {}}
       onClose={() => {}}
-      onOpenLibrary={() => {}}
       initialLocation={{ kind: 'folder', guid: byTitle('Bento').guid }}
       {...props}
     />,
@@ -141,10 +140,18 @@ describe('other states', () => {
         openTabs={[]}
         send={() => {}}
         onClose={() => {}}
-        onOpenLibrary={() => {}}
       />,
     );
     expect(markup).toContain('aria-busy="true"');
     expect(markup).not.toContain('role="listbox"');
+  });
+});
+
+describe('the clipboard', () => {
+  it('dims what was cut until it is pasted', () => {
+    const cut = byTitle('Bento Browser').guid;
+    const markup = render({ ...SAMPLE_SNAPSHOT, clipboard: { canPaste: true, cut: [cut] } });
+    expect(markup).toMatch(new RegExp(`data-bm-guid="${cut}"[^>]*data-cut="true"`));
+    expect(markup.match(/data-cut="true"/g)).toHaveLength(1);
   });
 });

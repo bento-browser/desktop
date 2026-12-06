@@ -1,4 +1,4 @@
-// The right column: the details of what is selected. One bookmark: name, address, tags, keyword,
+// The right column: the details of what is selected. One bookmark: name, address, tags, keywords,
 // folder and dates. One folder: name, counts and its actions. Several nodes: what they have in
 // common and the actions for all of them. Nothing selected: the shown folder or tag. A "create"
 // request replaces all of it with the new-bookmark form. Presentational: every change is a call
@@ -15,21 +15,20 @@ import { BOOKMARK_LIMITS, type PlacesNode } from '@shared/protocol';
 import { bookmarksForUrl, pathOf } from '../../state/bookmarks';
 import { BentoIcon, Column, Row } from '../primitives';
 import { CreateBookmark } from './CreateBookmark';
-import { EntryMenu } from './EntryMenu';
 import { Favicon } from './Favicon';
 import { folderIcon } from './folderIcon';
 import { CommitField, TagsField } from './Fields';
-import type { MenuEntry, MenuHandlers } from './menuEntries';
+import type { MenuHandlers } from './menuEntries';
 import {
   bookmarksWithTag,
+  canOpen,
   displayTitle,
-  folderChoices,
   folderStats,
   formatDate,
   hostOf,
   isPlaceQuery,
   isRootGuid,
-  moveExclusions,
+  openBlockedReason,
   parseBookmarkUrl,
   pathLabel,
   plural,
@@ -39,12 +38,20 @@ import type { BookmarksMirror, Location, Roots } from './types';
 
 export interface InspectorHandlers extends Pick<
   MenuHandlers,
-  'open' | 'openAll' | 'copyUrl' | 'moveTo' | 'remove' | 'sortFolder' | 'removeTag'
+  | 'open'
+  | 'openAll'
+  | 'copyUrl'
+  | 'chooseFolder'
+  | 'remove'
+  | 'sortFolder'
+  | 'removeTag'
+  | 'renameTag'
 > {
   update: (guid: string, fields: { title?: string; url?: string }) => void;
   setTags: (url: string, tags: readonly string[]) => void;
-  setKeyword: (url: string, keyword: string | null) => void;
-  /** Adds one tag to every given bookmark. */
+  /** Replaces `previous` (the shown keyword when absent) with `keyword`; null removes it. */
+  setKeyword: (url: string, keyword: string | null, previous?: string) => void;
+  /** Adds one tag to every given bookmark, as one step. */
   addTag: (nodes: readonly PlacesNode[], tag: string) => void;
   createBookmark: (draft: {
     parentGuid: string;
@@ -67,30 +74,6 @@ export interface InspectorProps {
   inspectorRef: RefObject<HTMLElement | null>;
   open: boolean;
   handlers: InspectorHandlers;
-}
-
-/** "Move to" for these nodes as a menu of every folder they may go into. */
-function moveEntries(
-  nodes: readonly PlacesNode[],
-  { mirror, roots, handlers }: Pick<InspectorProps, 'mirror' | 'roots' | 'handlers'>,
-): MenuEntry[] {
-  const guids = nodes.map((node) => node.guid);
-  return folderChoices(
-    mirror,
-    roots,
-    mirror.snapshot?.showMobileRoot ?? false,
-    moveExclusions(mirror, guids),
-  ).map(
-    (choice): MenuEntry => ({
-      type: 'action',
-      id: `move:${choice.guid}`,
-      label: choice.title,
-      depth: choice.depth,
-      ...(nodes.every((node) => node.parentGuid === choice.guid)
-        ? { disabled: true }
-        : { onAction: () => handlers.moveTo(guids, choice.guid) }),
-    }),
-  );
 }
 
 function Dates({ node }: { node: PlacesNode }) {
@@ -128,14 +111,13 @@ function Head({
   );
 }
 
+/** The folder a node is in, and Move… to open the folder picker beside it. */
 function FolderField({
   path,
-  entries,
-  disabled,
+  onMove,
 }: {
   path: string;
-  entries: readonly MenuEntry[];
-  disabled?: boolean;
+  onMove: (anchor: Element) => void;
 }) {
   return (
     <div className="bento-bookmarks__folder-field">
@@ -147,17 +129,35 @@ function FolderField({
         <Text variant="body" size="sm" truncate className="bento-bookmarks__folder-path">
           {path}
         </Text>
-        <EntryMenu
-          label="Move to"
-          entries={entries}
-          disabled={disabled}
-          placement="bottom-end"
-          className="bento-bookmarks__menu-button bento-bookmarks__menu-button--small"
-        >
-          Move{'…'}
-        </EntryMenu>
+        <MoveButton small onMove={onMove} />
       </div>
     </div>
+  );
+}
+
+/** Move…: opens the folder picker against itself. */
+function MoveButton({ onMove, small }: { onMove: (anchor: Element) => void; small?: boolean }) {
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-haspopup="dialog"
+      className={small ? 'bento-bookmarks__move-small' : undefined}
+      onActivate={(event) => onMove(event.target)}
+    >
+      Move{'…'}
+    </Button>
+  );
+}
+
+/** A bookmark's other keywords (one per POST data), after the one the field edits. */
+function OtherKeywords({ node }: { node: PlacesNode }) {
+  const others = (node.keywords ?? []).slice(1).map((entry) => entry.keyword);
+  if (others.length === 0) return null;
+  return (
+    <Text variant="body" size="xs" color="muted">
+      {`Also: ${others.join(', ')}`}
+    </Text>
   );
 }
 
@@ -168,6 +168,8 @@ function BookmarkDetails({
   const { mirror, handlers } = rest;
   const url = node.url ?? '';
   const readOnly = isPlaceQuery(node);
+  const opens = canOpen(node);
+  const blocked = openBlockedReason(node);
   const shared = bookmarksForUrl(mirror, url).length > 1;
   const path = pathOf(mirror, node.guid).slice(0, -1);
   return (
@@ -192,7 +194,7 @@ function BookmarkDetails({
         value={url}
         disabled={readOnly}
         maxLength={BOOKMARK_LIMITS.url}
-        errorMessage="Not an address Bento can save"
+        errorMessage="Not an address"
         onCommit={(text) => {
           const next = parseBookmarkUrl(text);
           if (next === null) return false;
@@ -213,7 +215,7 @@ function BookmarkDetails({
             </Text>
           ) : null}
           <CommitField
-            label="Keyword"
+            label={(node.keywords?.length ?? 0) > 1 ? 'Keywords' : 'Keyword'}
             value={node.keyword ?? ''}
             maxLength={BOOKMARK_LIMITS.keyword}
             onCommit={(text) => {
@@ -221,17 +223,33 @@ function BookmarkDetails({
               return true;
             }}
           />
+          <OtherKeywords node={node} />
         </>
       )}
-      <FolderField path={pathLabel(path)} entries={moveEntries([node], rest)} />
+      <FolderField path={pathLabel(path)} onMove={(anchor) => handlers.chooseFolder([node.guid], anchor)} />
       <Dates node={node} />
+      {blocked && !readOnly ? (
+        <Text variant="body" size="xs" color="muted">
+          {blocked}
+        </Text>
+      ) : null}
       <Row gap="s" wrap className="bento-bookmarks__inspector-actions">
         {readOnly ? null : (
           <>
-            <Button variant="neutral" size="sm" onActivate={() => handlers.open([node.guid], 'panel')}>
+            <Button
+              variant="neutral"
+              size="sm"
+              disabled={!opens}
+              onActivate={() => handlers.open([node.guid], 'panel')}
+            >
               Open in panel
             </Button>
-            <Button variant="neutral" size="sm" onActivate={() => handlers.open([node.guid], 'tab')}>
+            <Button
+              variant="neutral"
+              size="sm"
+              disabled={!opens}
+              onActivate={() => handlers.open([node.guid], 'tab')}
+            >
               Open in tab
             </Button>
             <Button variant="ghost" size="sm" onActivate={() => handlers.copyUrl(url)}>
@@ -279,7 +297,7 @@ function FolderDetails({
               return true;
             }}
           />
-          <FolderField path={pathLabel(path)} entries={moveEntries([node], rest)} />
+          <FolderField path={pathLabel(path)} onMove={(anchor) => handlers.chooseFolder([node.guid], anchor)} />
           <Dates node={node} />
         </>
       )}
@@ -287,8 +305,21 @@ function FolderDetails({
         <Button variant="neutral" size="sm" onActivate={() => handlers.sortFolder(node.guid)}>
           Sort by name
         </Button>
-        <Button variant="neutral" size="sm" onActivate={() => handlers.openAll(node.guid)}>
+        <Button
+          variant="neutral"
+          size="sm"
+          disabled={stats.bookmarks === 0}
+          onActivate={() => handlers.openAll(node.guid, 'panel')}
+        >
           Open all in panels
+        </Button>
+        <Button
+          variant="neutral"
+          size="sm"
+          disabled={stats.bookmarks === 0}
+          onActivate={() => handlers.openAll(node.guid, 'tab')}
+        >
+          Open all in tabs
         </Button>
         {root ? null : (
           <Button variant="danger-ghost" size="sm" onActivate={() => handlers.remove([node.guid])}>
@@ -306,6 +337,7 @@ function SelectionDetails({
 }: { nodes: readonly PlacesNode[] } & Pick<InspectorProps, 'mirror' | 'roots' | 'handlers'>) {
   const { handlers } = rest;
   const bookmarks = nodes.filter((node) => node.type === 'bookmark' && !isPlaceQuery(node));
+  const openable = bookmarks.filter(canOpen).map((node) => node.guid);
   const folders = nodes.filter((node) => node.type === 'folder').length;
   const guids = nodes.map((node) => node.guid);
   return (
@@ -316,13 +348,7 @@ function SelectionDetails({
         detail={`${plural(bookmarks.length, 'bookmark')}, ${plural(folders, 'folder')}`}
       />
       <div className="bento-bookmarks__folder-field">
-        <EntryMenu
-          label="Move to"
-          entries={moveEntries(nodes, rest)}
-          className="bento-bookmarks__menu-button"
-        >
-          Move{'…'}
-        </EntryMenu>
+        <MoveButton onMove={(anchor) => handlers.chooseFolder(guids, anchor)} />
       </div>
       {bookmarks.length > 0 ? (
         <TagsField
@@ -336,19 +362,15 @@ function SelectionDetails({
         />
       ) : null}
       <Row gap="s" wrap className="bento-bookmarks__inspector-actions">
-        {bookmarks.length > 0 ? (
-          <Button
-            variant="neutral"
-            size="sm"
-            onActivate={() =>
-              handlers.open(
-                bookmarks.map((node) => node.guid),
-                'panel',
-              )
-            }
-          >
-            Open all in panels
-          </Button>
+        {openable.length > 0 ? (
+          <>
+            <Button variant="neutral" size="sm" onActivate={() => handlers.open(openable, 'panel')}>
+              Open all in panels
+            </Button>
+            <Button variant="neutral" size="sm" onActivate={() => handlers.open(openable, 'tab')}>
+              Open all in tabs
+            </Button>
+          </>
         ) : null}
         <Button variant="danger-ghost" size="sm" onActivate={() => handlers.remove(guids)}>
           Delete
@@ -364,6 +386,7 @@ function TagDetails({
   handlers,
 }: { name: string } & Pick<InspectorProps, 'mirror' | 'handlers'>) {
   const bookmarks = bookmarksWithTag(mirror, name);
+  const openable = bookmarks.filter(canOpen).map((node) => node.guid);
   return (
     <>
       <Head
@@ -379,15 +402,21 @@ function TagDetails({
         <Button
           variant="neutral"
           size="sm"
-          disabled={bookmarks.length === 0}
-          onActivate={() =>
-            handlers.open(
-              bookmarks.map((node) => node.guid),
-              'panel',
-            )
-          }
+          disabled={openable.length === 0}
+          onActivate={() => handlers.open(openable, 'panel')}
         >
           Open all in panels
+        </Button>
+        <Button
+          variant="neutral"
+          size="sm"
+          disabled={openable.length === 0}
+          onActivate={() => handlers.open(openable, 'tab')}
+        >
+          Open all in tabs
+        </Button>
+        <Button variant="ghost" size="sm" onActivate={() => handlers.renameTag(name)}>
+          Rename tag
         </Button>
         <Button
           variant="ghost"

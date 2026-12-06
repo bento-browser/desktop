@@ -26,7 +26,7 @@ import { useOverlayReadySignal } from '../bridge/overlayReady';
 import { useBookmarksStore } from '../state/bookmarks';
 import { usePrivateWindow } from '../state/privateWindow';
 import { useActiveWorkspaceIdForWindow } from '../state/workspaces';
-import { closeBookmarksView, openLibrary } from './titles';
+import { closeBookmarksView } from './titles';
 import { useOpenTabs } from './useOpenTabs';
 import { useVisibilityTokens } from './visibility';
 
@@ -76,7 +76,6 @@ function BookmarksApp() {
       openTabs={openTabs}
       send={dispatch}
       onClose={closeBookmarksView}
-      onOpenLibrary={openLibrary}
       openToken={openToken}
       focusSearchOnOpen={focusOnOpen}
       hideToken={hideToken}

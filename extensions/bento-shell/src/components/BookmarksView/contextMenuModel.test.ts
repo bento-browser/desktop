@@ -32,6 +32,16 @@ describe('routing a right-click', () => {
     expect(routeContextMenu(content)).toEqual({ route: 'menu', target: { kind: 'background' } });
   });
 
+  it('opens the menu of a tag in the tag list and of the list\'s column headings', () => {
+    const tagRow = el('DIV', { 'data-bm-tag-name': 'design' }, el('NAV'));
+    expect(routeContextMenu(el('SPAN', {}, tagRow))).toEqual({
+      route: 'menu',
+      target: { kind: 'tag', name: 'design' },
+    });
+    const head = el('DIV', { 'data-bm-columns': '' });
+    expect(routeContextMenu(el('BUTTON', {}, head))).toEqual({ route: 'menu', target: { kind: 'columns' } });
+  });
+
   it('takes the nearest one: a node inside the content is the node', () => {
     expect(routeContextMenu(node)).toEqual({ route: 'menu', target: { kind: 'node', guid: 'abc' } });
   });

@@ -1,9 +1,14 @@
 // The header strip: Back to browser, the breadcrumb of the shown place with its item count (or,
-// while a tag filter is on, the filter as one removable tag with its result count), the search field, the Grid and List toggle, the Sort and New menus and, in a narrow window, the Info
-// toggle that opens the inspector. Presentational.
+// while a tag filter is on, the filter as one removable tag with its result count), the search
+// field, the Grid and List toggle, the Sort menu (the Library's keys and directions, saved for every
+// folder), the New menu and, in a narrow window, the Info toggle that opens the inspector.
+// Presentational.
 
 import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
 import { Button, SearchField, Text, ToggleButton, ToggleButtonGroup } from '@muxui/react';
+import type { BookmarksSort } from '@shared/protocol';
+import ArrowDown from 'lucide-react/dist/esm/icons/arrow-down';
+import ArrowUp from 'lucide-react/dist/esm/icons/arrow-up';
 import ArrowUpDown from 'lucide-react/dist/esm/icons/arrow-up-down';
 import ChevronDown from 'lucide-react/dist/esm/icons/chevron-down';
 import ChevronLeft from 'lucide-react/dist/esm/icons/chevron-left';
@@ -16,8 +21,9 @@ import { BentoIcon } from '../primitives';
 import { EntryMenu } from './EntryMenu';
 import { sortEntries, type MenuEntry } from './menuEntries';
 import type { Crumb } from './model';
+import { SORT_LABELS, sortLabel } from './sortModel';
 import { TagFilter } from './Tags';
-import type { Location, SortMode, ViewLayout } from './types';
+import type { Location, ViewLayout } from './types';
 
 export interface HeaderProps {
   crumbs: readonly Crumb[];
@@ -29,7 +35,7 @@ export interface HeaderProps {
   query: string;
   searchRef: RefObject<HTMLInputElement | null>;
   layout: ViewLayout;
-  sort: SortMode;
+  sort: BookmarksSort;
   newEntries: readonly MenuEntry[];
   canCreate: boolean;
   inspectorOpen: boolean;
@@ -39,15 +45,13 @@ export interface HeaderProps {
   /** Down, or Enter, in the search field: continue in the results. */
   onSearchDown: () => void;
   onLayout: (layout: ViewLayout) => void;
-  onSort: (sort: SortMode) => void;
+  onSort: (sort: BookmarksSort) => void;
   onToggleInspector: () => void;
 }
 
-const SORT_LABELS: Record<SortMode, string> = {
-  manual: 'Manual',
-  name: 'Name',
-  date: 'Date added',
-};
+/** The Sort button's icon: the direction of a sort, or both arrows for the manual order. */
+const sortIcon = (sort: BookmarksSort) =>
+  sort.key === 'manual' ? ArrowUpDown : sort.direction === 'ascending' ? ArrowUp : ArrowDown;
 
 export function Header(props: HeaderProps) {
   const { crumbs, query, layout, sort, inspectorOpen } = props;
@@ -139,9 +143,9 @@ export function Header(props: HeaderProps) {
           <span className="bento-bookmarks__narrow-hidden">List</span>
         </ToggleButton>
       </ToggleButtonGroup>
-      <EntryMenu label={`Sort: ${SORT_LABELS[sort]}`} entries={sortEntries(sort, props.onSort)}>
-        <BentoIcon icon={ArrowUpDown} size="sm" />
-        <span className="bento-bookmarks__narrow-hidden">{`Sort: ${SORT_LABELS[sort]}`}</span>
+      <EntryMenu label={sortLabel(sort)} entries={sortEntries(sort, props.onSort)}>
+        <BentoIcon icon={sortIcon(sort)} size="sm" />
+        <span className="bento-bookmarks__narrow-hidden">{`Sort: ${SORT_LABELS[sort.key]}`}</span>
         <BentoIcon icon={ChevronDown} size="xs" />
       </EntryMenu>
       <EntryMenu

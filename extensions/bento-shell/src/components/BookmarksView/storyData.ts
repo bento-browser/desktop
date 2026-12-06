@@ -1,6 +1,7 @@
 // Story data for the visual folder and tag states: the sample tree with a "Previews" folder on the
-// toolbar whose subfolders hold 0, 1, 2 and 6 bookmarks (the folder tiles' previews), and
-// bookmarks with many tags and long tag names. Built from the shared fixture, so the fake tools
+// toolbar whose subfolders hold 0, 1, 2 and 6 bookmarks (the folder tiles' previews), bookmarks
+// with many tags and long tag names, one with three keywords and a bookmarklet Bento does not
+// open. Built from the shared fixture, so the fake tools
 // in `useFakeBookmarks` edit it like the sample.
 
 import type { BookmarksSnapshot, PlacesNode } from '@shared/protocol';
@@ -25,6 +26,7 @@ const bookmark = (name: string, parentGuid: string, index: number, url: string, 
     type: 'bookmark',
     title: new URL(url).hostname.replace(/^www\./, ''),
     url,
+    openable: true,
     ...(tags ? { tags } : {}),
   });
 
@@ -67,8 +69,22 @@ const added: PlacesNode[] = [
     'typography and type specimens for later',
     'a second very long tag name that will not fit',
   ]),
-  bookmark('pv-tags-one', PREVIEWS_GUID, 6, 'https://fonts.google.com/', ['typography']),
+  {
+    ...bookmark('pv-tags-one', PREVIEWS_GUID, 6, 'https://fonts.google.com/', ['typography']),
+    keyword: 'gf',
+    keywords: [{ keyword: 'gf' }, { keyword: 'fonts', postData: 'q=%s' }, { keyword: 'type' }],
+  },
+  // A bookmarklet: kept and edited like any other, never opened (no `openable`).
+  node('pv-bookmarklet', PREVIEWS_GUID, 7, {
+    type: 'bookmark',
+    title: 'Make readable',
+    url: 'javascript:void(document.body.style.maxWidth=%2240em%22)',
+    tags: ['tools'],
+  }),
 ];
+
+export const BOOKMARKLET_GUID = guid('pv-bookmarklet');
+export const KEYWORDS_GUID = guid('pv-tags-one');
 
 const nodes = [...SAMPLE_SNAPSHOT.nodes, ...added];
 

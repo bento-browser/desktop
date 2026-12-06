@@ -3,7 +3,13 @@
 // choices of a folder picker. Pure: nothing here reads the DOM or React, and nothing writes the
 // mirror.
 
-import { BOOKMARK_LIMITS, type PlacesNode, type PlacesTag } from '@shared/protocol';
+import {
+  BOOKMARK_LIMITS,
+  type BookmarkVisit,
+  type BookmarksSort,
+  type PlacesNode,
+  type PlacesTag,
+} from '@shared/protocol';
 
 import {
   childrenOf,
@@ -12,7 +18,8 @@ import {
   urlKey,
   type BookmarksData,
 } from '../../state/bookmarks';
-import type { ContentItem, Location, Roots, SortMode } from './types';
+import { sortForView } from './sortModel';
+import type { ContentItem, Location, Roots } from './types';
 
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
@@ -31,6 +38,18 @@ export const isRootGuid = (roots: Roots, guid: string): boolean =>
 /** A query bookmark (`place:`): shown dimmed, and only moved or deleted. */
 export const isPlaceQuery = (node: PlacesNode): boolean =>
   node.type === 'bookmark' && !!node.url?.startsWith('place:');
+
+/** Whether Bento opens this bookmark (a web, file or about: page; tools sets `openable`). */
+export const canOpen = (node: PlacesNode): boolean =>
+  node.type === 'bookmark' && node.openable === true;
+
+/** Why a bookmark does not open, for a menu: "Bento does not open javascript: addresses". Null for
+ * one that opens, and for folders and separators. */
+export function openBlockedReason(node: PlacesNode): string | null {
+  if (node.type !== 'bookmark' || canOpen(node)) return null;
+  const scheme = /^[a-z][a-z0-9+.-]*:/i.exec(node.url ?? '')?.[0].toLowerCase();
+  return scheme ? `Bento does not open ${scheme} addresses` : 'Bento does not open this address';
+}
 
 /** What a node is called on screen: a folder with no title is "Untitled", a bookmark with none
  * shows its address. */
@@ -154,6 +173,42 @@ export function folderChoices(
   return choices;
 }
 
+export interface FolderTreeNode {
+  guid: string;
+  title: string;
+  root: boolean;
+  children: FolderTreeNode[];
+}
+
+/** The folders a move may target as a nested tree (the folder picker), with the same exclusions as
+ * `folderChoices`. */
+export function folderTree(
+  data: BookmarksData,
+  roots: Roots,
+  showMobileRoot: boolean,
+  exclude: ReadonlySet<string> = new Set(),
+): FolderTreeNode[] {
+  const visit = (node: PlacesNode, root: boolean): FolderTreeNode[] =>
+    exclude.has(node.guid)
+      ? []
+      : [
+          {
+            guid: node.guid,
+            title: displayTitle(node),
+            root,
+            children: childrenOf(data, node.guid)
+              .filter((child) => child.type === 'folder')
+              .flatMap((child) => visit(child, false)),
+          },
+        ];
+  return topRootGuids(roots).flatMap((guid) => {
+    const node = data.nodes.get(guid);
+    if (!node) return [];
+    if (guid === roots.mobile && !showsMobileRoot(data, { roots, showMobileRoot })) return [];
+    return visit(node, true);
+  });
+}
+
 /** True when `guid` is `ancestor` or sits anywhere below it. */
 export function isWithin(data: BookmarksData, guid: string, ancestor: string): boolean {
   return guid === ancestor || pathOf(data, guid).some((node) => node.guid === ancestor);
@@ -192,29 +247,18 @@ export function bookmarksWithTag(data: BookmarksData, name: string): PlacesNode[
     .sort((a, b) => collator.compare(displayTitle(a), displayTitle(b)));
 }
 
-/** A view-only ordering. Manual keeps Places' order; Name puts folders first; Date shows the
- * newest first. A sorted list drops the separators, which only mean something in manual order. */
-export function sortNodes(nodes: readonly PlacesNode[], sort: SortMode): PlacesNode[] {
-  if (sort === 'manual') return [...nodes];
-  const kept = nodes.filter((node) => node.type !== 'separator');
-  if (sort === 'date') return kept.sort((a, b) => b.dateAdded - a.dateAdded);
-  const rank = (node: PlacesNode) => (node.type === 'folder' ? 0 : 1);
-  return kept.sort(
-    (a, b) => rank(a) - rank(b) || collator.compare(displayTitle(a), displayTitle(b)),
-  );
-}
-
-/** What the content area lists for a folder or a tag. A tag has no manual order of its own, so
- * "manual" lists its bookmarks by title. */
+/** What the content area lists for a folder or a tag, in the view's sort (sortModel.ts). A tag
+ * has no manual order of its own, so "manual" lists its bookmarks by title. */
 export function contentItems(
   data: BookmarksData,
   location: Location,
-  sort: SortMode,
+  sort: BookmarksSort,
+  visits: ReadonlyMap<string, BookmarkVisit>,
 ): ContentItem[] {
   const nodes =
     location.kind === 'folder'
-      ? sortNodes(childrenOf(data, location.guid), sort)
-      : sortNodes(bookmarksWithTag(data, location.name), sort);
+      ? sortForView(childrenOf(data, location.guid), sort, visits)
+      : sortForView(bookmarksWithTag(data, location.name), sort, visits);
   return nodes.map((node) => ({ node, path: null }));
 }
 
@@ -306,6 +350,24 @@ export function withTag(tags: readonly string[], input: string): string[] | null
   return tags.some((entry) => entry.toLowerCase() === lower) ? null : [...tags, tag];
 }
 
+/** What renaming the tag `from` to the typed text does: nothing (empty, not a tag, or the same
+ * name), a rename, or a merge into a tag that already exists under another name (tags ignore
+ * case, so a change of case alone is a rename). A merge names the existing tag as it is spelled. */
+export type TagRename =
+  | { kind: 'none' }
+  | { kind: 'rename'; to: string }
+  | { kind: 'merge'; to: string };
+
+export function tagRename(all: readonly PlacesTag[], from: string, input: string): TagRename {
+  const to = parseTag(input);
+  if (!to || to === from) return { kind: 'none' };
+  const lower = to.toLowerCase();
+  const existing = all.find(
+    (tag) => tag.name.toLowerCase() === lower && tag.name.toLowerCase() !== from.toLowerCase(),
+  );
+  return existing ? { kind: 'merge', to: existing.name } : { kind: 'rename', to };
+}
+
 /** Known tags the bookmark does not have yet, most used first, narrowed by what was typed. */
 export function suggestTags(
   all: readonly PlacesTag[],
@@ -321,25 +383,15 @@ export function suggestTags(
     .slice(0, limit);
 }
 
-const SCHEMES = new Set([
-  'http:',
-  'https:',
-  'file:',
-  'about:',
-  'moz-extension:',
-  'data:',
-  'place:',
-]);
-
-/** The address a typed text means, or null when Bento could not save it. Text with no scheme
- * is a web address. */
+/** The address a typed text means, or null when it is not one. Text with no scheme is a web
+ * address. Any scheme is kept, as Firefox keeps it (a bookmarklet's `javascript:`); whether Bento
+ * opens it is tools' `openable`. */
 export function parseBookmarkUrl(input: string): string | null {
   const text = input.trim();
   if (!text || text.length > BOOKMARK_LIMITS.url) return null;
   const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(text) && !/^[^/\s:]+:\d+(\/|$)/.test(text);
   try {
-    const url = new URL(hasScheme ? text : `https://${text}`);
-    return SCHEMES.has(url.protocol) ? url.href : null;
+    return new URL(hasScheme ? text : `https://${text}`).href;
   } catch {
     return null;
   }

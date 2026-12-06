@@ -6,8 +6,19 @@
 // the shell's mirror of the bookmark tree and the open tabs, and every change is a `bookmarks/*`
 // action handed to `send`; the entry (bookmarks/main.tsx) binds those to tools, and stories bind
 // them to a fake. Persistent state lives in Firefox and bento-tools; what is local here is
-// transient: where the view is, the selection, the search text, the sort, one rename, the new
-// bookmark form, the drawer and the undo toasts.
+// transient: where the view is, the selection, the search text, one rename (of a node or a tag),
+// the new bookmark form, the drawer, the folder picker, one question and the toasts. The sort is
+// Firefox's (`snapshot.sort`, one for every folder) and the list's columns are bento-tools'
+// (`snapshot.listColumns`).
+//
+// Cmd+Z and Shift+Cmd+Z step Firefox's shared bookmark undo stack (the Library's Undo and Redo),
+// and Cmd+X, Cmd+C and Cmd+V cut, copy and paste through the system clipboard in Firefox's own
+// formats, so the Library and other apps read them; in a text field every one of them stays the
+// field's (shortcuts.ts). Paste goes where the Library puts it (paste.ts). The "..." menu has the
+// Library's Import and Backup entries; each file action answers with a toast (fileNotice.ts), and
+// a restore asks first. Whatever an undo or redo
+// takes away (the folder shown, a node being renamed, a tag) the view lets go of: the location
+// falls back and stays there, and the selection keeps only what is still shown.
 //
 // There is no optimistic state: a change shows when the mirror reports it. What follows a create
 // (select the new folder and rename it) waits for its request's GUID in the mirror (followups.ts).
@@ -28,6 +39,10 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 
+import { BOOKMARK_LIMITS, type BookmarksBackup } from '@shared/protocol';
+
+import { canPasteInto, newPlacesGuid } from '../../state/bookmarks';
+import { ConfirmBar, type ConfirmRequest } from './ConfirmBar';
 import { ContextMenu } from './ContextMenu';
 import {
   routeContextKey,
@@ -37,6 +52,7 @@ import {
 import { Content } from './Content';
 import { dropMoves, indexForSlot, isMoveNoop } from './drop';
 import { FailedView } from './FailedView';
+import { fileNotice } from './fileNotice';
 import { settleFollowups, type Followup } from './followups';
 import {
   CONTENT_SELECTOR,
@@ -46,21 +62,27 @@ import {
   nodeSelector,
 } from './focus';
 import { playFlip, type FlipRecord } from './flip';
+import { FolderPicker, type FolderPickerRequest } from './FolderPicker';
 import { FolderTree } from './FolderTree';
 import { focusWhenReady } from './focusWhenReady';
 import { Header } from './Header';
 import { Inspector } from './Inspector';
+import { listColumns, toggleColumn, type ColumnId } from './listColumns';
 import {
+  backgroundEntries,
+  columnEntries,
   createEntries,
-  moveEntries,
   nodeEntries,
   tabEntries,
+  tagEntries,
   type MenuContext,
   type MenuEntry,
 } from './menuEntries';
 import {
   ancestorsOf,
+  bookmarksWithTag,
   breadcrumb,
+  canOpen,
   contentItems,
   displayTitle,
   folderChoices,
@@ -85,7 +107,11 @@ import {
   type GridPosition,
   type Selection,
 } from './selection';
+import { openManyDecision, openManyQuestion, type OpenSource } from './openMany';
+import { contentPasteTarget, type PasteTarget } from './paste';
 import { SelectionBar } from './SelectionBar';
+import { clipboardShortcut, undoShortcut } from './shortcuts';
+import { nextHeaderSort } from './sortModel';
 import { TabsDrawer } from './TabsDrawer';
 import { UndoToasts, type UndoToast } from './UndoToasts';
 import { useBookmarkActions, type ActionUi } from './useBookmarkActions';
@@ -97,7 +123,7 @@ import type {
   BookmarksMirror,
   Location,
   OpenTab,
-  SortMode,
+  OpenWhere,
 } from './types';
 import './BookmarksView.css';
 
@@ -108,8 +134,6 @@ export interface BookmarksViewProps {
   send: (action: BookmarksAction) => void;
   /** Leaves the view. */
   onClose: () => void;
-  /** Leaves the view for Firefox's Library (import, export and backups live there). */
-  onOpenLibrary: () => void;
   /** Changes on every show: the view starts fresh and, unless `focusSearchOnOpen` is false, puts
    * the focus in the search field. */
   openToken?: number;
@@ -121,12 +145,12 @@ export interface BookmarksViewProps {
   /** Starting state, for stories. */
   initialLocation?: Location;
   initialQuery?: string;
-  initialSort?: SortMode;
   initialSelection?: readonly string[];
   initialDrawerOpen?: boolean;
   initialInspectorOpen?: boolean;
   initialRenaming?: string;
   initialCreatingIn?: string;
+  initialRenamingTag?: string;
 }
 
 /** The open right-click menu: what it is about and where it opened (from the view's top left). */
@@ -150,21 +174,20 @@ function ReadyView({
   openTabs,
   send,
   onClose,
-  onOpenLibrary,
   openToken = 0,
   focusSearchOnOpen = true,
   hideToken = 0,
   initialLocation,
   initialQuery = '',
-  initialSort = 'manual',
   initialSelection,
   initialDrawerOpen = false,
   initialInspectorOpen = false,
   initialRenaming,
   initialCreatingIn,
+  initialRenamingTag,
   snapshot,
 }: BookmarksViewProps & { snapshot: NonNullable<BookmarksMirror['snapshot']> }) {
-  const { roots, viewMode: layout } = snapshot;
+  const { roots, viewMode: layout, sort, listColumns: shownColumns, clipboard } = snapshot;
   const rootRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLElement>(null);
@@ -178,7 +201,6 @@ function ReadyView({
     selectGuids(initialSelection ?? []),
   );
   const [query, setQuery] = useState(initialQuery);
-  const [sort, setSort] = useState<SortMode>(initialSort);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set([roots.toolbar]));
   const [renaming, setRenaming] = useState<string | null>(initialRenaming ?? null);
   const [creatingIn, setCreatingIn] = useState<string | null>(initialCreatingIn ?? null);
@@ -186,7 +208,22 @@ function ReadyView({
   const [inspectorOpen, setInspectorOpen] = useState(initialInspectorOpen);
   const [toasts, setToasts] = useState<UndoToast[]>([]);
   const [contextMenu, setContextMenu] = useState<ContextState | null>(null);
+  const [renamingTag, setRenamingTag] = useState<string | null>(initialRenamingTag ?? null);
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const [picker, setPicker] = useState<FolderPickerRequest | null>(null);
+  /** Firefox's automatic backups, listed as the "..." menu opens. */
+  const [backups, setBackups] = useState<readonly BookmarksBackup[] | null>(null);
   const nextToastId = useRef(0);
+  /** Numbers the questions and the folder picker's openings. */
+  const nextRequestId = useRef(0);
+  /** Where the last right-click menu opened: Move to… opens the folder picker there. */
+  const contextPoint = useRef({ x: 0, y: 0 });
+  /** A multiple open waiting for tools' count (openMany.ts). */
+  const pendingOpen = useRef<{ requestId: string; source: OpenSource; where: OpenWhere } | null>(
+    null,
+  );
+  /** File actions sent from here and not answered yet: only their results are this view's. */
+  const pendingFiles = useRef(new Set<string>());
   const drawer = usePresence(drawerOpen, 'bento-bookmarks-drawer-out');
   const deferredQuery = useDeferredValue(query);
   const searching = query.trim() !== '';
@@ -215,8 +252,8 @@ function ReadyView({
     () =>
       searching
         ? searchItems(data, roots, deferredQuery, tag)
-        : contentItems(data, location, sort),
-    [searching, data, roots, deferredQuery, tag, location, sort],
+        : contentItems(data, location, sort, mirror.visits),
+    [searching, data, roots, deferredQuery, tag, location, sort, mirror.visits],
   );
   const order = useMemo(() => items.map((item) => item.node.guid), [items]);
   const current = useMemo(() => prune(selection, order), [selection, order]);
@@ -246,7 +283,9 @@ function ReadyView({
 
   /** Where New puts a bookmark, folder or separator: the shown folder, unless a tag or a search is. */
   const createParent = folderGuid !== null && !searching ? folderGuid : null;
-  const reorderable = createParent !== null && sort === 'manual';
+  const reorderable = createParent !== null && sort.key === 'manual';
+  const columns = useMemo(() => listColumns(shownColumns, searching), [shownColumns, searching]);
+  const cutGuids = useMemo(() => new Set(clipboard.cut), [clipboard.cut]);
 
   // Latest values for handlers that outlive a render (the Esc listener, drag callbacks, actions).
   const mirrorRef = useRef(mirror);
@@ -262,6 +301,8 @@ function ReadyView({
     createParent,
     items,
     focusSearchOnOpen,
+    undo: snapshot.undo,
+    snapshot,
   });
   live.current = {
     current,
@@ -274,6 +315,8 @@ function ReadyView({
     createParent,
     items,
     focusSearchOnOpen,
+    undo: snapshot.undo,
+    snapshot,
   };
 
   const followupsRef = useRef<Followup[]>([]);
@@ -285,6 +328,24 @@ function ReadyView({
   useEffect(() => {
     followupsRef.current = settleFollowups(followupsRef.current, data);
   }, [data]);
+
+  // What the mirror no longer has (an undo, another window) is let go of. A place that is gone
+  // stays fallen back, so a redo does not jump the view back into it; a follow-up that moved the
+  // view on meanwhile (a renamed tag, above) wins.
+  useEffect(() => {
+    if (location !== rawLocation) {
+      setRawLocation((raw) => (raw === rawLocation ? location : raw));
+    }
+    if (renaming !== null && !data.nodes.has(renaming)) setRenaming(null);
+    if (creatingIn !== null && data.nodes.get(creatingIn)?.type !== 'folder') setCreatingIn(null);
+  }, [data, location, rawLocation, renaming, creatingIn]);
+
+  useEffect(() => {
+    const lower = renamingTag?.toLowerCase();
+    if (lower && !mirror.tags.some((entry) => entry.name.toLowerCase() === lower)) {
+      setRenamingTag(null);
+    }
+  }, [mirror.tags, renamingTag]);
 
   // The settle of a reorder: positions recorded before the drop, played once the mirror changes.
   useLayoutEffect(() => {
@@ -360,11 +421,105 @@ function ReadyView({
         setInspectorOpen(true);
         focusLater(TAGS_INPUT_SELECTOR);
       },
+      openMany: (source, where) => {
+        const requestId = newPlacesGuid();
+        pendingOpen.current = { requestId, source, where };
+        send(
+          'parentGuid' in source
+            ? { type: 'bookmarks/prepareOpen', requestId, parentGuid: source.parentGuid }
+            : { type: 'bookmarks/prepareOpen', requestId, guids: [...source.guids] },
+        );
+      },
+      confirm: (request) => {
+        nextRequestId.current += 1;
+        setConfirm({ ...request, id: nextRequestId.current });
+      },
+      renameTag: (name) => setRenamingTag(name),
+      tagRenamed: (from, to) => {
+        const lower = from.toLowerCase();
+        setRawLocation((raw) =>
+          raw.kind === 'tag' && raw.name.toLowerCase() === lower ? { kind: 'tag', name: to } : raw,
+        );
+      },
+      fileSent: (requestId) => pendingFiles.current.add(requestId),
+      chooseFolder: (guids, anchor) => {
+        const origin = rootRef.current?.getBoundingClientRect();
+        const left = origin?.left ?? 0;
+        const top = origin?.top ?? 0;
+        const box = anchor?.getBoundingClientRect();
+        const point = contextPoint.current;
+        nextRequestId.current += 1;
+        setPicker({
+          id: nextRequestId.current,
+          guids: [...guids],
+          rect: box
+            ? { left: box.left - left, top: box.top - top, width: box.width, height: box.height }
+            : { left: point.x, top: point.y, width: 0, height: 0 },
+        });
+      },
     }),
-    [focusLater],
+    [focusLater, send],
   );
 
   const actions = useBookmarkActions({ mirrorRef, send, onClose, follow, ui });
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+
+  // Tools' count for a multiple open: open now, or ask first past Firefox's warning count.
+  useEffect(() => {
+    const prepared = mirror.openPrepared;
+    const pending = pendingOpen.current;
+    if (!prepared || !pending || prepared.requestId !== pending.requestId) return;
+    pendingOpen.current = null;
+    const decision = openManyDecision(prepared);
+    if (decision === 'open') actionsRef.current.openNow(pending.source, pending.where);
+    else if (decision === 'confirm') {
+      nextRequestId.current += 1;
+      setConfirm({
+        id: nextRequestId.current,
+        ...openManyQuestion(prepared.count, pending.where),
+        onConfirm: () => actionsRef.current.openNow(pending.source, pending.where),
+      });
+    }
+  }, [mirror.openPrepared]);
+
+  // The answer to a file action sent from here: the backups fill the Restore submenu, anything
+  // else is said in a toast.
+  useEffect(() => {
+    const result = mirror.fileResult;
+    if (!result || !pendingFiles.current.delete(result.requestId)) return;
+    if (result.operation === 'listBackups') {
+      if (result.outcome === 'done') setBackups(result.backups ?? []);
+      return;
+    }
+    const notice = fileNotice(result);
+    if (notice) ui.toast(notice);
+  }, [mirror.fileResult, ui]);
+
+  const refreshClipboard = useCallback(() => send({ type: 'bookmarks/clipboard/refresh' }), [send]);
+
+  // Another app may have changed the clipboard while the window was in the background.
+  useEffect(() => {
+    window.addEventListener('focus', refreshClipboard);
+    return () => window.removeEventListener('focus', refreshClipboard);
+  }, [refreshClipboard]);
+
+  /** A paste target, if the clipboard can go there now. */
+  const pasteable = useCallback((target: PasteTarget | null): PasteTarget | null => {
+    if (!target) return null;
+    return canPasteInto(mirrorRef.current, live.current.snapshot, target.parentGuid) ? target : null;
+  }, []);
+
+  /** Where Paste goes from the content: before the last selected item, or at the end. */
+  const contentPaste = useCallback(
+    (guids: readonly string[]): PasteTarget | null => {
+      const { location: here, query: text } = live.current;
+      const open = here.kind === 'folder' && text.trim() === '' ? here.guid : null;
+      const last = guids.length > 0 ? mirrorRef.current.nodes.get(guids[guids.length - 1]!) : undefined;
+      return pasteable(contentPasteTarget(open, last, live.current.snapshot.sort.key !== 'manual'));
+    },
+    [pasteable],
+  );
 
   const navigate = useCallback((next: Location, select: readonly string[] = []) => {
     setRawLocation(next);
@@ -390,11 +545,13 @@ function ReadyView({
     }
   }, [navigate, roots.root]);
 
-  /** Enter and a double-click: a folder opens in the view, bookmarks open in the window. */
+  /** Enter and a double-click: a folder opens in the view, bookmarks open in the window. A
+   * bookmark Bento does not open (a bookmarklet) is selected instead, for the inspector. */
   const activate = useCallback(
     (guids: readonly string[], where: 'panel' | 'tab') => {
       const only = guids.length === 1 ? mirrorRef.current.nodes.get(guids[0]!) : undefined;
       if (only?.type === 'folder') navigate({ kind: 'folder', guid: only.guid });
+      else if (only && !canOpen(only)) setSelection(selectOnly(only.guid));
       else actions.open(guids, where);
     },
     [actions, navigate],
@@ -473,8 +630,13 @@ function ReadyView({
     setRenaming(null);
     setCreatingIn(null);
     setContextMenu(null);
+    setRenamingTag(null);
+    setConfirm(null);
+    setPicker(null);
+    pendingOpen.current = null;
+    refreshClipboard();
     if (live.current.focusSearchOnOpen) searchRef.current?.focus();
-  }, [openToken, cancelDrag]);
+  }, [openToken, cancelDrag, refreshClipboard]);
 
   useEffect(() => {
     if (hideToken === 0) return;
@@ -483,18 +645,69 @@ function ReadyView({
     setRenaming(null);
     setCreatingIn(null);
     setContextMenu(null);
+    setRenamingTag(null);
+    setConfirm(null);
+    setPicker(null);
+    pendingOpen.current = null;
     setToasts([]);
   }, [hideToken, cancelDrag]);
 
+  /** Cmd+X, Cmd+C or Cmd+V on a folder row of the tree (that folder, pasting inside it) or in the
+   * content (its selection). Buttons, menus and the inspector keep the keys; false when the key
+   * is not the view's. */
+  const clipboardKey = useCallback(
+    (edit: 'cut' | 'copy' | 'paste', target: Element): boolean => {
+      const row = target.closest<HTMLElement>('[data-bm-tree-guid]');
+      const inContent =
+        target === document.body ||
+        target === rootRef.current ||
+        !!contentRef.current?.contains(target);
+      if (!row && !inContent) return false;
+      const treeGuid = row?.dataset.bmTreeGuid;
+      const guids = treeGuid
+        ? [treeGuid]
+        : selectedInOrder(live.current.current, live.current.order);
+      if (edit === 'paste') {
+        const at = treeGuid ? pasteable({ parentGuid: treeGuid, index: null }) : contentPaste(guids);
+        if (at) actions.paste(at);
+      } else if (
+        guids.length > 0 &&
+        guids.length <= BOOKMARK_LIMITS.guids &&
+        !guids.some((guid) => isRootGuid(roots, guid))
+      ) {
+        actions[edit](guids);
+      }
+      return true;
+    },
+    [actions, contentPaste, pasteable, roots],
+  );
+
   // Esc: an inline edit, the new bookmark form, a search with text, a panel that covers the
-  // content (narrow window), then the view. A menu, a field's own Esc and an open drag take theirs
-  // before it gets here. Cmd+F goes to the search field.
+  // content (narrow window), then the view. A menu, a field's own Esc, the folder picker, a
+  // question and an open drag take theirs before it gets here. Cmd+F goes to the search field;
+  // Cmd+Z and Shift+Cmd+Z step the undo stack outside text fields.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'f' && (event.metaKey || event.ctrlKey) && !event.altKey) {
         event.preventDefault();
         searchRef.current?.focus();
         searchRef.current?.select();
+        return;
+      }
+      const step = event.defaultPrevented
+        ? null
+        : undoShortcut(event, event.target instanceof Element ? event.target : null);
+      if (step) {
+        event.preventDefault();
+        const { undo } = live.current;
+        if (step === 'undo' && undo.canUndo) send({ type: 'bookmarks/undo' });
+        if (step === 'redo' && undo.canRedo) send({ type: 'bookmarks/redo' });
+        return;
+      }
+      const target = event.target instanceof Element ? event.target : null;
+      const edit = event.defaultPrevented ? null : clipboardShortcut(event, target);
+      if (edit && target && clipboardKey(edit, target)) {
+        event.preventDefault();
         return;
       }
       if (event.key !== 'Escape' || event.defaultPrevented) return;
@@ -508,7 +721,7 @@ function ReadyView({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [drawer.ref, onClose]);
+  }, [drawer.ref, onClose, send, clipboardKey]);
 
   // ---- Content: presses, clicks and keys --------------------------------------------------
 
@@ -541,6 +754,25 @@ function ReadyView({
       if (!isSuppressed()) activate([guid], 'panel');
     },
     [activate, isSuppressed],
+  );
+
+  const onAuxActivate = useCallback(
+    (guid: string) => actions.openInBackground(guid),
+    [actions],
+  );
+
+  const onToggleColumn = useCallback(
+    (id: ColumnId) =>
+      send({ type: 'bookmarks/setListColumns', columns: toggleColumn(shownColumns, id) }),
+    [shownColumns, send],
+  );
+
+  const onTagRenamed = useCallback(
+    (from: string, text: string) => {
+      setRenamingTag(null);
+      actions.commitTagRename(from, text);
+    },
+    [actions],
   );
 
   const onRenamed = useCallback(
@@ -591,6 +823,7 @@ function ReadyView({
         break;
       case 'Delete':
       case 'Backspace':
+        if (mod) break;
         event.preventDefault();
         if (guids.length > 0) actions.remove(guids);
         else if (event.key === 'Backspace') goUp();
@@ -628,8 +861,9 @@ function ReadyView({
           ),
         ),
       tag,
+      paste: null,
     }),
-    [data, roots, tag],
+    [data, roots, tag, snapshot.showMobileRoot],
   );
 
   const contextContent = useMemo((): { label: string; entries: MenuEntry[] } | null => {
@@ -639,26 +873,62 @@ function ReadyView({
       (guid) => data.nodes.get(guid) ?? [],
     );
     let content: { label: string; entries: MenuEntry[] } | null = null;
+    // A folder of the tree takes the paste inside it; the content puts it where the Library does.
+    const paste =
+      target.kind === 'tree'
+        ? pasteable({ parentGuid: target.guid, index: null })
+        : target.kind === 'background'
+          ? pasteable(createParent ? { parentGuid: createParent, index: null } : null)
+          : contentPaste(guids);
+    const ctx = { ...menuContext, paste };
     if (target.kind === 'tab') {
       const tab = openTabs.find((entry) => entry.id === target.id);
       if (tab) {
         content = {
           label: `Save ${tab.title || tab.url}`,
-          entries: tabEntries(tab, createParent, menuContext, actions),
+          entries: tabEntries(tab, createParent, ctx, actions),
         };
       }
+    } else if (target.kind === 'tag') {
+      const lower = target.name.toLowerCase();
+      if (mirror.tags.some((entry) => entry.name.toLowerCase() === lower)) {
+        content = {
+          label: `Actions for tag ${target.name}`,
+          entries: tagEntries(
+            target.name,
+            bookmarksWithTag(data, target.name).map((node) => node.guid),
+            actions,
+          ),
+        };
+      }
+    } else if (target.kind === 'columns') {
+      content = { label: 'Show columns', entries: columnEntries(shownColumns, onToggleColumn) };
     } else if (target.kind === 'background') {
       content = createParent
-        ? { label: 'Folder actions', entries: createEntries(createParent, actions) }
+        ? { label: 'Folder actions', entries: backgroundEntries(createParent, ctx, actions) }
         : null;
     } else if (nodes.length > 0) {
       content = {
         label: nodes.length > 1 ? 'Actions for selection' : `Actions for ${displayTitle(nodes[0]!)}`,
-        entries: nodeEntries(nodes, menuContext, actions),
+        entries: nodeEntries(nodes, ctx, actions),
       };
     }
     return content && content.entries.length > 0 ? content : null;
-  }, [contextMenu, data, openTabs, createParent, menuContext, actions]);
+  }, [
+    contextMenu,
+    data,
+    mirror.tags,
+    openTabs,
+    createParent,
+    menuContext,
+    actions,
+    shownColumns,
+    onToggleColumn,
+    pasteable,
+    contentPaste,
+    // Paste follows the clipboard while the menu is open.
+    clipboard,
+  ]);
 
   // The thing the menu is about is gone (another window deleted it): the menu goes with it.
   useEffect(() => {
@@ -677,12 +947,11 @@ function ReadyView({
       }
     }
     const origin = rootRef.current?.getBoundingClientRect();
-    setContextMenu({
-      target,
-      guids,
-      x: clientX - (origin?.left ?? 0),
-      y: clientY - (origin?.top ?? 0),
-    });
+    const x = clientX - (origin?.left ?? 0);
+    const y = clientY - (origin?.top ?? 0);
+    contextPoint.current = { x, y };
+    refreshClipboard();
+    setContextMenu({ target, guids, x, y });
   };
 
   /** The page's menu never shows here. A text field keeps the native one; an element with actions
@@ -759,7 +1028,7 @@ function ReadyView({
           focusLater(CONTENT_SELECTOR);
         }}
         onLayout={(mode) => send({ type: 'bookmarks/setViewMode', mode })}
-        onSort={setSort}
+        onSort={(next) => send({ type: 'bookmarks/setSort', sort: next })}
         onToggleInspector={() => setInspectorOpen((open) => !open)}
       />
       <div
@@ -775,12 +1044,30 @@ function ReadyView({
           footer={{
             canSort: folderGuid !== null,
             tabsOpen: drawerOpen,
+            undo: snapshot.undo,
+            backups,
+            onUndo: () => send({ type: 'bookmarks/undo' }),
+            onRedo: () => send({ type: 'bookmarks/redo' }),
             onSort: () => folderGuid && actions.sortFolder(folderGuid),
             onToggleTabs: () => setDrawerOpen((open) => !open),
-            onOpenLibrary,
+            onBackup: () => actions.file('backup'),
+            onRestore: actions.restore,
+            onImportHtml: () => actions.file('importHtml'),
+            onExportHtml: () => actions.file('exportHtml'),
+            onImportBrowser: () => {
+              // Firefox opens its wizard in a tab of this window, under the view.
+              send({ type: 'bookmarks/importFromBrowser' });
+              onClose();
+            },
           }}
+          onFooterOpen={() => actions.file('listBackups')}
+          cut={cutGuids}
+          renamingTag={renamingTag}
           onNavigate={navigate}
           onToggle={toggleFolder}
+          onRenameTag={setRenamingTag}
+          onTagRenamed={onTagRenamed}
+          onTagRenameCancel={() => setRenamingTag(null)}
         />
         <main className="bento-bookmarks__main">
           <Content
@@ -793,6 +1080,7 @@ function ReadyView({
             selection={current}
             renaming={renaming}
             dragging={draggingGuids}
+            cut={cutGuids}
             tabIcons={tabIcons}
             contentRef={contentRef}
             canCreate={canCreate}
@@ -807,13 +1095,24 @@ function ReadyView({
             onShowTabs={() => setDrawerOpen(true)}
             onClearSearch={() => setQuery('')}
             onSearchAll={clearTag}
+            columns={columns}
+            shownColumns={shownColumns}
+            sort={sort}
+            onSortColumn={(key) =>
+              send({
+                type: 'bookmarks/setSort',
+                sort: nextHeaderSort(sort, key, location.kind === 'folder'),
+              })
+            }
+            onToggleColumn={onToggleColumn}
+            onAuxActivate={onAuxActivate}
           />
           {bar.mounted ? (
             <SelectionBar
               barRef={bar.ref}
               nodes={barNodes.current}
               exiting={bar.exiting}
-              moveEntries={moveEntries(barNodes.current, menuContext, actions)}
+              onMove={actions.chooseFolder}
               onOpen={(guids) => actions.open(guids, 'panel')}
               onTag={actions.editTags}
               onDelete={actions.remove}
@@ -857,6 +1156,15 @@ function ReadyView({
       <UndoToasts
         toasts={toasts}
         onRemove={(id) => setToasts((open) => open.filter((toast) => toast.id !== id))}
+      />
+      <ConfirmBar request={confirm} onClose={() => setConfirm(null)} />
+      <FolderPicker
+        request={picker}
+        mirror={mirror}
+        roots={roots}
+        onMove={actions.moveTo}
+        onCreateFolder={actions.createFolder}
+        onClose={() => setPicker(null)}
       />
       <ContextMenu
         request={

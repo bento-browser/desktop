@@ -18,6 +18,8 @@ export interface EntryMenuProps {
   placement?: 'bottom-start' | 'bottom-end' | 'top-start';
   disabled?: boolean;
   title?: string;
+  /** Told when the menu opens and closes (the "..." menu lists the backups as it opens). */
+  onOpenChange?: (open: boolean) => void;
 }
 
 export function EntryMenu({
@@ -28,9 +30,10 @@ export function EntryMenu({
   placement = 'bottom-start',
   disabled,
   title,
+  onOpenChange,
 }: EntryMenuProps) {
   return (
-    <Menu.Root disabled={disabled}>
+    <Menu.Root disabled={disabled} onOpenChange={onOpenChange}>
       <Menu.Trigger className={className} aria-label={label} title={title}>
         {children}
       </Menu.Trigger>

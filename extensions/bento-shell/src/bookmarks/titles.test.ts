@@ -6,11 +6,9 @@ vi.mock('../bridge/chromeTitle', () => ({ sendChromeTitle }));
 
 import {
   CLOSE_TITLE_PREFIX,
-  OPEN_LIBRARY_TITLE_PREFIX,
   OPEN_TITLE_PREFIX,
   closeBookmarksView,
   openBookmarksView,
-  openLibrary,
   titleFor,
 } from './titles';
 
@@ -35,18 +33,12 @@ describe('Bookmarks view title requests', () => {
     expect(titleFor(CLOSE_TITLE_PREFIX)).toMatch(new RegExp(`^${CLOSE_TITLE_PREFIX}_\\d+$`));
   });
 
-  it('sends one title per request: open, close and the Library', () => {
+  it('sends one title per request: open and close', () => {
     openBookmarksView();
     closeBookmarksView();
-    openLibrary();
     const titles = sendChromeTitle.mock.calls.map(([title]) => String(title));
-    expect(titles).toHaveLength(3);
+    expect(titles).toHaveLength(2);
     expect(titles[0]).toMatch(/^BENTO_OPEN_BOOKMARKS_\d+$/);
     expect(titles[1]).toMatch(/^BENTO_CLOSE_BOOKMARKS_\d+$/);
-    expect(titles[2]).toMatch(/^BENTO_OPEN_LIBRARY_\d+$/);
-  });
-
-  it('names the Library request BENTO_OPEN_LIBRARY, the prefix the chrome lane listens for', () => {
-    expect(OPEN_LIBRARY_TITLE_PREFIX).toBe('BENTO_OPEN_LIBRARY');
   });
 });
