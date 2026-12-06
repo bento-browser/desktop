@@ -5,7 +5,7 @@
 // columns button (or a right-click on the headings) shows and hides them. Presentational: it takes
 // the items and what is selected, and calls back.
 
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
@@ -202,6 +202,9 @@ function EmptyState({
   );
 }
 
+const sameCells = (a: readonly MosaicCell[], b: readonly MosaicCell[]) =>
+  a.length === b.length && a.every((cell, at) => cell.url === b[at]?.url && cell.src === b[at]?.src);
+
 export function Content(props: ContentProps) {
   const { mirror, items, layout, query, selection, renaming, dragging, cut, tabIcons, previews } =
     props;
@@ -209,15 +212,17 @@ export function Content(props: ContentProps) {
   const template = listTemplate(props.columns);
   // Results carry a folder path each, which a tile has no room for.
   const shown: ViewLayout = searching ? 'list' : layout;
-  // Each folder tile's cells, kept between renders while its icons are unchanged, so the tile's memo holds.
+  // Each folder tile's cells. A tile whose addresses and icons are unchanged keeps the same array,
+  // so its memo holds when icons arrive for other tiles.
+  const lastMosaics = useRef(new Map<string, MosaicCell[]>());
   const mosaics = useMemo(() => {
     const cells = new Map<string, MosaicCell[]>();
     for (const [guid, urls] of previews) {
-      cells.set(
-        guid,
-        urls.map((url) => ({ url, src: resolveFavicon(mirror.favicons, tabIcons, url) })),
-      );
+      const next = urls.map((url) => ({ url, src: resolveFavicon(mirror.favicons, tabIcons, url) }));
+      const kept = lastMosaics.current.get(guid);
+      cells.set(guid, kept && sameCells(kept, next) ? kept : next);
     }
+    lastMosaics.current = cells;
     return cells;
   }, [previews, mirror.favicons, tabIcons]);
 

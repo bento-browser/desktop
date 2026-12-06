@@ -238,7 +238,7 @@ describe('the menu of a tag', () => {
       'Remove tag from all',
     ]);
     run(entries, 'open-all-tabs');
-    expect(h.open).toHaveBeenCalledWith(guids, 'tab');
+    expect(h.open).toHaveBeenCalledWith(guids, 'tab', 'tag “design”');
     run(entries, 'rename-tag');
     expect(h.renameTag).toHaveBeenCalledWith('design');
   });

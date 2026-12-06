@@ -139,6 +139,14 @@ describe('the content of a location', () => {
     expect(resolveLocation(mirror, ROOTS, bento)).toEqual(bento);
   });
 
+  it('hands back the fallback itself, also when the mirror has no toolbar, so it stays put', () => {
+    const fallback = { kind: 'folder', guid: ROOTS.toolbar } as const;
+    const noToolbar = { ...mirror, nodes: new Map([...mirror.nodes].filter(([guid]) => guid !== ROOTS.toolbar)) };
+    expect(resolveLocation(noToolbar, ROOTS, fallback)).toBe(fallback);
+    const once = resolveLocation(noToolbar, ROOTS, { kind: 'tag', name: 'zzz' });
+    expect(resolveLocation(noToolbar, ROOTS, once)).toBe(once);
+  });
+
   it('makes a breadcrumb from the root down, the current place last and not a link', () => {
     const crumbs = breadcrumb(mirror, { kind: 'folder', guid: byTitle('Design').guid });
     expect(crumbs.map((crumb) => crumb.label)).toEqual(['Bookmarks Toolbar', 'Bento', 'Design']);

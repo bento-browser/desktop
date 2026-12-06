@@ -11,8 +11,8 @@ describe('opening many bookmarks', () => {
     expect(openManyDecision({ ...prepared, count: 0 })).toBe('none');
   });
 
-  it('names what opens', () => {
-    expect(openManyQuestion(24, 'tab').title).toBe('Open 24 tabs?');
-    expect(openManyQuestion(6, 'panel').confirmLabel).toBe('Open 6 panels');
+  it('names what opens and where it comes from', () => {
+    expect(openManyQuestion(24, 'tab', '“Design”').title).toBe('Open 24 tabs from “Design”?');
+    expect(openManyQuestion(6, 'panel', 'the selection').confirmLabel).toBe('Open 6 panels');
   });
 });

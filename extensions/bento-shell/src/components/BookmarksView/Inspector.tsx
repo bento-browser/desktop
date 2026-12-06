@@ -18,7 +18,7 @@ import { CreateBookmark } from './CreateBookmark';
 import { Favicon } from './Favicon';
 import { folderIcon } from './folderIcon';
 import { CommitField, TagsField } from './Fields';
-import type { MenuHandlers } from './menuEntries';
+import { tagSource, type MenuHandlers } from './menuEntries';
 import {
   bookmarksWithTag,
   canOpen,
@@ -403,7 +403,7 @@ function TagDetails({
           variant="neutral"
           size="sm"
           disabled={openable.length === 0}
-          onActivate={() => handlers.open(openable, 'panel')}
+          onActivate={() => handlers.open(openable, 'panel', tagSource(name))}
         >
           Open all in panels
         </Button>
@@ -411,7 +411,7 @@ function TagDetails({
           variant="neutral"
           size="sm"
           disabled={openable.length === 0}
-          onActivate={() => handlers.open(openable, 'tab')}
+          onActivate={() => handlers.open(openable, 'tab', tagSource(name))}
         >
           Open all in tabs
         </Button>

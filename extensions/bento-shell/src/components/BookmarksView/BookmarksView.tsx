@@ -14,7 +14,9 @@
 // Cmd+Z and Shift+Cmd+Z step Firefox's shared bookmark undo stack (the Library's Undo and Redo),
 // and Cmd+X, Cmd+C and Cmd+V cut, copy and paste through the system clipboard in Firefox's own
 // formats, so the Library and other apps read them; in a text field every one of them stays the
-// field's (shortcuts.ts). Paste goes where the Library puts it (paste.ts). The "..." menu has the
+// field's, and so does a key that does nothing here or meets selected text on the page
+// (shortcuts.ts). Paste goes where the Library puts it (paste.ts); from a folder row of the tree it
+// opens that folder first. The "..." menu has the
 // Library's Import and Backup entries; each file action answers with a toast (fileNotice.ts), and
 // a restore asks first. Whatever an undo or redo
 // takes away (the folder shown, a node being renamed, a tag) the view lets go of: the location
@@ -39,7 +41,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 
-import { BOOKMARK_LIMITS, type BookmarksBackup } from '@shared/protocol';
+import { BOOKMARK_LIMITS, type BookmarkVisit, type BookmarksBackup } from '@shared/protocol';
 
 import { canPasteInto, newPlacesGuid } from '../../state/bookmarks';
 import { ConfirmBar, type ConfirmRequest } from './ConfirmBar';
@@ -64,7 +66,7 @@ import {
 import { playFlip, type FlipRecord } from './flip';
 import { FolderPicker, type FolderPickerRequest } from './FolderPicker';
 import { FolderTree } from './FolderTree';
-import { focusWhenReady } from './focusWhenReady';
+import { focusReturnTarget, focusWhenReady } from './focusWhenReady';
 import { Header } from './Header';
 import { Inspector } from './Inspector';
 import { listColumns, toggleColumn, type ColumnId } from './listColumns';
@@ -108,9 +110,9 @@ import {
   type Selection,
 } from './selection';
 import { openManyDecision, openManyQuestion, type OpenSource } from './openMany';
-import { contentPasteTarget, type PasteTarget } from './paste';
+import { contentPasteTarget, treePasteTarget, type PasteTarget } from './paste';
 import { SelectionBar } from './SelectionBar';
-import { clipboardShortcut, undoShortcut } from './shortcuts';
+import { clipboardScope, clipboardShortcut, undoShortcut } from './shortcuts';
 import { nextHeaderSort } from './sortModel';
 import { TabsDrawer } from './TabsDrawer';
 import { UndoToasts, type UndoToast } from './UndoToasts';
@@ -164,6 +166,7 @@ interface ContextState {
 
 /** Deleted-node toasts on screen at once; an older one goes when a newer arrives past this. */
 const MAX_TOASTS = 3;
+const NO_VISITS: ReadonlyMap<string, BookmarkVisit> = new Map();
 
 /** Whether an element has been lifted out of the layout (the narrow window's overlays). */
 const overlays = (element: Element | null): boolean =>
@@ -219,9 +222,13 @@ function ReadyView({
   /** Where the last right-click menu opened: Move to… opens the folder picker there. */
   const contextPoint = useRef({ x: 0, y: 0 });
   /** A multiple open waiting for tools' count (openMany.ts). */
-  const pendingOpen = useRef<{ requestId: string; source: OpenSource; where: OpenWhere } | null>(
-    null,
-  );
+  const pendingOpen = useRef<{
+    requestId: string;
+    source: OpenSource;
+    where: OpenWhere;
+    from: string;
+    returnFocus: () => HTMLElement | null;
+  } | null>(null);
   /** File actions sent from here and not answered yet: only their results are this view's. */
   const pendingFiles = useRef(new Set<string>());
   const drawer = usePresence(drawerOpen, 'bento-bookmarks-drawer-out');
@@ -248,12 +255,14 @@ function ReadyView({
   const lastFolder = useRef<Location>({ kind: 'folder', guid: roots.toolbar });
   if (location.kind === 'folder') lastFolder.current = location;
 
+  // Only a sort by visits reads them, so a visit does not re-sort any other list.
+  const sortVisits = sort.key === 'visitDate' || sort.key === 'visitCount' ? mirror.visits : NO_VISITS;
   const items = useMemo(
     () =>
       searching
         ? searchItems(data, roots, deferredQuery, tag)
-        : contentItems(data, location, sort, mirror.visits),
-    [searching, data, roots, deferredQuery, tag, location, sort, mirror.visits],
+        : contentItems(data, location, sort, sortVisits),
+    [searching, data, roots, deferredQuery, tag, location, sort, sortVisits],
   );
   const order = useMemo(() => items.map((item) => item.node.guid), [items]);
   const current = useMemo(() => prune(selection, order), [selection, order]);
@@ -303,6 +312,7 @@ function ReadyView({
     focusSearchOnOpen,
     undo: snapshot.undo,
     snapshot,
+    confirm,
   });
   live.current = {
     current,
@@ -317,6 +327,7 @@ function ReadyView({
     focusSearchOnOpen,
     undo: snapshot.undo,
     snapshot,
+    confirm,
   };
 
   const followupsRef = useRef<Followup[]>([]);
@@ -381,6 +392,21 @@ function ReadyView({
 
   // ---- Actions ----------------------------------------------------------------------------
 
+  /** Where the focus goes back when a question or the folder picker closes and leaves it on the
+   * body, decided while the element that asked still has it (focusReturnTarget). */
+  const focusReturner = useCallback((): (() => HTMLElement | null) => {
+    const active = document.activeElement;
+    const origin = active instanceof HTMLElement && active !== document.body ? active : null;
+    const fromTree = origin !== null && !!treeRef.current?.contains(origin);
+    return () =>
+      focusReturnTarget(
+        origin,
+        fromTree,
+        treeRef.current?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]') ?? null,
+        contentRef.current,
+      );
+  }, []);
+
   const focusLater = useCallback((selector: string) => {
     requestAnimationFrame(() => {
       const field = rootRef.current?.querySelector<HTMLElement>(selector);
@@ -421,9 +447,9 @@ function ReadyView({
         setInspectorOpen(true);
         focusLater(TAGS_INPUT_SELECTOR);
       },
-      openMany: (source, where) => {
+      openMany: (source, where, from) => {
         const requestId = newPlacesGuid();
-        pendingOpen.current = { requestId, source, where };
+        pendingOpen.current = { requestId, source, where, from, returnFocus: focusReturner() };
         send(
           'parentGuid' in source
             ? { type: 'bookmarks/prepareOpen', requestId, parentGuid: source.parentGuid }
@@ -432,7 +458,7 @@ function ReadyView({
       },
       confirm: (request) => {
         nextRequestId.current += 1;
-        setConfirm({ ...request, id: nextRequestId.current });
+        setConfirm({ ...request, id: nextRequestId.current, returnFocus: focusReturner() });
       },
       renameTag: (name) => setRenamingTag(name),
       tagRenamed: (from, to) => {
@@ -451,6 +477,7 @@ function ReadyView({
         nextRequestId.current += 1;
         setPicker({
           id: nextRequestId.current,
+          returnFocus: focusReturner(),
           guids: [...guids],
           rect: box
             ? { left: box.left - left, top: box.top - top, width: box.width, height: box.height }
@@ -458,7 +485,7 @@ function ReadyView({
         });
       },
     }),
-    [focusLater, send],
+    [focusLater, focusReturner, send],
   );
 
   const actions = useBookmarkActions({ mirrorRef, send, onClose, follow, ui });
@@ -477,8 +504,10 @@ function ReadyView({
       nextRequestId.current += 1;
       setConfirm({
         id: nextRequestId.current,
-        ...openManyQuestion(prepared.count, pending.where),
+        ...openManyQuestion(prepared.count, pending.where, pending.from),
         onConfirm: () => actionsRef.current.openNow(pending.source, pending.where),
+        returnFocus: pending.returnFocus,
+        dropOnNavigate: true,
       });
     }
   }, [mirror.openPrepared]);
@@ -521,20 +550,32 @@ function ReadyView({
     [pasteable],
   );
 
-  const navigate = useCallback((next: Location, select: readonly string[] = []) => {
-    setRawLocation(next);
-    setQuery('');
-    setRenaming(null);
-    setCreatingIn(null);
-    setSelection(selectGuids(select));
+  /** An open of many bookmarks that waits for its count, or asks about what was shown, goes when
+   * the view moves elsewhere. */
+  const dropShownQuestion = useCallback(() => {
+    pendingOpen.current = null;
+    setConfirm((open) => (open?.dropOnNavigate ? null : open));
   }, []);
+
+  const navigate = useCallback(
+    (next: Location, select: readonly string[] = []) => {
+      setRawLocation(next);
+      setQuery('');
+      setRenaming(null);
+      setCreatingIn(null);
+      setSelection(selectGuids(select));
+      dropShownQuestion();
+    },
+    [dropShownQuestion],
+  );
 
   /** The tag filter goes off: back to the last folder, the search kept. */
   const clearTag = useCallback(() => {
     setRawLocation(lastFolder.current);
     setRenaming(null);
     setSelection(selectGuids([]));
-  }, []);
+    dropShownQuestion();
+  }, [dropShownQuestion]);
 
   const goUp = useCallback(() => {
     const { location: here } = live.current;
@@ -653,33 +694,47 @@ function ReadyView({
   }, [hideToken, cancelDrag]);
 
   /** Cmd+X, Cmd+C or Cmd+V on a folder row of the tree (that folder, pasting inside it) or in the
-   * content (its selection). Buttons, menus and the inspector keep the keys; false when the key
-   * is not the view's. */
+   * content (its selection). Buttons, menus and the inspector keep the keys. True only when an
+   * action was sent: a key that does nothing here keeps its own meaning. */
   const clipboardKey = useCallback(
     (edit: 'cut' | 'copy' | 'paste', target: Element): boolean => {
-      const row = target.closest<HTMLElement>('[data-bm-tree-guid]');
-      const inContent =
-        target === document.body ||
-        target === rootRef.current ||
-        !!contentRef.current?.contains(target);
-      if (!row && !inContent) return false;
-      const treeGuid = row?.dataset.bmTreeGuid;
-      const guids = treeGuid
-        ? [treeGuid]
-        : selectedInOrder(live.current.current, live.current.order);
+      const treeGuid = target.closest<HTMLElement>('[data-bm-tree-guid]')?.dataset.bmTreeGuid;
+      const scope = clipboardScope({
+        treeRow: treeGuid !== undefined,
+        inContent: !!contentRef.current?.contains(target),
+        onPage: target === document.body || target === rootRef.current,
+        textSelected: document.getSelection()?.isCollapsed === false,
+      });
+      if (scope === null) return false;
+      const guids =
+        scope === 'tree' && treeGuid
+          ? [treeGuid]
+          : selectedInOrder(live.current.current, live.current.order);
       if (edit === 'paste') {
-        const at = treeGuid ? pasteable({ parentGuid: treeGuid, index: null }) : contentPaste(guids);
+        if (scope === 'tree' && treeGuid) {
+          const { location: here, query: text } = live.current;
+          const shown = here.kind === 'folder' && text.trim() === '' ? here.guid : null;
+          const { target: into, open } = treePasteTarget(treeGuid, shown);
+          if (!pasteable(into)) return false;
+          if (open) navigate({ kind: 'folder', guid: treeGuid });
+          actions.paste(into);
+          return true;
+        }
+        const at = contentPaste(guids);
         if (at) actions.paste(at);
-      } else if (
-        guids.length > 0 &&
-        guids.length <= BOOKMARK_LIMITS.guids &&
-        !guids.some((guid) => isRootGuid(roots, guid))
-      ) {
-        actions[edit](guids);
+        return at !== null;
       }
+      if (
+        guids.length === 0 ||
+        guids.length > BOOKMARK_LIMITS.guids ||
+        guids.some((guid) => isRootGuid(roots, guid))
+      ) {
+        return false;
+      }
+      actions[edit](guids);
       return true;
     },
-    [actions, contentPaste, pasteable, roots],
+    [actions, contentPaste, navigate, pasteable, roots],
   );
 
   // Esc: an inline edit, the new bookmark form, a search with text, a panel that covers the
@@ -712,7 +767,9 @@ function ReadyView({
       }
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       const state = live.current;
-      if (state.renaming !== null) setRenaming(null);
+      // A question whose buttons do not have the focus (it may not have got it) goes first.
+      if (state.confirm !== null) setConfirm(null);
+      else if (state.renaming !== null) setRenaming(null);
       else if (state.creatingIn !== null) setCreatingIn(null);
       else if (state.query !== '') setQuery('');
       else if (state.inspectorOpen && overlays(inspectorRef.current)) setInspectorOpen(false);

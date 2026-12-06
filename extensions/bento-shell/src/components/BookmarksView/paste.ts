@@ -22,3 +22,13 @@ export function contentPasteTarget(
   if (!lastSelected?.parentGuid) return { parentGuid: openFolder, index: null };
   return { parentGuid: lastSelected.parentGuid, index: sorted ? null : lastSelected.index };
 }
+
+/** A folder row of the tree takes the paste inside it. The tree's keys move the focus without
+ * opening anything, so a folder that is not the one shown opens first: the paste lands where it
+ * can be seen. `shownFolder` is null for a tag or a search. */
+export function treePasteTarget(
+  rowGuid: string,
+  shownFolder: string | null,
+): { target: PasteTarget; open: boolean } {
+  return { target: { parentGuid: rowGuid, index: null }, open: rowGuid !== shownFolder };
+}

@@ -24,14 +24,16 @@ const NOUNS: Record<OpenWhere, string> = {
   privateWindow: 'tab',
 };
 
-/** The question before a large open: "Open 24 tabs?", and what it may cost. */
+/** The question before a large open, naming what it opens: "Open 24 tabs from “Design”?" (`from`
+ * is a folder's quoted name, a tag, or the selection), and what it may cost. */
 export function openManyQuestion(
   count: number,
   where: OpenWhere,
+  from: string,
 ): { title: string; detail: string; confirmLabel: string } {
   const what = plural(count, NOUNS[where]);
   return {
-    title: `Open ${what}?`,
+    title: `Open ${what} from ${from}?`,
     detail: 'Bento may slow down while the pages load.',
     confirmLabel: `Open ${what}`,
   };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { clipboardShortcut, undoShortcut } from './shortcuts';
+import { clipboardScope, clipboardShortcut, undoShortcut } from './shortcuts';
 
 const element = (tagName: string, type: string | null = null, isContentEditable = false) => ({
   tagName,
@@ -63,5 +63,20 @@ describe('the clipboard keys', () => {
     expect(clipboardShortcut(key('c', { meta: true, alt: true }), list)).toBeNull();
     expect(clipboardShortcut(key('c'), list)).toBeNull();
     expect(clipboardShortcut({ ...key('c', { meta: true }), isComposing: true }, list)).toBeNull();
+  });
+});
+
+describe('where a clipboard key acts', () => {
+  const place = { treeRow: false, inContent: false, onPage: false, textSelected: false };
+
+  it('acts on a tree row and in the content, whatever text is selected', () => {
+    expect(clipboardScope({ ...place, treeRow: true, textSelected: true })).toBe('tree');
+    expect(clipboardScope({ ...place, inContent: true, textSelected: true })).toBe('content');
+  });
+
+  it('leaves the key to the page while text is selected on it, and elsewhere', () => {
+    expect(clipboardScope({ ...place, onPage: true })).toBe('content');
+    expect(clipboardScope({ ...place, onPage: true, textSelected: true })).toBeNull();
+    expect(clipboardScope(place)).toBeNull();
   });
 });

@@ -25,6 +25,7 @@ import type { MenuHandlers } from './menuEntries';
 import {
   bookmarksWithTag,
   canOpen,
+  displayTitle,
   formatDate,
   isPlaceQuery,
   parseTag,
@@ -47,9 +48,9 @@ export interface ActionUi {
   toast: (toast: Omit<UndoToast, 'id'>) => void;
   reveal: (guid: string) => void;
   focusTags: () => void;
-  /** Counts a multiple open with tools first and asks when Firefox would (openMany.ts); then
-   * `openNow`. */
-  openMany: (source: OpenSource, where: OpenWhere) => void;
+  /** Counts a multiple open with tools first and asks when Firefox would (openMany.ts), naming
+   * `from`; then `openNow`. */
+  openMany: (source: OpenSource, where: OpenWhere, from: string) => void;
   /** Asks one plain question at the foot of the view. */
   confirm: (request: Omit<ConfirmRequest, 'id'>) => void;
   /** Starts renaming a tag in the tag list. */
@@ -172,20 +173,23 @@ export function useBookmarkActions({
     };
 
     return {
-      open: (guids, where) => {
+      open: (guids, where, from = 'the selection') => {
         const bookmarks = guids
           .flatMap((guid) => openableOf(mirror(), guid) ?? [])
           .slice(0, BOOKMARK_LIMITS.openAll)
           .map((node) => node.guid);
         if (bookmarks.length === 0) return;
         if (bookmarks.length > 1) {
-          ui.openMany({ guids: bookmarks }, where);
+          ui.openMany({ guids: bookmarks }, where, from);
           return;
         }
         send({ type: 'bookmarks/open', guid: bookmarks[0]!, where });
         if (closesView(where)) onClose();
       },
-      openAll: (parentGuid, where) => ui.openMany({ parentGuid }, where),
+      openAll: (parentGuid, where) => {
+        const folder = mirror().nodes.get(parentGuid);
+        ui.openMany({ parentGuid }, where, folder ? `“${displayTitle(folder)}”` : 'the folder');
+      },
       openNow,
       openInBackground: (guid) => {
         if (openableOf(mirror(), guid)) {

@@ -1073,7 +1073,9 @@ html[data-bento-document='bookmarks'] #root {
     animation: bento-bookmarks-bar-in var(--muxui-semantic-motion-reveal-transition) both;
   }
 
+  /* On its way out the bar takes no clicks: its nodes are no longer the selection. */
   .bento-bookmarks__selection-bar[data-exiting] {
+    pointer-events: none;
     animation: bento-bookmarks-bar-out var(--muxui-semantic-motion-dismiss-transition) both;
   }
 

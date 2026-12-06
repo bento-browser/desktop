@@ -4,7 +4,8 @@
 // (made inside the chosen folder, then chosen itself) and Move. The view opens it against the
 // button that asked, or against the point a right-click menu was at: an invisible trigger placed
 // there (the BookmarkPopup's `PopoverAnchor` recipe), since a Popover needs one. Nothing moves until
-// Move.
+// Move. That trigger goes with the picker, so a focus the closing picker leaves on the body goes
+// back where the view says. A New folder that Places refused lets the picker go on.
 
 import { useEffect, useMemo, useState } from 'react';
 import { Button, Popover, Text, TextField, Tree } from '@muxui/react';
@@ -14,6 +15,7 @@ import { BOOKMARK_LIMITS } from '@shared/protocol';
 import { createdGuids } from '../../state/bookmarks';
 import { BentoIcon, Row } from '../primitives';
 import { folderIcon } from './folderIcon';
+import { refocusIfLost } from './focusWhenReady';
 import { ancestorsOf, folderTree, moveExclusions, type FolderTreeNode } from './model';
 import type { BookmarksMirror, Roots } from './types';
 
@@ -30,6 +32,8 @@ export interface FolderPickerRequest {
   id: number;
   guids: readonly string[];
   rect: PickerRect;
+  /** Where the focus goes when the closing picker leaves it on the body (`focusReturnTarget`). */
+  returnFocus?: () => HTMLElement | null;
 }
 
 export interface FolderPickerProps {
@@ -96,15 +100,26 @@ function PickerBody({
   );
   const items = useMemo(() => toItems(tree, roots), [tree, roots]);
 
-  // A folder made here is chosen once Places has answered and it shows in the tree.
+  // A folder made here is chosen once Places has answered and it shows in the tree. A refused or
+  // failed one answers with nothing made, and New folder is offered again.
   useEffect(() => {
     if (pending === null) return;
-    const [made] = createdGuids(mirror, pending) ?? [];
-    if (!made) return;
+    const answer = createdGuids(mirror, pending);
+    if (answer === null) return;
     setPending(null);
+    const [made] = answer;
+    if (!made) return;
     setChosen(made);
     setExpanded((open) => [...new Set([...open, ...ancestorsOf(mirror, made)])]);
   }, [mirror, pending]);
+
+  useEffect(() => {
+    const { returnFocus } = request;
+    return () => {
+      const back = returnFocus?.();
+      if (back) refocusIfLost(back);
+    };
+  }, [request]);
 
   const create = () => {
     const title = name.trim();

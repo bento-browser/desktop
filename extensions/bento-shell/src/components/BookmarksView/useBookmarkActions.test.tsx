@@ -108,7 +108,7 @@ describe('opening bookmarks', () => {
     actions.open(guids, 'tab');
 
     expect(send).not.toHaveBeenCalled();
-    expect(openMany).toHaveBeenCalledWith({ guids: [guids[0], guids[3]] }, 'tab');
+    expect(openMany).toHaveBeenCalledWith({ guids: [guids[0], guids[3]] }, 'tab', 'the selection');
   });
 
   it('sends nothing when no bookmark that opens is among the GUIDs', () => {
@@ -139,7 +139,7 @@ describe('opening bookmarks', () => {
     const { guid } = byTitle('Bento');
 
     actions.openAll(guid, 'tab');
-    expect(openMany).toHaveBeenCalledWith({ parentGuid: guid }, 'tab');
+    expect(openMany).toHaveBeenCalledWith({ parentGuid: guid }, 'tab', '“Bento”');
 
     actions.openNow({ parentGuid: guid }, 'tab');
     expect(send).toHaveBeenCalledWith({ type: 'bookmarks/openAll', parentGuid: guid, where: 'tab' });
@@ -222,6 +222,22 @@ describe('created nodes', () => {
     arrive({ created });
 
     expect(select).toHaveBeenCalledWith([created![0]!.guids[0]]);
+  });
+  it('lets go of a create or paste that tools answered with nothing made', () => {
+    const { actions, send, select, arrive, mirrorRef } = setup();
+    actions.create('folder', ROOTS.menu);
+    actions.paste({ parentGuid: ROOTS.menu, index: null });
+    const requestIds = send.mock.calls.map(([action]) =>
+      'requestId' in action ? action.requestId! : '',
+    );
+
+    arrive({ created: requestIds.map((requestId) => ({ requestId, guids: [null] })) });
+
+    // The follow-ups ran (nothing waits any more) and selected nothing.
+    expect(requestIds.map((id) => createdGuids(mirrorRef.current, id))).toEqual([[], []]);
+    expect(select).not.toHaveBeenCalled();
+    arrive({ created: [{ requestId: requestIds[0]!, guids: [byTitle('Bento').guid] }] });
+    expect(select).not.toHaveBeenCalled();
   });
 });
 

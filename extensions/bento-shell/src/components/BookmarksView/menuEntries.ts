@@ -48,8 +48,9 @@ export type CreateKind = 'bookmark' | 'folder' | 'separator';
 
 /** What the entries call. The view and the inspector use the same ones. */
 export interface MenuHandlers {
-  /** Opens the bookmarks that open; several are counted first and may ask (Firefox's warning). */
-  open: (guids: readonly string[], where: OpenWhere) => void;
+  /** Opens the bookmarks that open; several are counted first and may ask (Firefox's warning),
+   * naming `from` (a tag; the selection by default). */
+  open: (guids: readonly string[], where: OpenWhere, from?: string) => void;
   /** Opens the bookmarks of a folder, counted first like `open`. */
   openAll: (parentGuid: string, where: 'panel' | 'tab') => void;
   copyUrl: (url: string) => void;
@@ -229,12 +230,15 @@ function selectionEntries(
   ];
 }
 
+/** How the open-many question names a tag's bookmarks. */
+export const tagSource = (name: string) => `tag “${name}”`;
+
 /** The right-click menu of a tag in the tag list (and the inspector's tag actions). */
 export function tagEntries(name: string, guids: readonly string[], h: MenuHandlers): MenuEntry[] {
   const none = guids.length === 0;
   return [
-    action('open-all', 'Open all in panels', () => h.open(guids, 'panel'), none),
-    action('open-all-tabs', 'Open all in tabs', () => h.open(guids, 'tab'), none),
+    action('open-all', 'Open all in panels', () => h.open(guids, 'panel', tagSource(name)), none),
+    action('open-all-tabs', 'Open all in tabs', () => h.open(guids, 'tab', tagSource(name)), none),
     separator('after-open'),
     action('rename-tag', 'Rename tag', () => h.renameTag(name)),
     action('remove-tag', 'Remove tag from all', () => h.removeTag(guids, name), none),

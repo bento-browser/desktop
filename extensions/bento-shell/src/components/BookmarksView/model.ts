@@ -223,16 +223,18 @@ export const moveExclusions = (data: BookmarksData, guids: readonly string[]): S
 /** The location the mirror can still show: a folder that is gone falls back to the toolbar, a
  * tag nothing carries any more falls back too. */
 export function resolveLocation(data: BookmarksData, roots: Roots, wanted: Location): Location {
+  // The toolbar is the fallback even when the mirror lacks it (it shows empty): `wanted` itself
+  // comes back, since a new object each time would make the view store it again and again.
+  if (wanted.kind === 'folder' && wanted.guid === roots.toolbar) return wanted;
+  const fallback: Location = { kind: 'folder', guid: roots.toolbar };
   if (wanted.kind === 'folder') {
     const node = data.nodes.get(wanted.guid);
-    return node?.type === 'folder' && wanted.guid !== roots.root
-      ? wanted
-      : { kind: 'folder', guid: roots.toolbar };
+    return node?.type === 'folder' && wanted.guid !== roots.root ? wanted : fallback;
   }
   const known = [...data.nodes.values()].some(
     (node) => node.type === 'bookmark' && hasTag(node, wanted.name),
   );
-  return known ? wanted : { kind: 'folder', guid: roots.toolbar };
+  return known ? wanted : fallback;
 }
 
 const hasTag = (node: PlacesNode, name: string): boolean => {

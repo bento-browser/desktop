@@ -67,3 +67,24 @@ export function clipboardShortcut(
       return null;
   }
 }
+
+/** Where the key was pressed, as `clipboardScope` reads it. */
+export interface ClipboardPlace {
+  /** On a folder row of the tree. */
+  treeRow: boolean;
+  /** In the content list. */
+  inContent: boolean;
+  /** On the page's body or the view's root, where the focus lands after a click on plain text. */
+  onPage: boolean;
+  /** The page has a text selection (not collapsed). */
+  textSelected: boolean;
+}
+
+/** Whether a clipboard key is the tree's (its folder row), the content's (its selection), or not
+ * the view's at all. On the page itself it is the content's, unless text is selected there: then
+ * Cmd+C copies that text, as on any page. */
+export function clipboardScope(place: ClipboardPlace): 'tree' | 'content' | null {
+  if (place.treeRow) return 'tree';
+  if (place.inContent) return 'content';
+  return place.onPage && !place.textSelected ? 'content' : null;
+}
