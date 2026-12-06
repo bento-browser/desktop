@@ -1191,8 +1191,10 @@ does not inherit a non-inherited registered property and would otherwise read `t
 `--bento-switch-hover-tint` (the hovered, unchecked switch's tint in the Settings palette, same
 selector and value as Mux's rule), `--bento-card-tint` (the workspace theme picker's `Card.Button`
 hover and pressed tint, reproducing Mux's outlined rules over the carrier; the percentages are
-compared with the installed Mux stylesheet by `scripts/mount-fade-css.test.mjs`) and
-`--bento-search-result-actions-bg` (`TabList.css`). A new override of that kind needs a carrier,
+compared with the installed Mux stylesheet by `scripts/mount-fade-css.test.mjs`),
+`--bento-search-result-actions-bg` (`TabList.css`) and `--bento-row-hover-fill` (the sidebar tab
+and folder rows' instant hover fill, registered in `TabRow.css` and set on each row from
+`--bento-surface-hover` whether hovered or not). A new override of that kind needs a carrier,
 an entry in the fade list and a test (`scripts/mount-motion.test.mjs` keeps a gradient scan and the
 carrier list; `scripts/mount-fade-css.test.mjs` scans the installed Mux stylesheet for gradient
 rules over unregistered custom properties, so a Mux upgrade that adds one on a component the shell

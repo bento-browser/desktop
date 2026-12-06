@@ -11,8 +11,21 @@
  * title mask switch on the row's own :hover in the same frame. The active,
  * selected and status fills and the title colour also switch instantly; the
  * row transitions only opacity and transform, for its add and removal. */
+
+/* The hover fill's gradient stop, registered so the mode flip fade can interpolate it
+ * (theme/document-base.css lists it): --bento-surface-hover is an unregistered custom property,
+ * which a gradient stop would take at once while the row's other colours fade. Each row sets it
+ * from --bento-surface-hover whether hovered or not, so hover itself stays instant. FolderRow.css
+ * reads it too. Not inherited: only the rows declare it. */
+@property --bento-row-hover-fill {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+
 @layer bento.components {
   .bento-tab-row {
+    --bento-row-hover-fill: var(--bento-surface-hover);
     /* Width of the hover actions (inset + one sm button per action), which is
        also how far the title is masked in from the row's right edge. The active
        row has no Convert button. */
@@ -127,7 +140,7 @@
      indent and is the centered square in the collapsed rail. */
   :root:not([data-bento-rail-transition])
     .bento-tab-row:not(.bento-tab-row--active, .bento-tab-row--dragging):hover {
-    background-image: linear-gradient(var(--bento-surface-hover), var(--bento-surface-hover));
+    background-image: linear-gradient(var(--bento-row-hover-fill), var(--bento-row-hover-fill));
   }
 
   .bento-tab-row--active {

@@ -1,5 +1,8 @@
 @layer bento.components {
   .bento-folder-row {
+    /* The hover fill's registered carrier (TabRow.css). */
+    --bento-row-hover-fill: var(--bento-surface-hover);
+
     display: grid;
     grid-template-columns: var(--bento-favicon-size) minmax(0, 1fr) auto;
     align-items: center;
@@ -29,7 +32,7 @@
      the sidebar's rail transition. */
   :root:not([data-bento-rail-transition])
     .bento-folder-row:not(.bento-folder-row--dragging, .bento-folder-row--drop-target):hover {
-    background-image: linear-gradient(var(--bento-surface-hover), var(--bento-surface-hover));
+    background-image: linear-gradient(var(--bento-row-hover-fill), var(--bento-row-hover-fill));
   }
 
   .bento-folder-row--dragging {

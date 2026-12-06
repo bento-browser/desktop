@@ -769,6 +769,7 @@ test('every custom property the fade transitions is a registered <color>', () =>
       registrations: [
         'extensions/bento-shell/src/app.css',
         'extensions/bento-shell/src/components/TabList/TabList.css',
+        'extensions/bento-shell/src/components/TabRow/TabRow.css',
         'extensions/bento-shell/src/components/SettingsPalette/SettingsPalette.css',
         'extensions/bento-shell/src/components/WorkspaceThemePicker/WorkspaceThemePicker.css',
         'extensions/bento-shell/src/theme/document-base.css',
@@ -777,6 +778,7 @@ test('every custom property the fade transitions is a registered <color>', () =>
         '--bento-corner-fill',
         '--bento-private-band-fill',
         '--bento-search-result-actions-bg',
+        '--bento-row-hover-fill',
         '--bento-switch-hover-tint',
         '--bento-placeholder-fg',
         '--bento-card-tint',
@@ -832,9 +834,12 @@ test('a gradient stop over a custom property is a registered <color> or a known 
     }
   }
   assert.deepEqual([...new Set(offenders)], []);
-  // The two stops added with the fade read their carriers, not the custom property they copy.
+  // The stops added with the fade read their carriers, not the custom property they copy.
   assert.match(readRepo('extensions/bento-shell/src/components/TabList/TabList.css'), /var\(--bento-search-result-actions-bg\) var\(--space-xs\)/);
   assert.match(readRepo('extensions/bento-shell/src/components/SettingsPalette/SettingsPalette.css'), /linear-gradient\(var\(--bento-switch-hover-tint\), var\(--bento-switch-hover-tint\)\)/);
+  for (const row of ['TabRow', 'FolderRow']) {
+    assert.match(readRepo(`extensions/bento-shell/src/components/${row}/${row}.css`), /linear-gradient\(var\(--bento-row-hover-fill\), var\(--bento-row-hover-fill\)\)/);
+  }
 });
 
 test('every entry of the fade rule reads the registered delay that holds a prepared flip', () => {
