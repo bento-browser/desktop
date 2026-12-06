@@ -161,12 +161,19 @@ function createContext(
   const closing = new Set<number>();
   return {
     tabs: {
-      snapshot: vi.fn(() => tabs.map((entry) => ({ ...entry }))),
+      // The registry's own objects, as TabRegistry.snapshot() returns them.
+      snapshot: vi.fn(() => [...tabs]),
       isPrivate: vi.fn((id: number) => privateIds.includes(id)),
       privateWindowOfTab: vi.fn(() => undefined),
       isClosing: vi.fn((id: number) => closing.has(id)),
+      // Marking drops the tab's workspace and folder, as TabRegistry.markClosing does.
       markClosing: vi.fn(async (id: number) => {
         closing.add(id);
+        const marked = tabs.find((candidate) => candidate.id === id);
+        if (marked) {
+          delete marked.workspaceId;
+          delete marked.folderId;
+        }
       }),
       unmarkClosing: vi.fn(async (id: number) => {
         closing.delete(id);
@@ -304,6 +311,21 @@ describe('tabs/closeDuplicates', () => {
     expect(await closedCount(ctx)).toBe(1);
     expect(order.filter((step) => step.startsWith('remove'))).toEqual(['remove:4']);
     expect(ctx.tabs.unmarkClosing).toHaveBeenCalledWith(2);
+  });
+
+  it('keeps a copy that navigated or was pinned while the close was marking it', async () => {
+    const tabs = [tab(1, A), tab(2, A), tab(3, A), tab(4, A)];
+    const ctx = createContext(tabs);
+    const { order } = createFirefox(tabs);
+    ctx.tabs.markClosing.mockImplementationOnce(async () => {
+      tabs[1]!.url = B;
+      tabs[2]!.pinned = true;
+    });
+
+    closeDuplicates(ctx, [group(A, [2, 3, 4], [1])]);
+
+    expect(await closedCount(ctx)).toBe(1);
+    expect(order.filter((step) => step.startsWith('remove'))).toEqual(['remove:4']);
   });
 
   it('never closes a copy the review also kept, nor every copy when all are named', async () => {

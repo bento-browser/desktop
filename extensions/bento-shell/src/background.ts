@@ -115,6 +115,8 @@ const WORKSPACE_BOUND_EVENTS = new Set<Event['type']>([
   'tabFolders/changed',
   // The Bookmarks manager is for regular windows only.
   'bookmarks/snapshot',
+  // Tools addresses it to the window that closed the tabs; unaddressed, it stays regular.
+  'tabs/duplicatesClosed',
 ]);
 
 /** Private-window documents that said hello, by hub document id. */

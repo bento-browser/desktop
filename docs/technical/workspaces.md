@@ -1568,6 +1568,8 @@ Bridge:
   takes only the answer to the close it is waiting for, shows "Closed N duplicate tabs" with N
   from it and starts the card's time then; it shows nothing for zero. A newer close in the
   window, or the window's removal, supersedes a pending one: its answer is never sent.
+- `tabs/duplicatesClosed` is in the shell background's `WORKSPACE_BOUND_EVENTS`, so an
+  unaddressed one never reaches a private window's documents.
 - Binding: before closing, tools writes the session value `bento.duplicateClose` =
   `<operationId>:<tabId>` on each copy. Firefox keeps session values in the closed-tab entry
   and gives them back to the tab it restores, so a restored tab names the closed tab it was,
@@ -1579,7 +1581,8 @@ Bridge:
   window that closed. Tools restores the record's entries Firefox still lists, newest first
   (each returns to its position, workspace and folder through the Cmd+Shift+T path), and reads
   each restored tab's binding; a restored tab without this close's binding (a copy the user
-  closed in that window during the close) is closed again. Every closed tab without a
+  closed in that window during the close) is closed again, and one whose binding cannot be
+  read stays and stands for a closed tab of its address. Every closed tab without a
   restored copy (Firefox keeps `browser.sessionstore.max_tabs_undo` closed tabs per window,
   25 by default, so a larger close loses its oldest entries) is recreated with `tabs.create`
   at its URL and index, unloaded (`discarded: true`, with its title) when Firefox allows it
@@ -1596,8 +1599,8 @@ Bridge:
   its partition. `subscribeToDuplicatesReview` takes only its own window's requests, opens
   the view (at the tab's address when it is duplicated) and expands a collapsed or hidden
   sidebar. Also open in items are `also-open-in:<tab id>`. Chrome sends `tab/goToCopy` with
-  the menu's tab as `sourceId` and that id as `copyId`, and so does the view's All spaces
-  row. Tools (`copyToGoTo`) goes there only when the source is a tab of the sending window,
+  the menu's tab as `sourceId` and that id as `copyId`, and so do the row marks and the
+  view's All spaces rows. Tools (`copyToGoTo`) goes there only when the source is a tab of the sending window,
   the copy still has exactly its URL, and the copy is a regular sidebar tab (not a panel,
   not closing) of a regular window; a private window's request is refused at the private
   boundary. Then it acts as `tab/activate`.

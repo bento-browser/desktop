@@ -1052,57 +1052,61 @@ async function closeDuplicateTabs(
 
     // One synchronous pass, so the rows leave in one frame. Marking drops the workspace and folder,
     // so what undo needs is read first.
-    const closes = closing.map((tab) => ({
-      tab,
-      url: tab.url ?? '',
-      close: beginSidebarClose(ctx, tab.id, false, tab),
-    }));
+    const closes = closing.map((tab) => {
+      // Read before marking: marking drops the registry's workspace and folder for the tab.
+      const record: ClosedDuplicate = {
+        tabId: tab.id,
+        url: tab.url ?? '',
+        ...(tab.title ? { title: tab.title } : {}),
+        index: tab.index,
+        workspaceId,
+        ...(tab.folderId ? { folderId: tab.folderId } : {}),
+      };
+      return { record, close: beginSidebarClose(ctx, tab.id, false, tab) };
+    });
     const endBatch = ctx.tabs.beginBatchRemoval([...closingIds]);
     try {
       await Promise.all(closes.map(({ close }) => close.marked));
-      // A kept copy may have gone while the marks were written: the copies it kept stay open.
+      // While the marks were written, a copy may have navigated or been pinned, or its kept copy
+      // gone: those copies stay open.
       const live = new Map(ctx.tabs.snapshot().map((tab) => [tab.id, tab]));
-      const hasKeeper = (url: string) =>
-        (plan.keepers.get(url) ?? []).some(({ id }) => {
-          const now = live.get(id);
-          return (
-            now?.url === url &&
-            now.workspaceId === workspaceId &&
-            now.windowId === windowId &&
-            !ctx.tabs.isClosing(id)
-          );
-        });
       const keeperByUrl = new Map<string, boolean>();
-      const removing = closes.filter(({ url }) => {
-        if (!keeperByUrl.has(url)) keeperByUrl.set(url, hasKeeper(url));
-        return keeperByUrl.get(url) === true;
-      });
-      for (const { tab, url, close } of closes) {
-        if (keeperByUrl.get(url)) continue;
-        if (close.options.undo) await restoreKeptTab(ctx, tab.id, close.options.undo);
-        void clearDuplicateCloseBinding(tab.id);
+      const hasKeeper = (url: string) => {
+        let found = keeperByUrl.get(url);
+        if (found === undefined) {
+          found = (plan.keepers.get(url) ?? []).some(({ id }) => {
+            const now = live.get(id);
+            return (
+              now?.url === url &&
+              now.workspaceId === workspaceId &&
+              now.windowId === windowId &&
+              !ctx.tabs.isClosing(id)
+            );
+          });
+          keeperByUrl.set(url, found);
+        }
+        return found;
+      };
+      const stillClosing = ({ record }: (typeof closes)[number]) => {
+        const now = live.get(record.tabId);
+        return now?.url === record.url && !now.pinned && hasKeeper(record.url);
+      };
+      const removing = closes.filter(stillClosing);
+      const removingSet = new Set(removing);
+      for (const entry of closes) {
+        if (removingSet.has(entry)) continue;
+        const { record, close } = entry;
+        if (close.options.undo) await restoreKeptTab(ctx, record.tabId, close.options.undo);
+        void clearDuplicateCloseBinding(record.tabId);
       }
       const removed = await removeMarkedTabs(
         ctx,
-        removing.map(({ tab, close }) => ({ id: tab.id, undo: close.options.undo })),
+        removing.map(({ record, close }) => ({ id: record.tabId, undo: close.options.undo })),
       );
-      for (const { tab } of removing) {
-        if (!removed.has(tab.id)) void clearDuplicateCloseBinding(tab.id);
+      for (const { record } of removing) {
+        if (!removed.has(record.tabId)) void clearDuplicateCloseBinding(record.tabId);
       }
-      closed = removing.flatMap(({ tab, url }) =>
-        removed.has(tab.id)
-          ? [
-              {
-                tabId: tab.id,
-                url,
-                ...(tab.title ? { title: tab.title } : {}),
-                index: tab.index,
-                workspaceId,
-                ...(tab.folderId ? { folderId: tab.folderId } : {}),
-              },
-            ]
-          : [],
-      );
+      closed = removing.flatMap(({ record }) => (removed.has(record.tabId) ? [record] : []));
     } finally {
       endBatch();
     }
@@ -1154,15 +1158,16 @@ function clearDuplicateCloseBinding(tabId: number): Promise<void> {
 }
 
 /** The closed tab of `operationId` that the restored tab `tabId` was, if it was one. */
+/** `null` when the value could not be read. */
 async function duplicateCloseBinding(
   tabId: number,
   operationId: string,
-): Promise<number | undefined> {
+): Promise<number | undefined | null> {
   let value: unknown;
   try {
     value = await browser.sessions.getTabValue(tabId, DUPLICATE_CLOSE_SESSION_KEY);
   } catch {
-    return undefined;
+    return null;
   }
   if (typeof value !== 'string' || !value.startsWith(`${operationId}:`)) return undefined;
   const id = Number(value.slice(operationId.length + 1));
@@ -1244,11 +1249,18 @@ async function undoCloseDuplicateTabs(ctx: HandlerContext, operationId: string):
       console.warn('[bento-tools] tabs/undoCloseDuplicates: restore failed:', err);
     }
     if (typeof restoredId !== 'number') continue;
-    const original = await duplicateCloseBinding(restoredId, operationId);
+    const binding = await duplicateCloseBinding(restoredId, operationId);
     void clearDuplicateCloseBinding(restoredId);
+    // Unreadable (Firefox restores session values with the tab, so not expected): the tab stays
+    // and stands for a closed tab of its address not yet reopened.
+    const original =
+      binding !== null
+        ? binding
+        : record.closed.find((closed) => closed.url === tab.url && !reopened.has(closed.tabId))
+            ?.tabId;
     if (original !== undefined && closedIds.has(original) && !reopened.has(original)) {
       reopened.set(original, restoredId);
-    } else {
+    } else if (binding !== null) {
       // A tab of the same address the user closed in this window meanwhile: closed again.
       await browser.tabs.remove(restoredId).catch(() => undefined);
     }

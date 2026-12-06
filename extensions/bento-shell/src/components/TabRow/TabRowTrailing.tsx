@@ -35,7 +35,8 @@ function TrailingWithSpaces({ id, copies }: { id: number; copies: number }) {
   return <Trailing id={id} copies={copies} spaces={useTabOtherWorkspaces(id)} />;
 }
 
-// Goes to the copy of this tab's address in another space, as "Also open in" does.
+// Goes to the copy of this tab's address in another space, as "Also open in" does: tools checks
+// that the copy still has the address.
 function goToCopy(tabId: number, workspaceId: string) {
   const { byId } = useTabsStore.getState();
   const tab = byId[tabId];
@@ -48,7 +49,7 @@ function goToCopy(tabId: number, workspaceId: string) {
   )
     .get(tab.url)
     ?.get(workspaceId);
-  if (target) dispatch({ type: 'tab/activate', id: target.id });
+  if (target) dispatch({ type: 'tab/goToCopy', sourceId: tabId, copyId: target.id });
 }
 
 function Trailing({
