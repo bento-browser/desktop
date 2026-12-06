@@ -85,7 +85,7 @@ the palette's own current-window tabs of that workspace without panels with the 
 `groupDuplicates` and checks `group.close.length > 0`, the rule `duplicateCloseCount` applies
 for the sidebar line and the tab menu (an address open only as pinned copies does not count).
 Source of truth: the tabs and panels mirrors; nothing is persisted. The action calls
-`requestDuplicatesReview` (`state/duplicatesView.ts`), which posts
+`requestDuplicatesReview` (`bridge/duplicatesReview.ts`), which posts
 `{ kind: 'action', action: { type: 'ui/reviewDuplicates', __windowId } }` on the
 `bento-shell-bus` BroadcastChannel and closes the channel. It is a document-local `ui/*`
 action: the background ignores it and a private window keeps it inside its partition. The

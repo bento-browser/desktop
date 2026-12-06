@@ -97,6 +97,7 @@ export const TOOLS_FAMILIES = [
   'addrbar',
   'panelFocus',
   'externalMerge',
+  'duplicates',
 ] as const;
 export type ToolsFamily = (typeof TOOLS_FAMILIES)[number];
 
@@ -126,6 +127,8 @@ const FAMILY_BY_EVENT: Partial<Record<Event['type'], ToolsFamily>> = {
   'externalMerge/progress': 'externalMerge',
   'externalMerge/complete': 'externalMerge',
   'externalMerge/error': 'externalMerge',
+  // Only the sidebar shows the duplicates view and its close notice.
+  'tabs/duplicatesClosed': 'duplicates',
 };
 
 /** Snapshots a document asks for after a replayed boot, per requested family. */

@@ -1600,7 +1600,10 @@ Bridge:
   `{ type: 'tabs/duplicatesClosed', operationId, windowId, count }` to the sending window's
   audience. The sidebar (`applyCloseResult` in `state/duplicatesView.ts`) takes only the
   answer to the close it is waiting for, shows "Closed N duplicate tabs" with N from it and
-  starts the card's time then; it shows nothing for zero. Every queued close answers; the
+  starts the card's time then; it shows nothing for zero. The event is the `duplicates`
+  tools family, which only the sidebar entry names, so other documents of the window drop it.
+  The review entry helpers live in `bridge/duplicatesReview.ts`, not in the store, so a
+  document that only asks for the view (the palette) does not load the store. Every queued close answers; the
   window's removal stops the running one and its answer is never sent.
 - `tabs/duplicatesClosed` is in the shell background's `WORKSPACE_BOUND_EVENTS`, so an
   unaddressed one never reaches a private window's documents.
@@ -1649,7 +1652,7 @@ Bridge:
   chrome's tab menu item sends `{ type: 'ui/reviewDuplicates', tabId }` through
   `dispatchShellAction`; both reach the sidebar as a `ui/*` action on the shell bus, which
   the background ignores (`isDocumentLocalAction`) and which a private window keeps inside
-  its partition. `subscribeToDuplicatesReview` takes only its own window's requests, opens
+  its partition. `subscribeToDuplicatesReview` (`bridge/duplicatesReview.ts`) takes only its own window's requests, opens
   the view (at the tab's address when it is duplicated) and expands a collapsed or hidden
   sidebar. Also open in items are `also-open-in:<tab id>`. Chrome sends `tab/goToCopy` with
   the menu's tab as `sourceId` and that id as `copyId`, and so do the view's All spaces rows. Tools (`goToCopy`) refuses a request without a known sending

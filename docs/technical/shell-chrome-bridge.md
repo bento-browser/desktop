@@ -256,7 +256,8 @@ are mirrors, and a document mirrors only the event families its entry names:
 one family per tools-fed store: `tabs`, `workspaces`, `settings`, `panels`
 (`panels/sync`), `pinnedPanels`, `tabFolders`, `savedPanels`, `bookmarks`,
 `privacy`, `searchEngines`, `addrbar` (address bar results), `panelFocus`
-(`panel/focusedChanged`) and `externalMerge`. `FAMILY_BY_EVENT` maps each
+(`panel/focusedChanged`), `externalMerge` and `duplicates` (`tabs/duplicatesClosed`,
+which feeds `state/duplicatesView.ts` and only the sidebar names). `FAMILY_BY_EVENT` maps each
 handled event type to its family; the bus handler drops an event of a family
 the document did not name before any store sees it, and the replayed-boot
 snapshot requests cover only named families. `tools/booted` reaches every
@@ -278,17 +279,17 @@ still receives and deserializes every message, but no longer keeps the
 families it does not read, so a document without `tabs` stops growing with the
 tab count (about 30 KB per open tab per document, measured 2026-11-13).
 
-| Entry                                                                    | Families                                                                                           |
-| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| sidebar (`main.tsx`)                                                     | tabs, workspaces, settings, panels, pinnedPanels, tabFolders, bookmarks, panelFocus, externalMerge |
-| address-bar                                                              | tabs, workspaces, settings, panels, savedPanels, searchEngines, addrbar                            |
-| bookmarks                                                                | tabs, workspaces, settings, panels, bookmarks                                                      |
-| bookmarks-popup, bookmarks-toolbar                                       | workspaces, settings, bookmarks                                                                    |
-| palette, workspace-palette, workspace-layers                             | tabs, workspaces, settings, panels                                                                 |
-| panel-trailer                                                            | workspaces, settings, savedPanels                                                                  |
-| merge-palette                                                            | workspaces, settings, externalMerge                                                                |
-| welcome                                                                  | workspaces, settings, privacy                                                                      |
-| menu, panel-navigator-tooltip, settings-palette                          | workspaces, settings                                                                               |
+| Entry                                           | Families                                                                                                       |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| sidebar (`main.tsx`)                            | tabs, workspaces, settings, panels, pinnedPanels, tabFolders, bookmarks, panelFocus, externalMerge, duplicates |
+| address-bar                                     | tabs, workspaces, settings, panels, savedPanels, searchEngines, addrbar                                        |
+| bookmarks                                       | tabs, workspaces, settings, panels, bookmarks                                                                  |
+| bookmarks-popup, bookmarks-toolbar              | workspaces, settings, bookmarks                                                                                |
+| palette, workspace-palette, workspace-layers    | tabs, workspaces, settings, panels                                                                             |
+| panel-trailer                                   | workspaces, settings, savedPanels                                                                              |
+| merge-palette                                   | workspaces, settings, externalMerge                                                                            |
+| welcome                                         | workspaces, settings, privacy                                                                                  |
+| menu, panel-navigator-tooltip, settings-palette | workspaces, settings                                                                                           |
 
 `workspaces` and `settings` are in every list because `useWorkspaceTheme` and
 `useFirefoxTheme` read them. `src/entries.test.ts` parses each module with the

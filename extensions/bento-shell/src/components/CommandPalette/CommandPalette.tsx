@@ -70,7 +70,7 @@ import { sendChromeTitle } from '../../bridge/chromeTitle';
 import { subscribeToHostHidden } from '../../bridge/hostPresentation';
 import { SETTINGS_INDEX } from './settingsIndex';
 import { openBookmarksView } from '../../bookmarks/titles';
-import { requestDuplicatesReview } from '../../state/duplicatesView';
+import { requestDuplicatesReview } from '../../bridge/duplicatesReview';
 
 export interface CommandPaletteProps {
   /** Invoked whenever the palette is dismissed (Esc, backdrop click, or

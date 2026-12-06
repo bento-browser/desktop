@@ -322,6 +322,7 @@ async function joinDocument({
   const { usePanelsStore } = await import('../state/panels');
   const { useSettingsStore } = await import('../state/settings');
   const { useWorkspacesStore, selectActiveIdForWindow } = await import('../state/workspaces');
+  const { useDuplicatesViewStore } = await import('../state/duplicatesView');
   const applied = { panels: 0 };
   usePanelsStore.subscribe(() => (applied.panels += 1));
   initToolsPort({ families: families ?? TOOLS_FAMILIES });
@@ -335,6 +336,7 @@ async function joinDocument({
     useSettingsStore,
     useWorkspacesStore,
     selectActiveIdForWindow,
+    useDuplicatesViewStore,
     applied,
   };
 }
@@ -534,6 +536,25 @@ describe('shell bus bootstrap', () => {
     expect(overlay.applied.panels).toBe(0);
     expect(Object.keys(overlay.useWorkspacesStore.getState().byId)).toEqual(WORKSPACE_IDS);
     expect(overlay.useSettingsStore.getState().current).not.toBeNull();
+  });
+
+  it('delivers a duplicates close result only to documents that mirror duplicates', async () => {
+    tools.boot();
+    const sidebar = await joinDocument({ sidebarWindowId: 1 });
+    const palette = await joinDocument({
+      windowId: 1,
+      families: ['tabs', 'workspaces', 'settings', 'panels'],
+    });
+    sidebar.useDuplicatesViewStore.getState().closed('op-1');
+    palette.useDuplicatesViewStore.getState().closed('op-1');
+
+    tools.emit({ type: 'tabs/duplicatesClosed', operationId: 'op-1', windowId: 1, count: 2 });
+
+    expect(sidebar.useDuplicatesViewStore.getState().notice).toEqual({
+      operationId: 'op-1',
+      count: 2,
+    });
+    expect(palette.useDuplicatesViewStore.getState().pendingOperationId).toBe('op-1');
   });
 
   // Snapshots go out only on the connection's replayed boot, so families added later
