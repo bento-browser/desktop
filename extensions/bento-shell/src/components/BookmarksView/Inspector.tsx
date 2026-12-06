@@ -10,7 +10,7 @@ import type { ReactNode, RefObject } from 'react';
 import { Button, Text } from '@muxui/react';
 import Folder from 'lucide-react/dist/esm/icons/folder';
 import Tag from 'lucide-react/dist/esm/icons/tag';
-import { BOOKMARK_LIMITS, type PlacesNode } from '@shared/protocol';
+import { BOOKMARK_LIMITS, isLatin1Keyword, type PlacesNode } from '@shared/protocol';
 
 import { bookmarksForUrl, pathOf } from '../../state/bookmarks';
 import { BentoIcon, Column, Row } from '../primitives';
@@ -28,6 +28,8 @@ import {
   hostOf,
   isPlaceQuery,
   isRootGuid,
+  KEYWORDS_LOST,
+  keywordsWouldBeLost,
   openBlockedReason,
   parseBookmarkUrl,
   pathLabel,
@@ -198,7 +200,9 @@ function BookmarkDetails({
         onCommit={(text) => {
           const next = parseBookmarkUrl(text);
           if (next === null) return false;
-          if (next !== url) handlers.update(node.guid, { url: next });
+          if (next === url) return true;
+          if (keywordsWouldBeLost(mirror, url, next)) return KEYWORDS_LOST;
+          handlers.update(node.guid, { url: next });
           return true;
         }}
       />
@@ -219,7 +223,9 @@ function BookmarkDetails({
             value={node.keyword ?? ''}
             maxLength={BOOKMARK_LIMITS.keyword}
             onCommit={(text) => {
-              handlers.setKeyword(url, text.trim().toLowerCase() || null);
+              const keyword = text.trim().toLowerCase();
+              if (!isLatin1Keyword(keyword)) return 'A keyword can use only Latin-1 characters';
+              handlers.setKeyword(url, keyword || null);
               return true;
             }}
           />

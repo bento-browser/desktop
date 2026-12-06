@@ -60,7 +60,16 @@ export interface PlacesPasteResult {
 }
 
 /** How a file operation of `bentoPlaces` ended. */
-export type PlacesFileOutcome = 'done' | 'cancelled' | 'busy' | 'failed' | 'unsupportedFile';
+export type PlacesFileOutcome =
+  'done' | 'cancelled' | 'busy' | 'failed' | 'unsupportedFile' | 'invalidFile';
+
+/** A file picked for a restore: `picked` with its name and one-use token, or why not. */
+export type PlacesRestoreChoice =
+  | { outcome: 'picked'; file: { token: string; name: string } }
+  | { outcome: Exclude<PlacesFileOutcome, 'done'> };
+
+/** What exporting, importing or backing up resolves to; the file kinds are a restore's. */
+type FileOutcome = Exclude<PlacesFileOutcome, 'unsupportedFile' | 'invalidFile'>;
 
 /** Where Firefox's shared undo stack stands. `undoId` names the top undo step. */
 export interface PlacesUndoState {
@@ -148,16 +157,23 @@ declare global {
       /** Whether the clipboard holds a flavour Paste takes; reads no contents. */
       canPaste(): Promise<boolean>;
       /** The Library's Import and Backup menu, each with its native file dialog. */
-      exportHtml(): Promise<Exclude<PlacesFileOutcome, 'unsupportedFile'>>;
-      importHtml(): Promise<Exclude<PlacesFileOutcome, 'unsupportedFile'>>;
-      backup(): Promise<Exclude<PlacesFileOutcome, 'unsupportedFile'>>;
+      exportHtml(windowId: number): Promise<FileOutcome>;
+      importHtml(windowId: number): Promise<FileOutcome>;
+      backup(windowId: number): Promise<FileOutcome>;
+      /** Shows the restore dialog over `windowId` and checks the file is a bookmarks backup. */
+      chooseRestoreFile(windowId: number): Promise<PlacesRestoreChoice>;
       /** Replaces every bookmark; rejects unless `confirmed` is true. `backupName` names an
-       * automatic backup; null shows a file dialog. Always pass both. */
-      restore(confirmed: boolean, backupName: string | null): Promise<PlacesFileOutcome>;
+       * automatic backup, `fileToken` a file `windowId` picked. Always pass all four. */
+      restore(
+        confirmed: boolean,
+        backupName: string | null,
+        fileToken: string | null,
+        windowId: number | null,
+      ): Promise<PlacesFileOutcome>;
       /** Firefox's automatic backups, newest first. */
       listBackups(): Promise<BookmarksBackup[]>;
       /** Firefox's "Import Data from Another Browser" wizard. */
-      openMigrationWizard(): Promise<void>;
+      openMigrationWizard(windowId: number): Promise<void>;
       onChanged: WebExtEvent<(event: PlacesChangeEvent) => void>;
     };
   }

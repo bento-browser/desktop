@@ -157,6 +157,40 @@ function fakeUnwrapNodes(blob: string, type: string) {
   return { validNodes, invalidNodes };
 }
 
+/** A backup as Firefox writes it: the root, the three user roots, and two bookmarks in the
+ * toolbar carrying their URL's first keyword (from `keywords`, in cache order). */
+function backupTree(
+  keywords: { keyword: string; url: string; postData?: string | null }[] = [],
+  empty = false,
+) {
+  const bookmarks = ['https://wiki.test/', 'https://one.test/'].map((uri, index) => {
+    const first = keywords.find((entry) => entry.url === uri);
+    return {
+      guid: `bookmark${index}000`,
+      type: PLACE,
+      index,
+      title: uri,
+      uri,
+      ...(first ? { keyword: first.keyword } : {}),
+      ...(first?.postData ? { postData: first.postData } : {}),
+    };
+  });
+  const root = (guid: string, name: string, children: unknown[] = []) => ({
+    guid,
+    type: CONTAINER,
+    root: name,
+    children,
+  });
+  return {
+    ...root(ROOTS.rootGuid, 'placesRoot'),
+    children: [
+      root(ROOTS.menuGuid, 'bookmarksMenuFolder'),
+      root(ROOTS.toolbarGuid, 'toolbarFolder', empty ? [] : bookmarks),
+      root(ROOTS.unfiledGuid, 'unfiledBookmarksFolder'),
+    ],
+  };
+}
+
 /** Lets the payloads the experiment queued go out. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -284,12 +318,16 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
   };
   const rows = (list: Record<string, unknown>[]) =>
     list.map((row) => ({ getResultByName: (name: string) => row[name] }));
+  // Bookmarked place: queries, as the saved-search query reads them.
+  const savedSearches: { url: string; guid: string; title: string }[] = [];
   const db = {
-    executeCached: vi.fn(async (sql: string, params?: { urls: string[] }) =>
+    executeCached: vi.fn(async (_sql: string, params?: { urls?: string[]; tagQuery?: string }) =>
       rows(
-        params
-          ? params.urls.map((url) => ({ url, visit_count: 1, last_visit_date: US }))
-          : [{ url: 'https://a.test/', visit_count: 3, last_visit_date: US + 4_000 }],
+        params?.tagQuery
+          ? savedSearches
+          : params?.urls
+            ? params.urls.map((url) => ({ url, visit_count: 1, last_visit_date: US }))
+            : [{ url: 'https://a.test/', visit_count: 3, last_visit_date: US + 4_000 }],
       ),
     ),
   };
@@ -303,6 +341,7 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
     TYPE_X_MOZ_PLACE_CONTAINER: CONTAINER,
     TYPE_X_MOZ_PLACE_SEPARATOR: SEPARATOR,
     CHARSET_ANNO,
+    MOBILE_ROOT_ANNO: 'mobile/bookmarksRoot',
     isValidGuid: (guid: string) => /^[A-Za-z0-9_-]{12}$/.test(guid),
     promiseBookmarksTree: vi.fn(async (): Promise<unknown> => tree),
     promiseDBConnection: vi.fn(async () => db),
@@ -369,6 +408,24 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
   const jsonUtils = {
     importFromFile: vi.fn<(path: string, options: unknown) => Promise<number>>(async () => 3),
   };
+  // Private browser windows, and the windows the extension knows by id.
+  const privateWindows = new Set<unknown>();
+  const windows = new Map<number, { browsingContext: { id: number } }>([
+    [1, { browsingContext: { id: 1 } }],
+    [9, { browsingContext: { id: 9 } }],
+  ]);
+  privateWindows.add(windows.get(9));
+  const context = {
+    extension: {
+      windowManager: {
+        get(id: number) {
+          const window = windows.get(id);
+          if (!window) throw new Error('Invalid window ID');
+          return { window };
+        },
+      },
+    },
+  };
   const backups = {
     getBackupFiles: vi.fn(async () => [
       '/profile/bookmarkbackups/bookmarks-2026-12-06_42_aaaaaaaaaaaaaaaaaaaaaaaa.jsonlz4',
@@ -377,7 +434,11 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
     getDateForFile: (file: string) => new Date(`${/(\d{4}-\d\d-\d\d)/.exec(file)![1]}T00:00:00Z`),
     getBookmarkCountForFile: (file: string) => /_(\d+)_/.exec(file)?.[1] ?? null,
     getFilenameForDate: () => 'bookmarks-2026-12-07.json',
-    saveBookmarksToJSONFile: vi.fn(async (path: string) => void files.set(path, 'backup')),
+    // Firefox's JSON backup: the tree as getBookmarksTree reads it, each bookmark with the URL's
+    // first keyword only.
+    saveBookmarksToJSONFile: vi.fn(async (path: string) => {
+      files.set(path, JSON.stringify(backupTree(keywords.entries())));
+    }),
   };
   const migration = {
     MIGRATION_ENTRYPOINTS: { PLACES: 'places' },
@@ -402,7 +463,8 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
     picker.shown.push(shown);
     const answer = picker.answer;
     return {
-      init: (_bc: unknown, title: string, mode: number) => Object.assign(shown, { title, mode }),
+      init: (bc: { id: number }, title: string, mode: number) =>
+        Object.assign(shown, { title, mode, window: bc.id }),
       appendFilters: (mask: number) => (shown.filters as unknown[]).push(mask),
       appendFilter: (name: string, ext: string) => (shown.filters as unknown[]).push([name, ext]),
       set defaultString(value: string) {
@@ -442,6 +504,9 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
         target.BookmarkJSONUtils = jsonUtils;
         target.PlacesBackups = backups;
         target.MigrationUtils = migration;
+        target.PrivateBrowsingUtils = {
+          isWindowPrivate: (win: unknown) => privateWindows.has(win),
+        };
       },
       generateQI: () => () => {},
     },
@@ -457,7 +522,16 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
       nsIFile: {},
       nsIFilePicker: PICKER,
     },
-    IOUtils: { stat },
+    IOUtils: {
+      stat,
+      readUTF8: vi.fn(async (path: string, options?: { decompress?: boolean }) => {
+        const text = files.get(path);
+        if (text === undefined) throw new Error('no such file');
+        if (path.endsWith('jsonlz4') !== Boolean(options?.decompress)) throw new Error('mozLz40');
+        return text;
+      }),
+      writeUTF8: vi.fn(async (path: string, text: string) => void files.set(path, text)),
+    },
     PathUtils: {
       filename: (path: string) => path.split('/').at(-1),
       toFileURI: (path: string) => `file://${path}`,
@@ -477,7 +551,6 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
         get: (key: string) =>
           key === 'ProfD' ? { leafName: PROFILE } : { path: `/Users/me/${key}` },
       },
-      wm: { getMostRecentWindow: () => ({ browsingContext: {} }) },
       io: {
         newURI(url: string) {
           return { spec: new URL(url).href };
@@ -503,7 +576,7 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
   const Api = scope.bentoPlaces as new () => {
     getAPI(context: unknown): { bentoPlaces: unknown };
   };
-  const api = new Api().getAPI({}).bentoPlaces as {
+  const api = new Api().getAPI(context).bentoPlaces as {
     getTree(): Promise<{ nodes: PlacesNode[]; defaultFolderGuid: string; showMobileRoot: boolean }>;
     fetchTags(): Promise<unknown>;
     getVisits(urls: string[] | null): Promise<unknown>;
@@ -537,12 +610,20 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
       index: number,
     ): Promise<{ guids: string[]; invalid: string[]; cut: boolean; undoId: number | null }>;
     canPaste(): Promise<boolean>;
-    exportHtml(): Promise<string>;
-    importHtml(): Promise<string>;
-    backup(): Promise<string>;
-    restore(confirmed: unknown, backupName: string | null): Promise<string>;
+    exportHtml(windowId: unknown): Promise<string>;
+    importHtml(windowId: unknown): Promise<string>;
+    backup(windowId: unknown): Promise<string>;
+    chooseRestoreFile(
+      windowId: unknown,
+    ): Promise<{ outcome: string; file?: { token: string; name: string } }>;
+    restore(
+      confirmed: unknown,
+      backupName: string | null,
+      fileToken: string | null,
+      windowId: number | null,
+    ): Promise<string>;
     listBackups(): Promise<unknown>;
-    openMigrationWizard(): Promise<void>;
+    openMigrationWizard(windowId: unknown): Promise<void>;
     onChanged: { register(fire: { async(payload: unknown): Promise<void> }): () => void };
   };
   const fired: unknown[] = [];
@@ -577,6 +658,8 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
     migration,
     picker,
     stat,
+    savedSearches,
+    windows,
   };
 }
 
@@ -767,16 +850,117 @@ describe('edits on the shared undo stack', () => {
     ]);
   });
 
-  it('replaces tags as one step: untags what is gone, tags what is new or recased', async () => {
-    const { api, tagging, transactions } = setup();
+  it('refuses a new address that would delete the keywords the address had', async () => {
+    const { api, bookmarks, keywords, transactions } = setup();
+    bookmarks.fetch.mockResolvedValue({ guid: GUID_A, url: new URL('https://a.test/') });
+    await keywords.insert({ keyword: 'a', url: 'https://a.test/' });
+    await keywords.insert({ keyword: 'b', url: 'https://b.test/' });
+
+    await expect(api.edit(GUID_A, { title: 'T', url: 'https://b.test/' })).rejects.toThrow(
+      'keywords of its own',
+    );
+    expect(transactions.log).toEqual([]);
+
+    // Keywords that only move, or an address without any, change hands as Places moves them.
+    await api.edit(GUID_A, { url: 'https://c.test/' });
+    await keywords.remove('a');
+    await api.edit(GUID_A, { url: 'https://b.test/' });
+    expect(transactions.log.map(([name]) => name)).toEqual(['EditUrl', 'EditUrl']);
+  });
+
+  it('refuses a keyword beyond Latin-1 before anything is written', async () => {
+    const { api, keywords, transactions } = setup();
+    await keywords.insert({ keyword: 'old', url: 'https://a.test/' });
+
+    await expect(api.setKeyword(GUID_A, 'https://a.test/', '書', 'old')).rejects.toThrow('Latin-1');
+    // Lower-casing İ adds a combining dot above U+00FF.
+    await expect(api.setKeyword(GUID_A, 'https://a.test/', 'İ', 'old')).rejects.toThrow('Latin-1');
+    await expect(
+      api.create({
+        parentGuid: ROOTS.menuGuid,
+        type: 'bookmark',
+        url: 'https://n.test/',
+        keyword: '書',
+      }),
+    ).rejects.toThrow('Latin-1');
+    expect(transactions.log).toEqual([]);
+    expect(keywords.entries()).toEqual([
+      { keyword: 'old', url: 'https://a.test/', postData: null },
+    ]);
+
+    // café is Latin-1.
+    await api.setKeyword(GUID_A, 'https://a.test/', 'café', 'old');
+    expect(transactions.log).toEqual([
+      ['EditKeyword', { guid: GUID_A, keyword: 'café', oldKeyword: 'old' }],
+    ]);
+  });
+
+  it('replaces tags as one step: untags what is gone, recases what changed case, tags what is new', async () => {
+    const { api, tagging, transactions, places, bookmarks, savedSearches } = setup();
     tagging.getTagsForURI.mockReturnValue(['Old', 'keep', 'case']);
+    places.promiseBookmarksTree.mockResolvedValue({
+      guid: ROOTS.tagsGuid,
+      children: [{ guid: 'tagFolder001', title: 'case' }],
+    });
+    // Another URL has `news`: the new tag takes that spelling, so Tag's undo leaves it alone.
+    bookmarks.fetchTags.mockResolvedValue([{ name: 'news', count: 1, extra: false }]);
+    savedSearches.push({ url: 'place:tag=case&sort=1', guid: 'query0000001', title: 'Cases' });
 
-    await api.setTags('https://a.test/', ['keep', 'CASE', 'new']);
+    await api.setTags('https://a.test/', ['keep', 'CASE', 'NEWS']);
 
+    // A change of case is a retitle, which Undo reverts, never Tag (whose undo would untag).
     expect(transactions.history).toHaveLength(1);
     expect(transactions.log).toEqual([
       ['Untag', { urls: ['https://a.test/'], tags: ['Old'] }],
-      ['Tag', { urls: ['https://a.test/'], tags: ['CASE', 'new'] }],
+      ['EditTitle', { guid: 'tagFolder001', title: 'CASE' }],
+      ['EditUrl', { guid: 'query0000001', url: 'place:tag=CASE&sort=1' }],
+      ['Tag', { urls: ['https://a.test/'], tags: ['news'] }],
+    ]);
+  });
+
+  it('tags a selection in the spelling Places has, so an undo keeps the tags URLs had', async () => {
+    const { api, bookmarks, transactions } = setup();
+    bookmarks.fetchTags.mockResolvedValue([{ name: 'work', count: 3, extra: false }]);
+
+    await api.tag(['https://a.test/', 'https://b.test/'], ['WORK', 'Fresh']);
+
+    expect(transactions.log).toEqual([
+      ['Tag', { urls: ['https://a.test/', 'https://b.test/'], tags: ['work', 'Fresh'] }],
+    ]);
+  });
+
+  it('points saved searches at a renamed tag in one step, whatever case they name it in', async () => {
+    const { api, places, transactions, savedSearches, bookmarks } = setup();
+    places.promiseBookmarksTree.mockResolvedValue({
+      guid: ROOTS.tagsGuid,
+      children: [{ guid: 'tagFolder001', title: 'work' }],
+    });
+    savedSearches.push(
+      { url: 'place:tag=work', guid: 'query0000001', title: 'work' },
+      { url: 'place:tag=Work&tag=home', guid: 'query0000002', title: 'Both' },
+      { url: 'place:tag=other', guid: 'query0000003', title: 'Other' },
+      { url: 'https://work.test/?tag=work', guid: 'notaquery001', title: 'Page' },
+    );
+
+    // A change of case alone moves the searches too, so a later rename still finds them.
+    await api.renameTag('work', 'Work');
+    expect(transactions.history).toHaveLength(1);
+    expect(transactions.log.splice(0)).toEqual([
+      ['EditTitle', { guid: 'tagFolder001', title: 'Work' }],
+      ['EditUrl', { guid: 'query0000001', url: 'place:tag=Work' }],
+      ['EditTitle', { guid: 'query0000001', title: 'Work' }],
+      ['EditUrl', { guid: 'query0000002', url: 'place:tag=Work&tag=home' }],
+    ]);
+
+    // A rename into another tag's name merges under that tag's spelling.
+    bookmarks.fetchTags.mockResolvedValue([{ name: 'Reading', count: 1, extra: false }]);
+    await api.renameTag('Work', 'reading');
+    expect(transactions.history).toHaveLength(2);
+    expect(transactions.log).toEqual([
+      ['EditUrl', { guid: 'query0000001', url: 'place:tag=Reading' }],
+      ['EditTitle', { guid: 'query0000001', title: 'Reading' }],
+      ['EditUrl', { guid: 'query0000002', url: 'place:tag=Reading&tag=home' }],
+      ['RenameTag', { oldTag: 'Work', tag: 'Reading' }],
     ]);
   });
 
@@ -1135,6 +1319,56 @@ describe('bentoPlaces.onChanged', () => {
     ]);
   });
 
+  it('puts the keywords back on every undo of the removal, also after a redo', async () => {
+    const url = 'https://a.test/';
+    const tree = { guid: GUID_A, type: PLACE, uri: url, keyword: 'k', index: 0 };
+    const { api, bookmarks, addedListeners, keywords, fire } = setup({ tree });
+    await keywords.insert({ keyword: 'k', url });
+    await keywords.insert({ keyword: 'ks', url, postData: 'q=%s' });
+    bookmarks.fetch.mockResolvedValue({ guid: GUID_A, lastModified: new Date(MS) });
+    api.onChanged.register(fire);
+    // What Places does: the removal (or its redo) drops every keyword, the undo brings back one.
+    const dropAndUndo = async () => {
+      for (const { keyword } of keywords.entries()) await keywords.remove(keyword);
+      await keywords.insert({ keyword: 'k', url });
+      addedListeners[0]!.listener([
+        { type: 'bookmark-added', guid: GUID_A, itemType: 1, url, dateAdded: MS, isTagging: false },
+      ]);
+      await settle();
+    };
+
+    await api.remove([GUID_A]);
+    await dropAndUndo();
+    expect(keywords.entries().map((entry) => entry.keyword)).toEqual(['k', 'ks']);
+
+    // Redo, then Undo again.
+    await dropAndUndo();
+    expect(keywords.entries().map((entry) => entry.keyword)).toEqual(['k', 'ks']);
+  });
+
+  it('forgets what a removal kept once a restore cleared the undo history', async () => {
+    const url = 'https://a.test/';
+    const tree = { guid: GUID_A, type: PLACE, uri: url, keyword: 'k', index: 0 };
+    const env = setup({ tree });
+    await env.keywords.insert({ keyword: 'k', url });
+    await env.keywords.insert({ keyword: 'ks', url, postData: 'q=%s' });
+    env.bookmarks.fetch.mockResolvedValue({ guid: GUID_A, lastModified: new Date(MS) });
+    env.api.onChanged.register(env.fire);
+    await env.api.remove([GUID_A]);
+
+    env.files.set(
+      '/profile/bookmarkbackups/bookmarks-2026-12-01.json',
+      JSON.stringify(backupTree()),
+    );
+    await env.api.restore(true, 'bookmarks-2026-12-01.json', null, null);
+    for (const { keyword } of env.keywords.entries()) await env.keywords.remove(keyword);
+    env.addedListeners[0]!.listener([
+      { type: 'bookmark-added', guid: GUID_A, itemType: 1, url, dateAdded: MS, isTagging: false },
+    ]);
+    await settle();
+    expect(env.keywords.entries()).toEqual([]);
+  });
+
   it('reads a burst of additions back as one resync, still putting back what removals lost', async () => {
     const url = 'https://a.test/';
     const tree = { guid: GUID_A, type: PLACE, uri: url, keyword: 'k', index: 0 };
@@ -1342,6 +1576,24 @@ describe('clipboard', () => {
     expect(env.placesUI.handleTransferItems).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves what was copied during a slow paste, and the clipboard of a paste that moved nothing', async () => {
+    const env = clipboardSetup();
+    await env.api.copy([GUID_A], true);
+    // Something else is copied while the paste runs.
+    env.placesUI.handleTransferItems.mockImplementationOnce(async () => {
+      env.clipboard.put({ [TEXT_TYPE]: 'copied meanwhile' });
+      return [GUID_A];
+    });
+    expect(await env.api.paste(ROOTS.menuGuid, -1)).toMatchObject({ guids: [GUID_A], cut: true });
+    expect(env.clipboard.get(TEXT_TYPE)).toBe('copied meanwhile');
+
+    // A cut that moved nothing can still be pasted.
+    await env.api.copy([GUID_A], true);
+    env.placesUI.handleTransferItems.mockImplementationOnce(async () => []);
+    expect(await env.api.paste(ROOTS.menuGuid, -1)).toMatchObject({ guids: [], cut: true });
+    expect(env.clipboard.get(ACTION_TYPE)).toBe(`cut,${PROFILE}`);
+  });
+
   it("pastes another profile's cut as a copy", async () => {
     const env = clipboardSetup();
     env.clipboard.put({
@@ -1438,36 +1690,50 @@ describe('clipboard', () => {
 });
 
 describe('files', () => {
-  it('exports to and imports from the HTML file the dialog picks', async () => {
+  const WINDOW = 1;
+  const PRIVATE = 9;
+
+  it('exports to and imports from the HTML file the dialog picks, over the window that asked', async () => {
     const env = setup();
     env.picker.answer = '/Users/me/Desktop/saved.html';
-    expect(await env.api.exportHtml()).toBe('done');
+    expect(await env.api.exportHtml(WINDOW)).toBe('done');
     expect(env.picker.shown[0]).toEqual({
       title: '[places-bookmarks-export]',
       mode: 1,
+      window: WINDOW,
       filters: [2],
       defaultString: 'bookmarks.html',
     });
     expect(env.htmlUtils.exportToFile).toHaveBeenCalledWith('/Users/me/Desktop/saved.html');
 
-    expect(await env.api.importHtml()).toBe('done');
+    expect(await env.api.importHtml(WINDOW)).toBe('done');
     expect(env.picker.shown[1]).toMatchObject({ title: '[places-bookmarks-import]', mode: 0 });
     expect(env.htmlUtils.importFromURL).toHaveBeenCalledWith('file:///Users/me/Desktop/saved.html');
 
     env.picker.answer = null;
-    expect(await env.api.importHtml()).toBe('cancelled');
+    expect(await env.api.importHtml(WINDOW)).toBe('cancelled');
     expect(env.htmlUtils.importFromURL).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no dialog over a private window, a window that is gone, or none named', async () => {
+    const env = setup();
+    await expect(env.api.importHtml(PRIVATE)).rejects.toThrow('private');
+    await expect(env.api.exportHtml(42)).rejects.toThrow('gone');
+    await expect(env.api.backup(undefined)).rejects.toThrow('windowId');
+    await expect(env.api.openMigrationWizard(PRIVATE)).rejects.toThrow('private');
+    expect(env.picker.shown).toEqual([]);
+    expect(env.migration.showMigrationWizard).not.toHaveBeenCalled();
   });
 
   it('answers failed when Firefox cannot read the file, and refuses a file that is too big', async () => {
     const env = setup();
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     env.picker.answer = '/Users/me/missing.html';
-    expect(await env.api.importHtml()).toBe('failed');
+    expect(await env.api.importHtml(WINDOW)).toBe('failed');
     env.files.set('/Users/me/huge.html', '');
     env.picker.answer = '/Users/me/huge.html';
     env.stat.mockResolvedValueOnce({ type: 'regular', size: 300 * 1024 * 1024 });
-    expect(await env.api.importHtml()).toBe('failed');
+    expect(await env.api.importHtml(WINDOW)).toBe('failed');
     expect(env.htmlUtils.importFromURL).toHaveBeenCalledTimes(1);
     errors.mockRestore();
   });
@@ -1475,45 +1741,191 @@ describe('files', () => {
   it('shows one file dialog at a time', async () => {
     const env = setup();
     env.picker.pending = () => {};
-    const first = env.api.exportHtml();
+    const first = env.api.exportHtml(WINDOW);
     await settle();
-    expect(await env.api.importHtml()).toBe('busy');
+    expect(await env.api.importHtml(WINDOW)).toBe('busy');
     env.picker.pending();
     expect(await first).toBe('done');
   });
 
-  it('refuses a restore without confirmation and restores only a named backup or a JSON file', async () => {
+  it('refuses a restore without confirmation, and restores a named backup', async () => {
     const env = setup();
     for (const confirmed of [false, undefined, 'true']) {
-      await expect(env.api.restore(confirmed, null)).rejects.toThrow('must be confirmed');
+      await expect(env.api.restore(confirmed, null, null, null)).rejects.toThrow('confirmed');
     }
-    await expect(env.api.restore(true, 'bookmarks-2026-11-01.json')).rejects.toThrow(
+    await expect(env.api.restore(true, 'bookmarks-2026-11-01.json', null, null)).rejects.toThrow(
       'no automatic',
     );
-    await expect(env.api.restore(true, '../places.sqlite')).rejects.toThrow('file name');
-    expect(env.picker.shown).toEqual([]);
+    await expect(env.api.restore(true, '../places.sqlite', null, null)).rejects.toThrow(
+      'file name',
+    );
     expect(env.jsonUtils.importFromFile).not.toHaveBeenCalled();
 
     // The steps before a restore name nodes it replaced: the stack is cleared.
+    env.files.set(
+      '/profile/bookmarkbackups/bookmarks-2026-12-01.json',
+      JSON.stringify(backupTree()),
+    );
     await env.api.sortByName(ROOTS.menuGuid);
-    expect(await env.api.restore(true, 'bookmarks-2026-12-01.json')).toBe('done');
+    expect(await env.api.restore(true, 'bookmarks-2026-12-01.json', null, null)).toBe('done');
     expect(env.jsonUtils.importFromFile).toHaveBeenLastCalledWith(
       '/profile/bookmarkbackups/bookmarks-2026-12-01.json',
       { replace: true },
     );
     expect(await env.api.getUndoState()).toEqual({ canUndo: false, canRedo: false, undoId: null });
+  });
 
-    env.picker.answer = '/Users/me/Desktop/bookmarks.html';
-    expect(await env.api.restore(true, null)).toBe('unsupportedFile');
-    env.picker.answer = '/Users/me/Desktop/old.JSONLZ4';
-    expect(await env.api.restore(true, null)).toBe('done');
-    expect(env.picker.shown.at(-1)).toMatchObject({
+  it('picks a restore file first, checks it is a backup, and restores it only by its token', async () => {
+    const env = setup();
+    const path = '/Users/me/Desktop/old.jsonlz4';
+    env.files.set(path, JSON.stringify(backupTree()));
+    env.picker.answer = path;
+
+    const choice = await env.api.chooseRestoreFile(WINDOW);
+    expect(choice).toEqual({
+      outcome: 'picked',
+      file: { token: expect.any(String), name: 'old.jsonlz4' },
+    });
+    expect(env.picker.shown[0]).toMatchObject({
       title: '[places-bookmarks-restore-title]',
       mode: 0,
+      window: WINDOW,
       filters: [['[places-bookmarks-restore-filter-name]', '*.json;*.jsonlz4'], 1],
       displayDirectory: '/Users/me/Desk',
     });
-    expect(env.jsonUtils.importFromFile).toHaveBeenCalledTimes(2);
+    expect(env.jsonUtils.importFromFile).not.toHaveBeenCalled();
+
+    const token = choice.file!.token;
+    // Another window, or another token, restores nothing.
+    await expect(env.api.restore(true, null, token, 2)).rejects.toThrow('not picked');
+    await expect(env.api.restore(true, null, 'file-999', WINDOW)).rejects.toThrow('not picked');
+    expect(await env.api.restore(true, null, token, WINDOW)).toBe('done');
+    expect(env.jsonUtils.importFromFile).toHaveBeenCalledWith(path, { replace: true });
+    // A token restores once.
+    await expect(env.api.restore(true, null, token, WINDOW)).rejects.toThrow('not picked');
+
+    env.picker.answer = '/Users/me/Desktop/bookmarks.html';
+    expect(await env.api.chooseRestoreFile(WINDOW)).toEqual({ outcome: 'unsupportedFile' });
+    env.picker.answer = null;
+    expect(await env.api.chooseRestoreFile(WINDOW)).toEqual({ outcome: 'cancelled' });
+  });
+
+  it('refuses a JSON file that is not a bookmarks backup before anything is erased', async () => {
+    const env = setup();
+    const notBackups: Record<string, unknown> = {
+      'settings.json': { theme: 'dark' },
+      'array.json': [1, 2],
+      'unknown-roots.json': { children: [{ guid: 'zzzzzzzzzzzz', children: [] }] },
+      'tags-only.json': { children: [{ root: 'tagsFolder', children: [] }] },
+      'bad-entry.json': {
+        children: [{ root: 'toolbarFolder', type: CONTAINER, children: [{ type: PLACE }] }],
+      },
+      'odd-type.json': {
+        children: [{ guid: ROOTS.menuGuid, type: CONTAINER, children: [{ type: 'livemark' }] }],
+      },
+    };
+    for (const [name, json] of Object.entries(notBackups)) {
+      env.files.set(`/Users/me/${name}`, JSON.stringify(json));
+      env.picker.answer = `/Users/me/${name}`;
+      expect(await env.api.chooseRestoreFile(WINDOW)).toEqual({ outcome: 'invalidFile' });
+    }
+    env.files.set('/Users/me/broken.json', '{"children": [');
+    env.picker.answer = '/Users/me/broken.json';
+    expect(await env.api.chooseRestoreFile(WINDOW)).toEqual({ outcome: 'invalidFile' });
+
+    // A file changed after the pick is checked again just before the restore.
+    const path = '/Users/me/swapped.json';
+    env.files.set(path, JSON.stringify(backupTree()));
+    env.picker.answer = path;
+    const { file } = await env.api.chooseRestoreFile(WINDOW);
+    env.files.set(path, JSON.stringify({ theme: 'dark' }));
+    await env.api.sortByName(ROOTS.menuGuid);
+    expect(await env.api.restore(true, null, file!.token, WINDOW)).toBe('invalidFile');
+    expect(env.jsonUtils.importFromFile).not.toHaveBeenCalled();
+    expect((await env.api.getUndoState()).canUndo).toBe(true);
+  });
+
+  it('takes the backups older Firefox versions and plain Firefox write', async () => {
+    const env = setup();
+    const old = {
+      type: CONTAINER,
+      root: 'placesRoot',
+      children: [
+        // Roots named by `root` only, an empty root, and the mobile root by its annotation.
+        { type: CONTAINER, root: 'bookmarksMenuFolder', children: [] },
+        {
+          type: CONTAINER,
+          root: 'toolbarFolder',
+          children: [
+            { type: PLACE, uri: 'https://a.test/', title: 'A' },
+            { type: SEPARATOR },
+            { type: CONTAINER, title: 'F', children: [{ type: PLACE, uri: 'place:sort=8' }] },
+          ],
+        },
+        { type: CONTAINER, annos: [{ name: 'mobile/bookmarksRoot' }], children: [] },
+        { type: CONTAINER, root: 'tagsFolder', children: [{ type: 'whatever' }] },
+      ],
+    };
+    env.files.set('/Users/me/old.json', JSON.stringify(old));
+    env.picker.answer = '/Users/me/old.json';
+    expect((await env.api.chooseRestoreFile(WINDOW)).outcome).toBe('picked');
+    // An empty backup is one: restoring it leaves no bookmarks, as in Firefox.
+    env.files.set('/Users/me/empty.json', JSON.stringify(backupTree([], true)));
+    env.picker.answer = '/Users/me/empty.json';
+    expect((await env.api.chooseRestoreFile(WINDOW)).outcome).toBe('picked');
+  });
+
+  it('keeps the keywords Firefox leaves out of a backup, and puts them back on a restore', async () => {
+    const env = setup();
+    await env.keywords.insert({ keyword: 'w', url: 'https://wiki.test/' });
+    await env.keywords.insert({ keyword: 'ws', url: 'https://wiki.test/', postData: 'q=%s' });
+    await env.keywords.insert({ keyword: 'one', url: 'https://one.test/' });
+    const path = '/Users/me/Desktop/bookmarks-2026-12-07.json';
+    env.picker.answer = path;
+
+    expect(await env.api.backup(WINDOW)).toBe('done');
+    const saved = JSON.parse(env.files.get(path)!);
+    // Firefox's tree as it was, plus every keyword of a URL with more than one.
+    expect(saved.children).toEqual(backupTree(env.keywords.entries()).children);
+    expect(saved.bento).toEqual({
+      keywords: [
+        { url: 'https://wiki.test/', keyword: 'w' },
+        { url: 'https://wiki.test/', keyword: 'ws', postData: 'q=%s' },
+      ],
+    });
+
+    // The restore erases the keywords and brings back the first of each URL.
+    for (const { keyword } of env.keywords.entries()) await env.keywords.remove(keyword);
+    env.jsonUtils.importFromFile.mockImplementationOnce(async () => {
+      await env.keywords.insert({ keyword: 'w', url: 'https://wiki.test/' });
+      await env.keywords.insert({ keyword: 'taken', url: 'https://one.test/', postData: 'x' });
+      return 2;
+    });
+    env.bookmarks.fetch.mockImplementation(async (info) =>
+      (info as { url?: string }).url ? { guid: GUID_A } : null,
+    );
+    saved.bento.keywords.push(
+      { url: 'https://one.test/', keyword: 'taken' },
+      { url: 'https://evil.test/', keyword: '書' },
+      { url: 'not a url', keyword: 'x' },
+      'junk',
+    );
+    env.files.set(path, JSON.stringify(saved));
+    const { file } = await env.api.chooseRestoreFile(WINDOW);
+    expect(await env.api.restore(true, null, file!.token, WINDOW)).toBe('done');
+    expect(env.keywords.entries()).toEqual([
+      { keyword: 'w', url: 'https://wiki.test/', postData: null },
+      { keyword: 'taken', url: 'https://one.test/', postData: 'x' },
+      { keyword: 'ws', url: 'https://wiki.test/', postData: 'q=%s' },
+    ]);
+  });
+
+  it("writes Firefox's backup untouched when no URL has a second keyword", async () => {
+    const env = setup();
+    await env.keywords.insert({ keyword: 'one', url: 'https://one.test/' });
+    env.picker.answer = '/Users/me/Desktop/b.json';
+    expect(await env.api.backup(WINDOW)).toBe('done');
+    expect(JSON.parse(env.files.get('/Users/me/Desktop/b.json')!)).not.toHaveProperty('bento');
   });
 
   it('lists the automatic backups and backs up to the file the dialog picks', async () => {
@@ -1529,7 +1941,7 @@ describe('files', () => {
     ]);
 
     env.picker.answer = '/Users/me/Desktop/bookmarks-2026-12-07.json';
-    expect(await env.api.backup()).toBe('done');
+    expect(await env.api.backup(WINDOW)).toBe('done');
     expect(env.backups.saveBookmarksToJSONFile).toHaveBeenCalledWith(
       '/Users/me/Desktop/bookmarks-2026-12-07.json',
     );
@@ -1541,12 +1953,11 @@ describe('files', () => {
     });
   });
 
-  it("opens Firefox's migration wizard from the Library entry point", async () => {
+  it("opens Firefox's migration wizard from the Library entry point, over the asking window", async () => {
     const env = setup();
-    await env.api.openMigrationWizard();
-    expect(env.migration.showMigrationWizard).toHaveBeenCalledWith(
-      { browsingContext: {} },
-      { entrypoint: 'places' },
-    );
+    await env.api.openMigrationWizard(WINDOW);
+    expect(env.migration.showMigrationWizard).toHaveBeenCalledWith(env.windows.get(WINDOW), {
+      entrypoint: 'places',
+    });
   });
 });

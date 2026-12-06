@@ -245,20 +245,48 @@
         ]
       },
       { "name": "canPaste", "type": "function", "async": true, "parameters": [] },
-      { "name": "exportHtml", "type": "function", "async": true, "parameters": [] },
-      { "name": "importHtml", "type": "function", "async": true, "parameters": [] },
-      { "name": "backup", "type": "function", "async": true, "parameters": [] },
+      {
+        "name": "exportHtml",
+        "type": "function",
+        "async": true,
+        "parameters": [{ "name": "windowId", "type": "integer" }]
+      },
+      {
+        "name": "importHtml",
+        "type": "function",
+        "async": true,
+        "parameters": [{ "name": "windowId", "type": "integer" }]
+      },
+      {
+        "name": "backup",
+        "type": "function",
+        "async": true,
+        "parameters": [{ "name": "windowId", "type": "integer" }]
+      },
+      {
+        "name": "chooseRestoreFile",
+        "type": "function",
+        "async": true,
+        "parameters": [{ "name": "windowId", "type": "integer" }]
+      },
       {
         "name": "restore",
         "type": "function",
         "async": true,
         "parameters": [
           { "name": "confirmed", "type": "boolean" },
-          { "name": "backupName", "type": "string", "optional": true }
+          { "name": "backupName", "type": "string", "optional": true },
+          { "name": "fileToken", "type": "string", "optional": true },
+          { "name": "windowId", "type": "integer", "optional": true }
         ]
       },
       { "name": "listBackups", "type": "function", "async": true, "parameters": [] },
-      { "name": "openMigrationWizard", "type": "function", "async": true, "parameters": [] }
+      {
+        "name": "openMigrationWizard",
+        "type": "function",
+        "async": true,
+        "parameters": [{ "name": "windowId", "type": "integer" }]
+      }
     ]
   }
 ]

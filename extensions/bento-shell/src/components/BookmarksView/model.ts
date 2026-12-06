@@ -12,6 +12,7 @@ import {
 } from '@shared/protocol';
 
 import {
+  bookmarksForUrl,
   childrenOf,
   pathOf,
   showsMobileRoot,
@@ -385,18 +386,33 @@ export function suggestTags(
     .slice(0, limit);
 }
 
-/** The address a typed text means, or null when it is not one. Text with no scheme is a web
- * address. Any scheme is kept, as Firefox keeps it (a bookmarklet's `javascript:`); whether Bento
- * opens it is tools' `openable`. */
+/** The address a typed text means, or null when it is not one. An explicit scheme is kept, as
+ * Firefox keeps it (`tel:123`, a bookmarklet's `javascript:`); whether Bento opens it is tools'
+ * `openable`. Only text with no scheme becomes a web address. A host and port (`example.com:8080`,
+ * `localhost:3000`) also reads as a scheme, so a name with a dot, or `localhost`, before `:digits`
+ * is taken for a host; a single-label name (`intranet:8080`) stays a scheme, as typed. */
 export function parseBookmarkUrl(input: string): string | null {
   const text = input.trim();
   if (!text || text.length > BOOKMARK_LIMITS.url) return null;
-  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(text) && !/^[^/\s:]+:\d+(\/|$)/.test(text);
+  const hostAndPort = /^(localhost|[^/\s:]*\.[^/\s:]*):\d+([/?#]|$)/i.test(text);
+  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(text) && !hostAndPort;
   try {
     return new URL(hasScheme ? text : `https://${text}`).href;
   } catch {
     return null;
   }
+}
+
+/** Why a new address is refused when it would delete keywords. */
+export const KEYWORDS_LOST = 'That address has keywords of its own, which this change would delete';
+
+/** Whether changing a bookmark's address from `from` to `to` would delete keywords: Places moves
+ * the old address's keywords to the new one and drops the ones the new address had, which no
+ * Undo brings back, so the change is refused when both have some (tools refuses it too). */
+export function keywordsWouldBeLost(data: BookmarksData, from: string, to: string): boolean {
+  const hasKeywords = (url: string) =>
+    bookmarksForUrl(data, url).some((node) => node.url === url && Boolean(node.keyword));
+  return from !== to && hasKeywords(from) && hasKeywords(to);
 }
 
 // ---- Favicons ------------------------------------------------------------------------------

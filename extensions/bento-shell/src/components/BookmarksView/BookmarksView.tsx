@@ -227,6 +227,8 @@ function ReadyView({
     source: OpenSource;
     where: OpenWhere;
     from: string;
+    /** The view cut a selection to the cap before counting. */
+    capped: boolean;
     returnFocus: () => HTMLElement | null;
   } | null>(null);
   /** File actions sent from here and not answered yet: only their results are this view's. */
@@ -447,9 +449,16 @@ function ReadyView({
         setInspectorOpen(true);
         focusLater(TAGS_INPUT_SELECTOR);
       },
-      openMany: (source, where, from) => {
+      openMany: (source, where, from, capped = false) => {
         const requestId = newPlacesGuid();
-        pendingOpen.current = { requestId, source, where, from, returnFocus: focusReturner() };
+        pendingOpen.current = {
+          requestId,
+          source,
+          where,
+          from,
+          capped,
+          returnFocus: focusReturner(),
+        };
         send(
           'parentGuid' in source
             ? { type: 'bookmarks/prepareOpen', requestId, parentGuid: source.parentGuid }
@@ -504,8 +513,13 @@ function ReadyView({
       nextRequestId.current += 1;
       setConfirm({
         id: nextRequestId.current,
-        ...openManyQuestion(prepared.count, pending.where, pending.from),
-        onConfirm: () => actionsRef.current.openNow(pending.source, pending.where),
+        ...openManyQuestion(
+          prepared.count,
+          pending.where,
+          pending.from,
+          prepared.capped || pending.capped,
+        ),
+        onConfirm: () => actionsRef.current.openNow(pending.source, pending.where, true),
         returnFocus: pending.returnFocus,
         dropOnNavigate: true,
       });
@@ -519,6 +533,10 @@ function ReadyView({
     if (!result || !pendingFiles.current.delete(result.requestId)) return;
     if (result.operation === 'listBackups') {
       if (result.outcome === 'done') setBackups(result.backups ?? []);
+      return;
+    }
+    if (result.outcome === 'picked' && result.file) {
+      actionsRef.current.restoreFile(result.file);
       return;
     }
     const notice = fileNotice(result);
@@ -699,12 +717,15 @@ function ReadyView({
   const clipboardKey = useCallback(
     (edit: 'cut' | 'copy' | 'paste', target: Element): boolean => {
       const treeGuid = target.closest<HTMLElement>('[data-bm-tree-guid]')?.dataset.bmTreeGuid;
-      const scope = clipboardScope({
-        treeRow: treeGuid !== undefined,
-        inContent: !!contentRef.current?.contains(target),
-        onPage: target === document.body || target === rootRef.current,
-        textSelected: document.getSelection()?.isCollapsed === false,
-      });
+      const scope = clipboardScope(
+        {
+          treeRow: treeGuid !== undefined,
+          inContent: !!contentRef.current?.contains(target),
+          onPage: target === document.body || target === rootRef.current,
+          textSelected: document.getSelection()?.isCollapsed === false,
+        },
+        edit,
+      );
       if (scope === null) return false;
       const guids =
         scope === 'tree' && treeGuid

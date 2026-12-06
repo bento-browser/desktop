@@ -23,6 +23,7 @@ import {
 import {
   BOOKMARK_LIMITS,
   BOOKMARKS_LIST_COLUMNS,
+  isLatin1Keyword,
   type Action,
   type BentoSettings,
   type BookmarksSort,
@@ -144,7 +145,9 @@ const keywordOf =
   (max: number): Guard<string> =>
   (v): v is string =>
     typeof v === 'string' && v.length > 0 && v.length <= max && v === v.trim().toLowerCase();
-const keyword = keywordOf(BOOKMARK_LIMITS.keyword);
+/** A new keyword: also Latin-1 only (`isLatin1Keyword`). */
+const keyword: Guard<string> = (v): v is string =>
+  keywordOf(BOOKMARK_LIMITS.keyword)(v) && isLatin1Keyword(v);
 const placesNodeType = oneOf('bookmark', 'folder', 'separator');
 const openWhere = oneOf('panel', 'tab', 'window', 'privateWindow');
 const sortKey = oneOf(
@@ -170,6 +173,9 @@ const isTrue: Guard<true> = (v): v is true => v === true;
 const confirmed = isTrue;
 /** Actions that name a folder or a list of bookmarks, never both or neither. */
 const FOLDER_OR_GUIDS = new Set(['bookmarks/openAll', 'bookmarks/prepareOpen']);
+/** The token the experiment gave a picked restore file. */
+const restoreFileToken: Guard<string> = (v): v is string =>
+  typeof v === 'string' && /^file-\d{1,15}$/.test(v);
 
 const ids = list(nat, MAX_TAB_IDS);
 const idStrings = list(id, MAX_ID_LIST);
@@ -340,6 +346,7 @@ const ACTION_FIELDS: { [T in ActionType]: Guards<Omit<ActionOf<T>, 'type'>> } = 
     parentGuid: optional(guid),
     guids: optional(guids(BOOKMARK_LIMITS.openAll)),
     where: openWhere,
+    confirmed: optional(isTrue),
   },
   'bookmarks/prepareOpen': {
     requestId: guid,
@@ -360,7 +367,14 @@ const ACTION_FIELDS: { [T in ActionType]: Guards<Omit<ActionOf<T>, 'type'>> } = 
   'bookmarks/exportHtml': { requestId: guid },
   'bookmarks/importHtml': { requestId: guid },
   'bookmarks/backup': { requestId: guid },
-  'bookmarks/restoreBackup': { requestId: guid, confirmed, backup: optional(backupName) },
+  'bookmarks/chooseRestoreFile': { requestId: guid },
+  // Exactly one of backup and file; parseWireAction checks that.
+  'bookmarks/restoreBackup': {
+    requestId: guid,
+    confirmed,
+    backup: optional(backupName),
+    file: optional(restoreFileToken),
+  },
   'bookmarks/listBackups': { requestId: guid },
   'bookmarks/importFromBrowser': {},
   'externalMerge/requestSources': { requestId: id },
@@ -392,6 +406,12 @@ export function parseWireAction(message: unknown): ParsedWireAction | null {
   if (
     FOLDER_OR_GUIDS.has(type) &&
     (action.parentGuid === undefined) === (action.guids === undefined)
+  ) {
+    return null;
+  }
+  if (
+    type === 'bookmarks/restoreBackup' &&
+    (action.backup === undefined) === (action.file === undefined)
   ) {
     return null;
   }

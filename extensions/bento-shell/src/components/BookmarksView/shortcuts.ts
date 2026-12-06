@@ -81,10 +81,14 @@ export interface ClipboardPlace {
 }
 
 /** Whether a clipboard key is the tree's (its folder row), the content's (its selection), or not
- * the view's at all. On the page itself it is the content's, unless text is selected there: then
- * Cmd+C copies that text, as on any page. */
-export function clipboardScope(place: ClipboardPlace): 'tree' | 'content' | null {
+ * the view's at all. On the page itself Cut and Copy are the content's, unless text is selected
+ * there: then Cmd+C copies that text, as on any page. Paste needs the focus in the tree or the
+ * list: on the page it would create bookmarks nobody pointed at. */
+export function clipboardScope(
+  place: ClipboardPlace,
+  edit: 'cut' | 'copy' | 'paste',
+): 'tree' | 'content' | null {
   if (place.treeRow) return 'tree';
   if (place.inContent) return 'content';
-  return place.onPage && !place.textSelected ? 'content' : null;
+  return edit !== 'paste' && place.onPage && !place.textSelected ? 'content' : null;
 }

@@ -1016,6 +1016,35 @@ describe('visits and Mobile Bookmarks', () => {
     expect(store.snapshot().visits).toEqual([]);
   });
 
+  it('keeps a visit Places reported while the tree was being read over the older count', async () => {
+    const fake = installFakePlaces();
+    fake.state.visits = [{ url: 'https://alpha.test/', visitCount: 2, lastVisitDate: 5 }];
+    const { getTree } = fake.bentoPlaces;
+    let finishTree = () => {};
+    getTree.mockImplementationOnce(async () => {
+      const tree = await getTree.getMockImplementation()!();
+      await new Promise<void>((resolve) => (finishTree = resolve));
+      return tree;
+    });
+    const store = new PlacesBookmarksStore({ savedPanelsFolderGuid: () => null });
+    const loading = store.init();
+    await vi.advanceTimersByTimeAsync(0);
+
+    // After the visits query, before the tree is in.
+    fake.placesChanged.fire({
+      kind: 'visit',
+      url: 'https://alpha.test/',
+      visitCount: 3,
+      lastVisitDate: 8,
+    });
+    finishTree();
+    await loading;
+
+    expect(store.snapshot().visits).toEqual([
+      { url: 'https://alpha.test/', visitCount: 3, lastVisitDate: 8 },
+    ]);
+  });
+
   it('shows Mobile Bookmarks when Sync sets the pref', async () => {
     const { store, deltas, placesChanged } = await setup();
 
@@ -1121,7 +1150,10 @@ describe('opening', () => {
     const opened: string[][] = [];
     const sink = (urls: string[]) => void opened.push(urls);
 
+    // 500 is past Firefox's warning count: only a confirmed open goes.
     await store.openAll({ parentGuid: menu }, sink);
+    expect(opened).toEqual([]);
+    await store.openAll({ parentGuid: menu }, sink, true);
     await store.openAll({ guids: [GAMMA, DESIGN, 'unknownGuid1', SEPARATOR, ALPHA] }, sink);
 
     expect(opened[0]).toHaveLength(500);
@@ -1145,13 +1177,33 @@ describe('opening', () => {
     await store.prepareOpen('request00002', { guids: [GAMMA] }, (p) => answers.push(p));
 
     expect(answers).toEqual([
-      {
-        requestId: 'request00001',
-        count: 2,
-        warnAbove: 15,
-      },
-      { requestId: 'request00002', count: 1, warnAbove: null },
+      { requestId: 'request00001', count: 2, capped: false, warnAt: 15 },
+      { requestId: 'request00002', count: 1, capped: false, warnAt: null },
     ]);
+  });
+
+  it('refuses an unconfirmed open at the warning count, as Firefox asks at it', async () => {
+    const { store, bentoPlaces } = await setup();
+    const opened: string[][] = [];
+    const sink = (urls: string[]) => void opened.push(urls);
+    bentoPlaces.getOpenOptions.mockResolvedValue({ warnOnOpen: true, maxOpenBeforeWarn: 2 });
+
+    await store.openAll({ parentGuid: DESIGN }, sink);
+    await store.openAll({ guids: [GAMMA] }, sink);
+    expect(opened).toEqual([['https://gamma.test/']]);
+
+    await store.openAll({ parentGuid: DESIGN }, sink, true);
+    expect(opened).toHaveLength(2);
+  });
+
+  it('says when the cap cut what a folder would open', async () => {
+    const kids = Array.from({ length: 501 }, (_, i) =>
+      node(`many${String(i).padStart(8, '0')}`, menu, i, { url: `https://m${i}.test/` }),
+    );
+    const { store } = await setup({ nodes: [...sampleTree(), ...kids], tags: [] });
+    const answers: BookmarksOpenPrepared[] = [];
+    await store.prepareOpen('request00003', { parentGuid: menu }, (p) => answers.push(p));
+    expect(answers[0]).toMatchObject({ count: 500, capped: true });
   });
 });
 
@@ -1260,19 +1312,25 @@ describe('clipboard', () => {
 });
 
 describe('files', () => {
+  const WINDOW = 3;
+
   it('answers every file action to the asking window', async () => {
     const { store, bentoPlaces } = await setup();
     const replies: unknown[] = [];
     const reply = (result: unknown) => void replies.push(result);
     bentoPlaces.exportHtml.mockResolvedValueOnce('cancelled');
-    await store.exportHtml('request00001', reply);
-    await store.backup('request00002', reply);
+    await store.exportHtml('request00001', WINDOW, reply);
+    await store.backup('request00002', WINDOW, reply);
     bentoPlaces.listBackups.mockResolvedValueOnce([
       { name: 'bookmarks-2026-12-01.json', date: 1, count: null, size: 2 },
     ]);
     await store.listBackups('request00003', reply);
     bentoPlaces.importHtml.mockRejectedValueOnce(new Error('broken'));
-    await store.importHtml('request00004', reply);
+    await store.importHtml('request00004', WINDOW, reply);
+    // Without the asking window no dialog shows.
+    await store.backup('request00009', null, reply);
+    expect(bentoPlaces.backup).toHaveBeenCalledTimes(1);
+    expect(bentoPlaces.backup).toHaveBeenCalledWith(WINDOW);
     expect(replies).toEqual([
       { requestId: 'request00001', operation: 'exportHtml', outcome: 'cancelled' },
       { requestId: 'request00002', operation: 'backup', outcome: 'done' },
@@ -1283,6 +1341,26 @@ describe('files', () => {
         backups: [{ name: 'bookmarks-2026-12-01.json', date: 1, count: null, size: 2 }],
       },
       { requestId: 'request00004', operation: 'importHtml', outcome: 'failed' },
+      { requestId: 'request00009', operation: 'backup', outcome: 'failed' },
+    ]);
+  });
+
+  it('answers a picked restore file with its name and token, or why not', async () => {
+    const { store, bentoPlaces } = await setup();
+    const replies: unknown[] = [];
+    const reply = (result: unknown) => void replies.push(result);
+    await store.chooseRestoreFile('request00010', WINDOW, reply);
+    bentoPlaces.chooseRestoreFile.mockResolvedValueOnce({ outcome: 'invalidFile' });
+    await store.chooseRestoreFile('request00011', WINDOW, reply);
+    expect(bentoPlaces.chooseRestoreFile).toHaveBeenCalledWith(WINDOW);
+    expect(replies).toEqual([
+      {
+        requestId: 'request00010',
+        operation: 'chooseRestoreFile',
+        outcome: 'picked',
+        file: { token: 'file-1', name: 'bookmarks.json' },
+      },
+      { requestId: 'request00011', operation: 'chooseRestoreFile', outcome: 'invalidFile' },
     ]);
   });
 
@@ -1293,7 +1371,7 @@ describe('files', () => {
       requestId: string;
       confirmed: true;
     };
-    await store.restoreBackup(unconfirmed, (result) => void replies.push(result));
+    await store.restoreBackup(unconfirmed, WINDOW, (result) => void replies.push(result));
     expect(bentoPlaces.restore).not.toHaveBeenCalled();
     expect(replies).toEqual([
       { requestId: 'request00005', operation: 'restoreBackup', outcome: 'failed' },
@@ -1301,22 +1379,29 @@ describe('files', () => {
 
     await store.restoreBackup(
       { requestId: 'request00006', confirmed: true, backup: 'bookmarks-2026-12-01.json' },
+      WINDOW,
       () => {},
     );
-    expect(bentoPlaces.restore.mock.calls).toEqual([[true, 'bookmarks-2026-12-01.json']]);
+    expect(bentoPlaces.restore.mock.calls).toEqual([
+      [true, 'bookmarks-2026-12-01.json', null, WINDOW],
+    ]);
   });
 
   it('reads the whole tree after an import or restore, even without the restore topics', async () => {
     const { store, state, bentoPlaces, events } = await setup();
     state.nodes = [...sampleTree(), node('imported0001', unfiled, 0)];
-    await store.importHtml('request00007', () => {});
+    await store.importHtml('request00007', WINDOW, () => {});
     expect(bentoPlaces.getTree).toHaveBeenCalledTimes(2);
     expect(guidsOf(store.snapshot().nodes)).toContain('imported0001');
     expect(events.some((event) => event.type === 'bookmarks/snapshot')).toBe(true);
 
     bentoPlaces.restore.mockResolvedValueOnce('cancelled');
-    await store.restoreBackup({ requestId: 'request00008', confirmed: true }, () => {});
-    expect(bentoPlaces.restore.mock.calls).toEqual([[true, null]]);
+    await store.restoreBackup(
+      { requestId: 'request00008', confirmed: true, file: 'file-1' },
+      WINDOW,
+      () => {},
+    );
+    expect(bentoPlaces.restore.mock.calls).toEqual([[true, null, 'file-1', WINDOW]]);
     expect(bentoPlaces.getTree).toHaveBeenCalledTimes(2);
   });
 });

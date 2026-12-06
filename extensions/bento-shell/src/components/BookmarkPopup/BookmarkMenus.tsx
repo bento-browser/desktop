@@ -21,6 +21,7 @@ import {
 import { MenuAnchor, PageIcon, useEscape } from './parts';
 import type { SendBookmarks } from './types';
 import { UNTITLED_FOLDER } from './folderOptions';
+import { openAllInPanels } from './openAllInPanels';
 import { useBookmarksData } from './useBookmarksData';
 
 /** What the menus do besides reading the mirror. */
@@ -155,7 +156,8 @@ interface MenuProps {
   actions: MenuActions;
 }
 
-/** The contents of one toolbar folder, then "Open all in panels" and "Open in Bookmarks". */
+/** The contents of one toolbar folder, then "Open all in panels" (asking first at Firefox's
+ * warning count) and "Open in Bookmarks". */
 export function FolderMenu({ anchor, actions, guid }: MenuProps & { guid: string }) {
   const data = useBookmarksData();
   const folder = data.nodes.get(guid);
@@ -172,9 +174,7 @@ export function FolderMenu({ anchor, actions, guid }: MenuProps & { guid: string
         id="open-all"
         textValue="Open all in panels"
         disabled={openableCount(data, guid) === 0}
-        onAction={() =>
-          actions.send({ type: 'bookmarks/openAll', parentGuid: guid, where: 'panel' })
-        }
+        onAction={() => openAllInPanels(actions.send, guid, `“${folder.title || UNTITLED_FOLDER}”`)}
       >
         Open all in panels
       </Menu.Item>

@@ -18,10 +18,15 @@ describe('the toast a file action ends with', () => {
     });
     expect(fileNotice({ requestId: 'a', operation: 'restoreBackup', outcome: 'unsupportedFile' }))
       .toMatchObject({ label: 'Unsupported file type' });
+    expect(fileNotice({ requestId: 'a', operation: 'chooseRestoreFile', outcome: 'invalidFile' }))
+      .toEqual({ title: 'Restore failed', label: 'The file is not a bookmarks backup' });
   });
 
-  it('says nothing for a list of backups or another dialog that is still open', () => {
+  it('says nothing for a list of backups, a picked restore file or a dialog still open', () => {
     expect(fileNotice({ requestId: 'a', operation: 'listBackups', outcome: 'done', backups: [] })).toBeNull();
     expect(fileNotice({ requestId: 'a', operation: 'backup', outcome: 'busy' })).toBeNull();
+    const file = { name: 'old.json', token: 'file-1' };
+    expect(fileNotice({ requestId: 'a', operation: 'chooseRestoreFile', outcome: 'picked', file }))
+      .toBeNull();
   });
 });

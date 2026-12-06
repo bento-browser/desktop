@@ -15,6 +15,7 @@ import {
   isRootGuid,
   moveExclusions,
   openBlockedReason,
+  keywordsWouldBeLost,
   parseBookmarkUrl,
   parseTag,
   resolveFavicon,
@@ -25,6 +26,8 @@ import {
   treeRows,
   withTag,
 } from './model';
+import { useBookmarksStore } from '../../state/bookmarks';
+import { SAMPLE_SNAPSHOT } from '../../state/__fixtures__/bookmarks';
 import { MANUAL } from './sortModel';
 import { ROOTS, byTitle, sampleMirror } from './testData';
 import type { BookmarksMirror } from './types';
@@ -217,8 +220,29 @@ describe('addresses and tags', () => {
   it('keeps any scheme, as Firefox does, and refuses what is not an address', () => {
     expect(parseBookmarkUrl('javascript:alert(1)')).toBe('javascript:alert(1)');
     expect(parseBookmarkUrl('ftp://example.com/')).toBe('ftp://example.com/');
+    expect(parseBookmarkUrl('tel:123')).toBe('tel:123');
+    expect(parseBookmarkUrl('mailto:a@b.test')).toBe('mailto:a@b.test');
+    expect(parseBookmarkUrl('example.com:8080/x')).toBe('https://example.com:8080/x');
+    expect(parseBookmarkUrl('intranet:8080')).toBe('intranet:8080');
     expect(parseBookmarkUrl('')).toBeNull();
     expect(parseBookmarkUrl('not a url')).toBeNull();
+  });
+
+  it('refuses a new address only when both addresses have keywords', () => {
+    const mirror = sampleMirror();
+    const mdn = 'https://developer.mozilla.org/';
+    const other = byTitle('Bento Browser').url!;
+    expect(keywordsWouldBeLost(mirror, mdn, other)).toBe(false);
+    expect(keywordsWouldBeLost(mirror, other, mdn)).toBe(false);
+    expect(keywordsWouldBeLost(mirror, mdn, mdn)).toBe(false);
+
+    useBookmarksStore.getState().apply({
+      ...SAMPLE_SNAPSHOT,
+      nodes: SAMPLE_SNAPSHOT.nodes.map((node) =>
+        node.url === other ? { ...node, keyword: 'bb', keywords: [{ keyword: 'bb' }] } : node,
+      ),
+    });
+    expect(keywordsWouldBeLost(useBookmarksStore.getState(), mdn, other)).toBe(true);
   });
 
   it('takes a tag trimmed, 1 to 100 characters, with no comma, once (tags ignore case)', () => {

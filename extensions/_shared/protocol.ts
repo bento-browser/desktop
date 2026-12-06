@@ -696,16 +696,19 @@ export type Action =
   /** Open several bookmarks one after another, in order: the direct bookmark children of
    * `parentGuid`, or the listed `guids` (exactly one of the two is set). Folders, separators,
    * unknown GUIDs and bookmarks that are not `openable` are skipped; at most
-   * `BOOKMARK_LIMITS.openAll` are opened. A window target opens them all in one new window. */
+   * `BOOKMARK_LIMITS.openAll` are opened. A window target opens them all in one new window. An
+   * open Firefox would ask about (`asksBeforeOpening`) is refused unless `confirmed`. */
   | ({
       type: 'bookmarks/openAll';
       parentGuid: string;
       guids?: undefined;
+      confirmed?: true;
     } & BookmarksOpenTarget)
   | ({
       type: 'bookmarks/openAll';
       guids: string[];
       parentGuid?: undefined;
+      confirmed?: true;
     } & BookmarksOpenTarget)
   /** Before an open: how many bookmarks `bookmarks/openAll` would open, and when Firefox would
    * ask first. Answered with `bookmarks/openPrepared`. */
@@ -750,18 +753,29 @@ export type Action =
    * Send it when the window gains focus and before a menu with Paste opens; it never reads the
    * clipboard's contents. */
   | { type: 'bookmarks/clipboard/refresh' }
-  /** The Library's Import and Backup menu. Each opens a native file dialog over the front browser
-   * window and answers `bookmarks/fileResult` (sent to the regular windows; the asking one matches
+  /** The Library's Import and Backup menu. Each opens a native file dialog over the window that
+   * sent it and answers `bookmarks/fileResult` (sent to the regular windows; the asking one matches
    * `requestId`); only one dialog at a time. Export bookmarks to an HTML file. */
   | { type: 'bookmarks/exportHtml'; requestId: string }
   /** Import bookmarks from an HTML file, added to what is there. */
   | { type: 'bookmarks/importHtml'; requestId: string }
   /** Save a JSON backup. */
   | { type: 'bookmarks/backup'; requestId: string }
+  /** Pick a .json or .jsonlz4 file for a restore and check that it is a bookmarks backup. Answered
+   * with outcome `picked` and the file's name and token, so the question before the restore can
+   * name it. */
+  | { type: 'bookmarks/chooseRestoreFile'; requestId: string }
   /** Replace every bookmark with a JSON backup: `backup` names one of Firefox's automatic backups
-   * (`BookmarksBackup.name`); without it a file dialog picks a .json or .jsonlz4 file. The view
-   * must ask first; `confirmed` must be true or nothing happens. */
-  | { type: 'bookmarks/restoreBackup'; requestId: string; confirmed: true; backup?: string }
+   * (`BookmarksBackup.name`), `file` the token of a file this window picked with
+   * `bookmarks/chooseRestoreFile` (exactly one of the two). The view must ask first; `confirmed`
+   * must be true or nothing happens. */
+  | {
+      type: 'bookmarks/restoreBackup';
+      requestId: string;
+      confirmed: true;
+      backup?: string;
+      file?: string;
+    }
   /** List Firefox's automatic backups, newest first, in a `bookmarks/fileResult`. */
   | { type: 'bookmarks/listBackups'; requestId: string }
   /** Open Firefox's migration wizard ("Import Data from Another Browser") with the Library's entry
@@ -878,9 +892,18 @@ export interface BookmarksOpenPrepared {
   requestId: string;
   /** Bookmarks `bookmarks/openAll` would open, after the cap. */
   count: number;
-  /** Firefox asks before opening more than this many (`browser.tabs.maxOpenBeforeWarn`); null
-   * when it never asks (`browser.tabs.warnOnOpen` is false). */
-  warnAbove: number | null;
+  /** More were openable than the cap lets one open take (`BOOKMARK_LIMITS.openAll`). */
+  capped: boolean;
+  /** Firefox asks before opening this many or more (`browser.tabs.maxOpenBeforeWarn`); null when
+   * it never asks (`browser.tabs.warnOnOpen` is false). */
+  warnAt: number | null;
+}
+
+/** Whether opening `count` bookmarks at once needs a question first, as Firefox's
+ * OpenInTabsUtils.confirmOpenInTabs decides: at the threshold or above it. The one rule for every
+ * open of several bookmarks; tools refuses an unconfirmed `bookmarks/openAll` it holds for. */
+export function asksBeforeOpening(count: number, warnAt: number | null): boolean {
+  return warnAt !== null && count > 0 && count >= warnAt;
 }
 
 /** The GUIDs Places gave the nodes of a request (`bookmarks/create`, `bookmarks/saveTabs` and
@@ -917,18 +940,22 @@ export interface BookmarksBackup {
 }
 
 export type BookmarksFileOperation =
-  'exportHtml' | 'importHtml' | 'backup' | 'restoreBackup' | 'listBackups';
+  'exportHtml' | 'importHtml' | 'backup' | 'chooseRestoreFile' | 'restoreBackup' | 'listBackups';
 
-/** The answer to a file action. `cancelled`: the dialog was dismissed. `unsupportedFile`: a
- * restore file that is not .json or .jsonlz4 (the Library's "Unsupported file type"). `busy`:
- * another file dialog was open. `failed`: Firefox could not read or write it (the Library's
- * "Unable to process the backup file" for a restore). */
+/** The answer to a file action. `picked`: `chooseRestoreFile` found a bookmarks backup.
+ * `cancelled`: the dialog was dismissed. `unsupportedFile`: a restore file that is not .json or
+ * .jsonlz4 (the Library's "Unsupported file type"). `invalidFile`: a restore file that is not a
+ * bookmarks backup; nothing was changed. `busy`: another file dialog was open. `failed`: Firefox
+ * could not read or write it (the Library's "Unable to process the backup file" for a restore). */
 export interface BookmarksFileResult {
   requestId: string;
   operation: BookmarksFileOperation;
-  outcome: 'done' | 'cancelled' | 'unsupportedFile' | 'busy' | 'failed';
+  outcome: 'done' | 'picked' | 'cancelled' | 'unsupportedFile' | 'invalidFile' | 'busy' | 'failed';
   /** `listBackups` only, newest first. */
   backups?: BookmarksBackup[];
+  /** `chooseRestoreFile` with `picked` only: the file's name, and the token
+   * `bookmarks/restoreBackup` takes as `file`. */
+  file?: { name: string; token: string };
 }
 
 /** The favicon of a page as a data URI, or null when Firefox has none. The shell cannot load
@@ -936,6 +963,13 @@ export interface BookmarksFileResult {
 export interface BookmarkFavicon {
   url: string;
   dataUrl: string | null;
+}
+
+/** Whether a new keyword uses only Latin-1 characters. Places reports a keyword change with the
+ * keyword as a ByteString, which fails for anything above U+00FF after the keyword was written,
+ * so neither the view nor the experiment lets one through. */
+export function isLatin1Keyword(keyword: string): boolean {
+  return !/[\u0100-\uffff]/.test(keyword);
 }
 
 /** One cap per wire field (UTF-16 code units, or entries). The wire validators reject longer

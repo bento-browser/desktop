@@ -12,6 +12,7 @@ import type {
 import type {
   PlacesChangeEvent,
   PlacesFileOutcome,
+  PlacesRestoreChoice,
   PlacesPasteResult,
   PlacesUrlMeta,
 } from './global';
@@ -202,14 +203,23 @@ export function installFakePlaces(initial = { nodes: sampleTree(), tags: SAMPLE_
       return { guids: ['pasted000001'], invalid: [], cut: false, undoId: step() };
     }),
     canPaste: vi.fn(async () => state.canPaste),
-    exportHtml: vi.fn(async (): Promise<PlacesFileOutcome> => 'done'),
-    importHtml: vi.fn(async (): Promise<PlacesFileOutcome> => 'done'),
-    backup: vi.fn(async (): Promise<PlacesFileOutcome> => 'done'),
-    restore: vi.fn<(confirmed: boolean, backupName: string | null) => Promise<PlacesFileOutcome>>(
-      async () => 'done',
-    ),
+    exportHtml: vi.fn<(windowId: number) => Promise<PlacesFileOutcome>>(async () => 'done'),
+    importHtml: vi.fn<(windowId: number) => Promise<PlacesFileOutcome>>(async () => 'done'),
+    backup: vi.fn<(windowId: number) => Promise<PlacesFileOutcome>>(async () => 'done'),
+    chooseRestoreFile: vi.fn<(windowId: number) => Promise<PlacesRestoreChoice>>(async () => ({
+      outcome: 'picked',
+      file: { token: 'file-1', name: 'bookmarks.json' },
+    })),
+    restore: vi.fn<
+      (
+        confirmed: boolean,
+        backupName: string | null,
+        fileToken: string | null,
+        windowId: number | null,
+      ) => Promise<PlacesFileOutcome>
+    >(async () => 'done'),
     listBackups: vi.fn(async (): Promise<BookmarksBackup[]> => []),
-    openMigrationWizard: vi.fn(async () => {}),
+    openMigrationWizard: vi.fn<(windowId: number) => Promise<void>>(async () => {}),
     onChanged: placesChanged,
   };
   const update = vi.fn<(id: string, changes: unknown) => Promise<object>>(async () => ({}));

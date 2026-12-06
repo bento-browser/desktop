@@ -26,6 +26,7 @@
     BookmarkJSONUtils: 'resource://gre/modules/BookmarkJSONUtils.sys.mjs',
     PlacesBackups: 'resource://gre/modules/PlacesBackups.sys.mjs',
     MigrationUtils: 'moz-src:///browser/components/migration/MigrationUtils.sys.mjs',
+    PrivateBrowsingUtils: 'resource://gre/modules/PrivateBrowsingUtils.sys.mjs',
   });
 
   // These caps repeat BOOKMARK_LIMITS in extensions/_shared/protocol.ts (this file cannot import
@@ -41,8 +42,8 @@
   const MAX_FAVICON_URLS = 64;
   // Places keeps an icon to 64 KB; a data URL is a third longer. Anything bigger is dropped.
   const MAX_FAVICON_DATA_URL_LENGTH = 128 * 1024;
-  // Removed bookmarks whose charset and keywords are kept for an undo, oldest dropped first.
-  const MAX_REMEMBERED = 10_000;
+  // POST data Places stores with a keyword; a backup's longer value is not put back.
+  const MAX_POST_DATA_LENGTH = 65_536;
   // More bookmark additions than ADDED_BURST within ADDED_BURST_MS are read back with the whole
   // tree: tools gets one `resync` instead of a lookup per bookmark. An undo of a large removal
   // notifies one bookmark at a time (createItemsFromBookmarksTree), a paste one per transaction,
@@ -85,6 +86,13 @@
     FROM moz_places h
     WHERE h.url_hash IN (SELECT hash(value) FROM carray(:urls))
       AND h.url IN carray(:urls)`;
+  // Saved searches (place: queries) that name a tag, as PlacesTransactions' RenameTag finds them.
+  const TAG_QUERIES_SQL = `
+    SELECT h.url, b.guid, b.title
+    FROM moz_places h
+    JOIN moz_bookmarks b ON b.fk = h.id
+    WHERE url_hash BETWEEN hash("place", "prefix_lo") AND hash("place", "prefix_hi")
+      AND url LIKE :tagQuery`;
 
   const fail = (message) => {
     throw new ExtensionError(`bentoPlaces: ${message}`);
@@ -167,6 +175,17 @@
   function normalizeKeyword(value, max = MAX_KEYWORD_LENGTH) {
     const keyword = typeof value === 'string' ? value.trim().toLowerCase() : '';
     if (!keyword || keyword.length > max) fail(`keyword must be 1 to ${max} characters`);
+    return keyword;
+  }
+
+  // Places reports a keyword change with the keyword as a ByteString (PlacesEvent.webidl), which
+  // throws for a character above U+00FF after the keyword is written and before the undo step is
+  // recorded. A new keyword is checked after lower-casing, which can add a character (İ).
+  const isLatin1 = (text) => !/[\u0100-\uffff]/.test(text);
+
+  function normalizeNewKeyword(value) {
+    const keyword = normalizeKeyword(value);
+    if (!isLatin1(keyword)) fail('a keyword can use only Latin-1 characters');
     return keyword;
   }
 
@@ -379,7 +398,7 @@
   async function createNode(raw) {
     if (!raw || typeof raw !== 'object') fail('info must be an object');
     const tags = raw.tags == null ? undefined : normalizeTags(raw.tags);
-    const keyword = raw.keyword == null ? undefined : normalizeKeyword(raw.keyword);
+    const keyword = raw.keyword == null ? undefined : normalizeNewKeyword(raw.keyword);
     if (raw.type !== 'bookmark' && (tags?.length || keyword))
       fail('only a bookmark has tags or a keyword');
     await requireTarget(raw.parentGuid);
@@ -418,38 +437,66 @@
     return results.map((guid) => (isGuid(guid) ? guid : null));
   }
 
+  // A new address moves the old one's keywords to it, and Places then deletes the keywords the new
+  // address had (PlacesUtils.keywords.reassign); EditUrl's undo moves the moved ones back but
+  // cannot bring those back. So a change between two addresses that both have keywords is refused.
+  async function requireKeywordsKept(guid, url) {
+    const item = await lazy.PlacesUtils.bookmarks.fetch(guid);
+    const from = hrefOf(item?.url);
+    if (!from || from === url) return;
+    const [moving, losing] = await Promise.all([keywordsOf(from), keywordsOf(url)]);
+    if (moving.length && losing.length) {
+      fail('the new address has keywords of its own, which the change would delete');
+    }
+  }
+
   async function editNode(guid, changes) {
     requireGuid(guid);
     const transactions = [];
     if (changes?.title != null) {
       transactions.push(PT().EditTitle({ guid, title: requireTitle(changes.title) }));
     }
-    if (changes?.url != null)
-      transactions.push(PT().EditUrl({ guid, url: requireUrl(changes.url) }));
+    if (changes?.url != null) {
+      const url = requireUrl(changes.url);
+      await requireKeywordsKept(guid, url);
+      transactions.push(PT().EditUrl({ guid, url }));
+    }
     await transact(transactions, 'bento-edit');
   }
 
   // What removed bookmarks had that Places' undo of the removal does not put back, by GUID: the
   // page's charset (expiration drops an orphaned page, and Places' undo ignores charsets) and
   // every keyword of the URL (removing a URL's last bookmark removes them all, and the tree the
-  // undo rebuilds from carries only the first).
+  // undo rebuilds from carries only the first). Each record lives as long as the removal's undo
+  // step: every undo of it (after any number of redos) puts the same things back, and the record
+  // goes once the step has left the history and been collected.
   const removedExtras = new Map();
+  const stepGone = new FinalizationRegistry(({ guids, step }) => {
+    for (const guid of guids) {
+      if (removedExtras.get(guid)?.step === step) removedExtras.delete(guid);
+    }
+  });
 
-  async function rememberRemoved(item) {
+  // The extras of every bookmark in a removed subtree, by GUID.
+  async function extrasOf(item, into) {
     const pending = [item];
     for (let next = pending.pop(); next; next = pending.pop()) {
       if (next.uri && (next.charset || next.keyword)) {
         const extras = { url: next.uri };
         if (next.charset) extras.charset = next.charset;
         if (next.keyword) extras.keywords = await keywordsOf(next.uri);
-        removedExtras.delete(next.guid);
-        removedExtras.set(next.guid, extras);
-        if (removedExtras.size > MAX_REMEMBERED) {
-          removedExtras.delete(removedExtras.keys().next().value);
-        }
+        into.set(next.guid, extras);
       }
       pending.push(...(next.children ?? []));
     }
+  }
+
+  // Keeps the extras for the undo step `entry` (an undo history entry).
+  function rememberRemoved(entry, extras) {
+    if (!extras.size) return;
+    const step = {};
+    for (const [guid, value] of extras) removedExtras.set(guid, { ...value, step });
+    stepGone.register(entry, { guids: [...extras.keys()], step });
   }
 
   // Runs one write and names the undo step it added, read straight after the transaction: null
@@ -459,21 +506,24 @@
     const before = PT().topUndoEntry;
     const result = await write();
     const top = PT().topUndoEntry;
-    return { result, undoId: top && top !== before ? entryId(top) : null };
+    const entry = top && top !== before ? top : null;
+    return { result, entry, undoId: entryId(entry) };
   }
 
   // Resolves to the id of the removal's undo step, or null.
   async function removeNodes(guids) {
     requireGuids(guids, MAX_GUIDS);
     if (!guids.length) return null;
+    const extras = new Map();
     for (const guid of guids) {
       try {
-        await rememberRemoved(await lazy.PlacesUtils.promiseBookmarksTree(guid));
+        await extrasOf(await lazy.PlacesUtils.promiseBookmarksTree(guid), extras);
       } catch {
         // Nothing to remember; Remove reports a missing node itself.
       }
     }
-    const { undoId } = await newStep(() => PT().Remove({ guids }).transact());
+    const { entry, undoId } = await newStep(() => PT().Remove({ guids }).transact());
+    if (entry) rememberRemoved(entry, extras);
     return undoId;
   }
 
@@ -488,27 +538,112 @@
       .transact();
   }
 
-  // Replaces the tags of a URL as one step: the ones it loses, then the ones it gains. A tag
-  // that differs only in case is added again: tagging renames the tag to the new casing.
+  const lower = (tag) => tag.toLowerCase();
+
+  // Each tag in the spelling Places already has for it. A tag is one name whatever its case:
+  // tagging with another spelling retitles the tag for every URL, and Tag's undo, which compares
+  // case-sensitively, would then untag a URL that had the tag before.
+  async function storedSpellings(tags) {
+    const known = await lazy.PlacesUtils.bookmarks.fetchTags();
+    const byKey = new Map(known.map(({ name }) => [lower(name), name]));
+    return tags.map((tag) => byKey.get(lower(tag)) ?? tag);
+  }
+
+  // A place: query with every `tag` parameter that names `oldTag` in any case set to `tag`, or
+  // null when it names none.
+  function retaggedQuery(href, oldTag, tag) {
+    let url;
+    try {
+      url = new URL(href);
+    } catch {
+      return null;
+    }
+    if (url.protocol !== 'place:') return null;
+    const params = new URLSearchParams(url.pathname);
+    const key = lower(oldTag);
+    if (!params.getAll('tag').some((name) => lower(name) === key)) return null;
+    const next = new URLSearchParams();
+    for (const [name, value] of params) {
+      next.append(name, name === 'tag' && lower(value) === key ? tag : value);
+    }
+    return `place:${next}`;
+  }
+
+  // The edits that point every saved search naming `oldTag` (in any case) at `tag`, retitling one
+  // titled with the tag as RenameTag does. RenameTag matches the exact spelling only, so a search
+  // saved under an earlier case of the tag would keep naming a tag that no longer exists.
+  async function queryRetags(oldTag, tag) {
+    const db = await lazy.PlacesUtils.promiseDBConnection();
+    const rows = await db.executeCached(TAG_QUERIES_SQL, { tagQuery: '%tag=%' });
+    const transactions = [];
+    for (const row of rows) {
+      const url = retaggedQuery(row.getResultByName('url'), oldTag, tag);
+      if (!url) continue;
+      const guid = row.getResultByName('guid');
+      transactions.push(PT().EditUrl({ guid, url }));
+      if (lower(row.getResultByName('title') ?? '') === lower(oldTag)) {
+        transactions.push(PT().EditTitle({ guid, title: tag }));
+      }
+    }
+    return transactions;
+  }
+
+  // A tag that changes only its case. RenameTag would tag every URL with the new name, which the
+  // tagging service finds case-blind as the same tag (and retitles), then untag the old name;
+  // Tag's undo untags what it counted as new, case-sensitively, so undoing it would untag the
+  // first URL and keep the new case. Retitling the tag's folder is undone by putting the old title
+  // back; Places reports a tags change for every bookmark under it. The saved searches naming the
+  // tag follow in the same step.
+  async function recaseTransactions(oldTag, tag) {
+    const { PlacesUtils } = lazy;
+    const root = await PlacesUtils.promiseBookmarksTree(PlacesUtils.bookmarks.tagsGuid);
+    const folder = (root?.children ?? []).find((child) => lower(child.title ?? '') === lower(oldTag));
+    if (!folder) return [];
+    return [PT().EditTitle({ guid: folder.guid, title: tag }), ...(await queryRetags(oldTag, tag))];
+  }
+
+  // Replaces the tags of a URL as one step: the ones it loses, a change of case of one it keeps,
+  // then the ones it gains, in the spelling Places has for a tag other URLs carry.
   async function setTags(url, rawTags) {
     const href = requireUrl(url);
     const wanted = normalizeTags(rawTags);
     const current = lazy.PlacesUtils.tagging.getTagsForURI(Services.io.newURI(href));
-    const wantedKeys = new Set(wanted.map((tag) => tag.toLowerCase()));
-    const remove = current.filter((tag) => !wantedKeys.has(tag.toLowerCase()));
-    const add = wanted.filter((tag) => !current.includes(tag));
+    const currentByKey = new Map(current.map((tag) => [lower(tag), tag]));
+    const wantedKeys = new Set(wanted.map(lower));
+    const remove = current.filter((tag) => !wantedKeys.has(lower(tag)));
     const transactions = [];
     if (remove.length) transactions.push(PT().Untag({ urls: [href], tags: remove }));
+    for (const tag of wanted) {
+      const had = currentByKey.get(lower(tag));
+      if (had && had !== tag) transactions.push(...(await recaseTransactions(had, tag)));
+    }
+    const add = await storedSpellings(wanted.filter((tag) => !currentByKey.has(lower(tag))));
     if (add.length) transactions.push(PT().Tag({ urls: [href], tags: add }));
     await transact(transactions, 'bento-set-tags');
   }
 
+  // A name another tag has merges the two, under that tag's spelling.
+  async function renameTag(from, to) {
+    const oldTag = normalizeTag(from);
+    const tag = normalizeTag(to);
+    if (oldTag === tag) return;
+    if (lower(oldTag) === lower(tag)) {
+      await transact(await recaseTransactions(oldTag, tag), 'bento-rename-tag');
+      return;
+    }
+    const [spelled] = await storedSpellings([tag]);
+    // The searches first: RenameTag then finds none left to edit.
+    const queries = await queryRetags(oldTag, spelled);
+    await transact([...queries, PT().RenameTag({ oldTag, tag: spelled })], 'bento-rename-tag');
+  }
+
   // Replaces one keyword of the bookmark's URL: `previous` when it is one of them, else adds one.
-  // Places' EditKeyword keeps the replaced keyword's POST data; '' removes `previous`.
+  // Places' EditKeyword keeps the replaced keyword's POST data; '' removes `previous`. `previous`
+  // is not held to the rules for a new keyword, so one Places took before can still go.
   async function setKeyword(guid, url, rawKeyword, rawPrevious) {
     requireGuid(guid);
     const href = requireUrl(url);
-    const keyword = rawKeyword == null ? '' : normalizeKeyword(rawKeyword);
+    const keyword = rawKeyword == null ? '' : normalizeNewKeyword(rawKeyword);
     let previous =
       rawPrevious == null ? '' : normalizeKeyword(rawPrevious, MAX_EXISTING_KEYWORD_LENGTH);
     if (previous) {
@@ -520,20 +655,6 @@
     const params = { guid, keyword };
     if (previous) params.oldKeyword = previous;
     await PT().EditKeyword(params).transact();
-  }
-
-  // A tag that changes only its case. RenameTag would tag every URL with the new name, which the
-  // tagging service finds case-blind as the same tag (and retitles), then untag the old name;
-  // Tag's undo untags what it counted as new, case-sensitively, so undoing it would untag the
-  // first URL and keep the new case. Retitling the tag's folder is one step whose undo puts the
-  // old title back; Places reports a tags change for every bookmark under it.
-  async function recaseTag(oldTag, tag) {
-    const { PlacesUtils } = lazy;
-    const root = await PlacesUtils.promiseBookmarksTree(PlacesUtils.bookmarks.tagsGuid);
-    const lower = oldTag.toLowerCase();
-    const folder = (root?.children ?? []).find((child) => child.title?.toLowerCase() === lower);
-    if (!folder) return;
-    await PT().EditTitle({ guid: folder.guid, title: tag }).transact();
   }
 
   // Undo history entries keep their identity while they move between the undo and redo sides,
@@ -640,13 +761,22 @@
     return page?.annotations?.get(PlacesUtils.CHARSET_ANNO) ?? null;
   }
 
+  // Puts a keyword back on a URL when no URL holds it now and the URL has no keyword for its POST
+  // data (Places would otherwise take it from the other URL, or drop the URL's other one).
+  async function putBackKeyword(url, { keyword, postData }) {
+    const { keywords } = lazy.PlacesUtils;
+    if (await keywords.fetch(keyword)) return;
+    const current = await keywordsOf(url);
+    if (current.some((entry) => (entry.postData ?? '') === (postData ?? ''))) return;
+    await keywords.insert(postData ? { keyword, url, postData } : { keyword, url });
+  }
+
   // Puts back what a removal remembered when an undo brings the bookmark back: the charset when
-  // the page lost it, and each keyword that no URL holds now and whose POST data the URL has no
-  // keyword for (Places would otherwise take it from the other URL, or drop the URL's other one).
+  // the page lost it, and the keywords putBackKeyword allows. The record stays for the next undo
+  // of the same step, after a redo.
   async function restoreRemoved(guid, url) {
     const { PlacesUtils } = lazy;
     const remembered = removedExtras.get(guid);
-    removedExtras.delete(guid);
     if (remembered?.url !== url) return;
     if (remembered.charset && !(await charsetOf(url))) {
       await PlacesUtils.history.update({
@@ -654,12 +784,7 @@
         annotations: new Map([[PlacesUtils.CHARSET_ANNO, remembered.charset]]),
       });
     }
-    for (const { keyword, postData } of remembered.keywords ?? []) {
-      if (await PlacesUtils.keywords.fetch(keyword)) continue;
-      const current = await keywordsOf(url);
-      if (current.some((entry) => (entry.postData ?? '') === (postData ?? ''))) continue;
-      await PlacesUtils.keywords.insert(postData ? { keyword, url, postData } : { keyword, url });
-    }
+    for (const entry of remembered.keywords ?? []) await putBackKeyword(url, entry);
   }
 
   // What a new or restored node carries beyond what browser.bookmarks reports: its modified time
@@ -962,21 +1087,31 @@
     }
   }
 
+  // One flavour of the clipboard as text, null when it has none.
+  function clipboardText(type) {
+    try {
+      const xferable = newTransferable();
+      xferable.addDataFlavor(type);
+      Services.clipboard.getData(xferable, kGlobalClipboard());
+      const value = {};
+      xferable.getTransferData(type, value);
+      return value.value.QueryInterface(Ci.nsISupportsString).data;
+    } catch {
+      return null;
+    }
+  }
+
   // "cut" only for a cut made in this profile; anything else pastes as a copy (the Library's
   // clipboardAction, except that an unknown action is a copy too).
   function clipboardAction() {
-    try {
-      const xferable = newTransferable();
-      xferable.addDataFlavor(ACTION_FLAVOR);
-      Services.clipboard.getData(xferable, kGlobalClipboard());
-      const value = {};
-      xferable.getTransferData(ACTION_FLAVOR, value);
-      const [action, owner] = value.value.QueryInterface(Ci.nsISupportsString).data.split(',');
-      return action === 'cut' && owner === profileName() ? 'cut' : 'copy';
-    } catch {
-      return 'copy';
-    }
+    const [action, owner] = (clipboardText(ACTION_FLAVOR) ?? '').split(',');
+    return action === 'cut' && owner === profileName() ? 'cut' : 'copy';
   }
+
+  // What names a cut on the clipboard: its action and its Places nodes. A cut by the Library
+  // has no owner here, so this is compared rather than the owner.
+  const cutOnClipboard = () =>
+    `${clipboardText(ACTION_FLAVOR)}\n${clipboardText(lazy.PlacesUtils.TYPE_X_MOZ_PLACE)}`;
 
   // After a cut is pasted: a placeholder flavour, since an empty transferable can crash.
   function clearClipboard() {
@@ -1091,13 +1226,16 @@
     if (!items.length) return { guids: [], invalid, cut: false, undoId: null };
     // A cut item without a GUID cannot move; the Library's Move would fail for every item.
     const cut = action === 'cut' && items.every((item) => item.itemGuid);
+    const held = cut ? cutOnClipboard() : null;
     const insertionPoint = { isTag: false, guid: parentGuid, getIndex: async () => index };
     const { result: pasted, undoId } = await newStep(() =>
       lazy.PlacesUIUtils.handleTransferItems(items, insertionPoint, !cut, null),
     );
-    // A cut pastes once.
-    if (cut) clearClipboard();
-    return { guids: (pasted ?? []).filter(isGuid), invalid, cut, undoId };
+    const guids = (pasted ?? []).filter(isGuid);
+    // A cut pastes once: after it moved something, and only while the clipboard still holds it
+    // (anything copied during a slow paste stays).
+    if (cut && guids.length && cutOnClipboard() === held) clearClipboard();
+    return { guids, invalid, cut, undoId };
   }
 
   function canPaste() {
@@ -1109,13 +1247,24 @@
   // The Library's Import and Backup menu (browser/components/places/content/places.js): the same
   // dialogs, titles, filters and default names, and the same Firefox code reads and writes the
   // files (BookmarkHTMLUtils, BookmarkJSONUtils, PlacesBackups). Those parse a file (DOMParser,
-  // JSON) and never run it. A path never leaves this file: each call picks its file and acts on
-  // it, and a restore names an automatic backup by its file name only. An import or restore sends
-  // the restore topics, which make tools read the whole tree again.
+  // JSON) and never run it. A dialog belongs to the window that asked. A path never leaves this
+  // file: a restore names an automatic backup by its file name, or a picked file by a one-use
+  // token. An import or restore sends the restore topics, which make tools read the whole tree
+  // again.
 
   const RESTORE_FILTER = '*.json;*.jsonlz4';
   // The largest file an import or restore reads.
   const MAX_IMPORT_BYTES = 256 * 1024 * 1024;
+  // The most nodes a backup may hold, and the most extra keywords a restore puts back.
+  const MAX_BACKUP_NODES = 1_000_000;
+  const MAX_BACKUP_KEYWORDS = 10_000;
+  // The roots a backup names by `root` when it has no GUID (BookmarkJSONUtils' fixupRootFolderGuid).
+  const BACKUP_ROOT_NAMES = {
+    bookmarksMenuFolder: 'menuGuid',
+    unfiledBookmarksFolder: 'unfiledGuid',
+    toolbarFolder: 'toolbarGuid',
+    mobileFolder: 'mobileGuid',
+  };
   let dialogOpen = false;
 
   // A string of the Library's prompts (browser/placesPrompts.ftl), '' when it cannot be read.
@@ -1127,18 +1276,27 @@
     }
   }
 
-  function browserWindow() {
-    return (
-      Services.wm.getMostRecentWindow('navigator:browser') ?? fail('no browser window is open')
-    );
+  // The browser window of the WebExtension window id that asked. Never another one: a dialog or
+  // wizard opened over the front window could land on a private window. A private window is
+  // refused, as tools refuses its bookmarks actions.
+  function windowOf(context, windowId) {
+    if (!Number.isInteger(windowId)) fail('windowId must be a window id');
+    let win;
+    try {
+      win = context.extension.windowManager.get(windowId, context).window;
+    } catch {
+      return fail('the window that asked is gone');
+    }
+    if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) fail('a private window cannot do this');
+    return win;
   }
 
-  // Shows a file dialog over the front browser window, the one whose manager asked. Resolves to the
-  // chosen file's path, null when cancelled, or 'busy' while another dialog is open.
-  async function pickFile({ title, mode, filter, defaultString, defaultExtension, desktop }) {
+  // Shows a file dialog over `win`. Resolves to the chosen file's path, null when cancelled, or
+  // 'busy' while another dialog is open.
+  async function pickFile(win, { title, mode, filter, defaultString, defaultExtension, desktop }) {
     if (dialogOpen) return 'busy';
     const fp = Cc['@mozilla.org/filepicker;1'].createInstance(Ci.nsIFilePicker);
-    fp.init(browserWindow().browsingContext, promptText(title), mode);
+    fp.init(win.browsingContext, promptText(title), mode);
     if (filter === 'html') fp.appendFilters(Ci.nsIFilePicker.filterHTML);
     else {
       fp.appendFilter(promptText('places-bookmarks-restore-filter-name'), RESTORE_FILTER);
@@ -1176,8 +1334,8 @@
     }
   }
 
-  async function exportHtml() {
-    const path = await pickFile({
+  async function exportHtml(win) {
+    const path = await pickFile(win, {
       title: 'places-bookmarks-export',
       mode: Ci.nsIFilePicker.modeSave,
       filter: 'html',
@@ -1188,8 +1346,8 @@
     return runOnFile('export', () => lazy.BookmarkHTMLUtils.exportToFile(path));
   }
 
-  async function importHtml() {
-    const path = await pickFile({
+  async function importHtml(win) {
+    const path = await pickFile(win, {
       title: 'places-bookmarks-import',
       mode: Ci.nsIFilePicker.modeOpen,
       filter: 'html',
@@ -1202,8 +1360,28 @@
     });
   }
 
-  async function backup() {
-    const path = await pickFile({
+  // Every keyword of each URL in a backup's tree that has more than one. Firefox's JSON carries
+  // one keyword per bookmark (PlacesUtils' tree reader takes the URL's first).
+  async function extraKeywordsOf(root) {
+    const urls = new Set();
+    const pending = [root];
+    for (let next = pending.pop(); next; next = pending.pop()) {
+      if (typeof next.uri === 'string' && next.keyword) urls.add(next.uri);
+      pending.push(...(next.children ?? []));
+    }
+    const found = [];
+    for (const url of urls) {
+      const keywords = await keywordsOf(url);
+      if (keywords.length > 1) for (const entry of keywords) found.push({ url, ...entry });
+    }
+    return found;
+  }
+
+  // Firefox's backup, with every keyword of a URL that has several kept under `bento.keywords` on
+  // the root object. BookmarkJSONUtils reads only the root's children, so plain Firefox restores
+  // the file as its own; a Bento restore puts the extra keywords back.
+  async function backup(win) {
+    const path = await pickFile(win, {
       title: 'places-bookmarks-backup-title',
       mode: Ci.nsIFilePicker.modeSave,
       filter: 'json',
@@ -1213,13 +1391,140 @@
     });
     if (path === null) return 'cancelled';
     if (path === 'busy') return path;
-    return runOnFile('backup', () => lazy.PlacesBackups.saveBookmarksToJSONFile(path));
+    return runOnFile('backup', async () => {
+      await lazy.PlacesBackups.saveBookmarksToJSONFile(path);
+      const root = JSON.parse(await IOUtils.readUTF8(path));
+      const keywords = await extraKeywordsOf(root);
+      if (!keywords.length) return;
+      root.bento = { keywords };
+      await IOUtils.writeUTF8(path, JSON.stringify(root), { tmpPath: `${path}.tmp` });
+    });
   }
 
-  // Replaces every bookmark with a JSON backup: the automatic backup named `backupName`, or a
-  // file the user picks. Refused unless `confirmed` is true: the view asks first, as the Library's
-  // "Revert Bookmarks" prompt does.
-  async function restore(confirmed, backupName) {
+  const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+  // The user root a top-level node of a backup restores into, as BookmarkJSONUtils resolves it.
+  function backupRootGuid(node) {
+    const { PlacesUtils } = lazy;
+    const { bookmarks } = PlacesUtils;
+    if (Array.isArray(node.annos) && node.annos.some((anno) => anno?.name === PlacesUtils.MOBILE_ROOT_ANNO)) {
+      return bookmarks.mobileGuid;
+    }
+    if (node.guid) return node.guid;
+    const name = BACKUP_ROOT_NAMES[node.root];
+    return name ? bookmarks[name] : undefined;
+  }
+
+  // Whether parsed JSON is a backup BookmarkJSONUtils restores: a root holding at least one of the
+  // four user roots, and under those only folders, separators and bookmarks with an address.
+  // BookmarkJSONUtils removes every bookmark first and skips what it does not recognise, so any
+  // other JSON file would erase the collection and import nothing. An empty backup is one.
+  function isPlacesBackup(root) {
+    const PU = lazy.PlacesUtils;
+    if (!isObject(root) || !Array.isArray(root.children)) return false;
+    const roots = root.children.filter(
+      (node) =>
+        isObject(node) &&
+        node.root !== 'tagsFolder' &&
+        PU.bookmarks.userContentRoots.includes(backupRootGuid(node)),
+    );
+    if (!roots.length) return false;
+    const pending = [...roots];
+    let seen = 0;
+    while (pending.length) {
+      const node = pending.pop();
+      if (!isObject(node) || ++seen > MAX_BACKUP_NODES) return false;
+      if (node.type === PU.TYPE_X_MOZ_PLACE) {
+        if (typeof node.uri !== 'string' || !parses(node.uri)) return false;
+      } else if (
+        node.type !== PU.TYPE_X_MOZ_PLACE_CONTAINER &&
+        node.type !== PU.TYPE_X_MOZ_PLACE_SEPARATOR
+      ) {
+        return false;
+      }
+      if (node.children === undefined) continue;
+      if (!Array.isArray(node.children)) return false;
+      pending.push(...node.children);
+    }
+    return true;
+  }
+
+  const isBackupPath = (path) => /\.(json|jsonlz4)$/i.test(path);
+
+  // A backup file parsed, or null when it is not one. Read the way BookmarkJSONUtils reads it:
+  // decompressed only for the exact `jsonlz4` ending. Rejects when the file cannot be read.
+  async function readBackup(path) {
+    await checkImportFile(path);
+    const text = await IOUtils.readUTF8(path, { decompress: path.endsWith('jsonlz4') });
+    let root;
+    try {
+      root = JSON.parse(text);
+    } catch {
+      return null;
+    }
+    return isPlacesBackup(root) ? root : null;
+  }
+
+  // One `bento.keywords` entry of a backup, checked as untrusted input, or null.
+  function backupKeywordOf(entry) {
+    if (!isObject(entry)) return null;
+    let url;
+    try {
+      url = requireUrl(entry.url);
+    } catch {
+      return null;
+    }
+    const keyword = typeof entry.keyword === 'string' ? entry.keyword.trim().toLowerCase() : '';
+    if (!keyword || keyword.length > MAX_EXISTING_KEYWORD_LENGTH || !isLatin1(keyword)) return null;
+    const { postData } = entry;
+    if (postData == null || postData === '') return { url, keyword };
+    if (typeof postData !== 'string' || postData.length > MAX_POST_DATA_LENGTH) return null;
+    return { url, keyword, postData };
+  }
+
+  // After a restore: the extra keywords a Bento backup kept, for URLs the restore bookmarked.
+  async function putBackBackupKeywords(root) {
+    const entries = root.bento?.keywords;
+    if (!Array.isArray(entries)) return;
+    for (const raw of entries.slice(0, MAX_BACKUP_KEYWORDS)) {
+      const entry = backupKeywordOf(raw);
+      if (!entry || !(await lazy.PlacesUtils.bookmarks.fetch({ url: entry.url }))) continue;
+      await putBackKeyword(entry.url, entry);
+    }
+  }
+
+  // The restore file the user picked, until the restore names it: one at a time, used once, and
+  // only by the window that picked it.
+  let picked = null;
+  let nextPick = 1;
+
+  // Shows the restore dialog and checks the file, so the question before the restore can name
+  // it. Resolves to { outcome: 'picked', file: { token, name } } or another outcome.
+  async function chooseRestoreFile(win, windowId) {
+    const path = await pickFile(win, {
+      title: 'places-bookmarks-restore-title',
+      mode: Ci.nsIFilePicker.modeOpen,
+      filter: 'json',
+      desktop: true,
+    });
+    if (path === null) return { outcome: 'cancelled' };
+    if (path === 'busy') return { outcome: path };
+    if (!isBackupPath(path)) return { outcome: 'unsupportedFile' };
+    try {
+      if (!(await readBackup(path))) return { outcome: 'invalidFile' };
+    } catch (err) {
+      console.error('bentoPlaces: reading the restore file failed:', err);
+      return { outcome: 'failed' };
+    }
+    picked = { token: `file-${nextPick++}`, path, windowId };
+    return { outcome: 'picked', file: { token: picked.token, name: PathUtils.filename(path) } };
+  }
+
+  // Replaces every bookmark with a JSON backup: the automatic backup named `backupName`, or the
+  // file `fileToken` names, picked by `windowId`. Refused unless `confirmed` is true: the view
+  // asks first, as the Library's "Revert Bookmarks" prompt does. The file is checked again just
+  // before; one that is not a backup changes nothing.
+  async function restore(confirmed, backupName, fileToken, windowId) {
     if (confirmed !== true) fail('a restore replaces every bookmark and must be confirmed');
     let path;
     if (backupName != null) {
@@ -1230,23 +1535,28 @@
       path = files.find((file) => PathUtils.filename(file) === backupName);
       if (!path) fail('there is no automatic backup of that name');
     } else {
-      path = await pickFile({
-        title: 'places-bookmarks-restore-title',
-        mode: Ci.nsIFilePicker.modeOpen,
-        filter: 'json',
-        desktop: true,
-      });
-      if (path === null) return 'cancelled';
-      if (path === 'busy') return path;
+      if (typeof fileToken !== 'string' || picked?.token !== fileToken || picked.windowId !== windowId) {
+        fail('that file was not picked for this restore');
+      }
+      path = picked.path;
+      picked = null;
     }
-    const lower = path.toLowerCase();
-    if (!lower.endsWith('json') && !lower.endsWith('jsonlz4')) return 'unsupportedFile';
+    if (!isBackupPath(path)) return 'unsupportedFile';
+    let root;
+    try {
+      root = await readBackup(path);
+    } catch (err) {
+      console.error('bentoPlaces: reading the restore file failed:', err);
+      return 'failed';
+    }
+    if (!root) return 'invalidFile';
     return runOnFile('restore', async () => {
-      await checkImportFile(path);
       await lazy.BookmarkJSONUtils.importFromFile(path, { replace: true });
       // Every step on the stack names nodes the restore replaced; undoing one would edit the new
       // tree. The Library's Undo shares the stack and loses it too.
+      removedExtras.clear();
       await PT().clearTransactionsHistory();
+      await putBackBackupKeywords(root);
     });
   }
 
@@ -1267,9 +1577,9 @@
     );
   }
 
-  function openMigrationWizard() {
+  function openMigrationWizard(win) {
     const { MigrationUtils } = lazy;
-    MigrationUtils.showMigrationWizard(browserWindow(), {
+    MigrationUtils.showMigrationWizard(win, {
       entrypoint: MigrationUtils.MIGRATION_ENTRYPOINTS.PLACES,
     });
   }
@@ -1346,26 +1656,21 @@
             await setTags(url, tags);
           },
 
-          // Every listed URL must be bookmarked: Places makes a bookmark for one that is not.
+          // Every listed URL must be bookmarked: Places makes a bookmark for one that is not. A
+          // tag takes the spelling Places has for it.
           async tag(urls, tags) {
-            await PT()
-              .Tag({ urls: requireUrls(urls), tags: normalizeTags(tags, { allowEmpty: false }) })
-              .transact();
+            const named = await storedSpellings(normalizeTags(tags, { allowEmpty: false }));
+            await PT().Tag({ urls: requireUrls(urls), tags: named }).transact();
           },
 
           async untag(urls, tags) {
-            await PT()
-              .Untag({ urls: requireUrls(urls), tags: normalizeTags(tags, { allowEmpty: false }) })
-              .transact();
+            const named = await storedSpellings(normalizeTags(tags, { allowEmpty: false }));
+            await PT().Untag({ urls: requireUrls(urls), tags: named }).transact();
           },
 
-          // A name another tag has merges the two.
+          // A name another tag has merges the two. Saved searches naming the tag follow.
           async renameTag(from, to) {
-            const oldTag = normalizeTag(from);
-            const tag = normalizeTag(to);
-            if (oldTag === tag) return;
-            if (oldTag.toLowerCase() === tag.toLowerCase()) await recaseTag(oldTag, tag);
-            else await PT().RenameTag({ oldTag, tag }).transact();
+            await renameTag(from, to);
           },
 
           // `keyword` null removes `previous`. Callers pass all four arguments: with fewer, the
@@ -1443,23 +1748,30 @@
             return canPaste();
           },
 
-          // Each resolves to 'done', 'cancelled', 'busy' (another dialog is open) or 'failed';
-          // a restore also to 'unsupportedFile'.
-          async exportHtml() {
-            return exportHtml();
+          // Each shows its dialog over the window `windowId` names and resolves to 'done',
+          // 'cancelled', 'busy' (another dialog is open) or 'failed'; a restore also to
+          // 'unsupportedFile' (not .json or .jsonlz4) or 'invalidFile' (not a bookmarks backup).
+          async exportHtml(windowId) {
+            return exportHtml(windowOf(context, windowId));
           },
 
-          async importHtml() {
-            return importHtml();
+          async importHtml(windowId) {
+            return importHtml(windowOf(context, windowId));
           },
 
-          async backup() {
-            return backup();
+          async backup(windowId) {
+            return backup(windowOf(context, windowId));
           },
 
-          // Pass both: with one, the schema would match it to the other parameter.
-          async restore(confirmed, backupName) {
-            return restore(confirmed, backupName);
+          // { outcome, file?: { token, name } }: the file a restore will read, checked.
+          async chooseRestoreFile(windowId) {
+            return chooseRestoreFile(windowOf(context, windowId), windowId);
+          },
+
+          // Pass all four (null for one not used): with fewer, the schema would match them to
+          // other parameters.
+          async restore(confirmed, backupName, fileToken, windowId) {
+            return restore(confirmed, backupName, fileToken, windowId);
           },
 
           // [{ name, date, count, size }] newest first.
@@ -1467,8 +1779,8 @@
             return listBackups();
           },
 
-          async openMigrationWizard() {
-            openMigrationWizard();
+          async openMigrationWizard(windowId) {
+            openMigrationWizard(windowOf(context, windowId));
           },
 
           // Fires { kind, ... } for the changes browser.bookmarks does not report, in the order

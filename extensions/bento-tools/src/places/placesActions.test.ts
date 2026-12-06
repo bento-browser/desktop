@@ -212,10 +212,11 @@ describe('a regular window', () => {
     handle({ type: 'bookmarks/open', guid: GAMMA, where: 'privateWindow' }, ctx);
 
     await vi.waitFor(() => expect(browser.windows.create).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(browser.windows.create).mock.calls).toEqual([
-      [{ url: ['https://alpha.test/', 'https://beta.test/'], incognito: false }],
-      [{ url: ['https://gamma.test/'], incognito: true }],
+    const calls = vi.mocked(browser.windows.create).mock.calls;
+    expect(calls).toContainEqual([
+      { url: ['https://alpha.test/', 'https://beta.test/'], incognito: false },
     ]);
+    expect(calls).toContainEqual([{ url: ['https://gamma.test/'], incognito: true }]);
   });
 
   it('answers prepareOpen to the window that asked', async () => {
@@ -228,17 +229,19 @@ describe('a regular window', () => {
       'regular',
       {
         type: 'bookmarks/openPrepared',
-        prepared: expect.objectContaining({ requestId: 'request00001', count: 2, warnAbove: 15 }),
+        prepared: { requestId: 'request00001', count: 2, capped: false, warnAt: 15 },
       },
     ]);
   });
 
   it('answers file actions to the window that asked', async () => {
-    const { ctx, sendAudience } = await setup(REGULAR_WINDOW);
+    const { ctx, sendAudience, bentoPlaces } = await setup(REGULAR_WINDOW);
 
     handle({ type: 'bookmarks/exportHtml', requestId: 'request00002' }, ctx);
 
     await vi.waitFor(() => expect(sendAudience).toHaveBeenCalledTimes(1));
+    // The dialog belongs to that window, never the front one.
+    expect(bentoPlaces.exportHtml).toHaveBeenCalledWith(REGULAR_WINDOW);
     expect(sendAudience.mock.calls[0]).toEqual([
       'regular',
       {
@@ -253,8 +256,21 @@ describe('a regular window', () => {
 
     handle({ type: 'bookmarks/copy', guids: [GAMMA] }, ctx);
     handle({ type: 'bookmarks/paste', parentGuid: DESIGN, index: null }, ctx);
-    handle({ type: 'bookmarks/restoreBackup', requestId: 'request00003', confirmed: true }, ctx);
+    handle(
+      {
+        type: 'bookmarks/restoreBackup',
+        requestId: 'request00003',
+        confirmed: true,
+        file: 'file-1',
+      },
+      ctx,
+    );
     handle({ type: 'bookmarks/importFromBrowser' }, ctx);
+    // A late undo, redo or rename from a manager that was just turned off.
+    handle({ type: 'bookmarks/undo' }, ctx);
+    handle({ type: 'bookmarks/redo' }, ctx);
+    handle({ type: 'bookmarks/renameTag', from: 'work', to: 'job' }, ctx);
+    handle({ type: 'bookmarks/setKeyword', url: 'https://gamma.test/', keyword: 'g' }, ctx);
     // The other actions stay open to the popup and the menus.
     handle({ type: 'bookmarks/remove', guids: [GAMMA] }, ctx);
     await vi.waitFor(() => expect(bentoPlaces.remove).toHaveBeenCalledTimes(1));
@@ -263,6 +279,10 @@ describe('a regular window', () => {
     expect(bentoPlaces.paste).not.toHaveBeenCalled();
     expect(bentoPlaces.restore).not.toHaveBeenCalled();
     expect(bentoPlaces.openMigrationWizard).not.toHaveBeenCalled();
+    expect(bentoPlaces.undo).not.toHaveBeenCalled();
+    expect(bentoPlaces.redo).not.toHaveBeenCalled();
+    expect(bentoPlaces.renameTag).not.toHaveBeenCalled();
+    expect(bentoPlaces.setKeyword).not.toHaveBeenCalled();
     expect(sendAudience.mock.calls).toEqual([
       [
         'regular',

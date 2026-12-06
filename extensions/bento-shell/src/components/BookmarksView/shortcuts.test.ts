@@ -70,13 +70,20 @@ describe('where a clipboard key acts', () => {
   const place = { treeRow: false, inContent: false, onPage: false, textSelected: false };
 
   it('acts on a tree row and in the content, whatever text is selected', () => {
-    expect(clipboardScope({ ...place, treeRow: true, textSelected: true })).toBe('tree');
-    expect(clipboardScope({ ...place, inContent: true, textSelected: true })).toBe('content');
+    expect(clipboardScope({ ...place, treeRow: true, textSelected: true }, 'paste')).toBe('tree');
+    expect(clipboardScope({ ...place, inContent: true, textSelected: true }, 'copy')).toBe(
+      'content',
+    );
   });
 
   it('leaves the key to the page while text is selected on it, and elsewhere', () => {
-    expect(clipboardScope({ ...place, onPage: true })).toBe('content');
-    expect(clipboardScope({ ...place, onPage: true, textSelected: true })).toBeNull();
-    expect(clipboardScope(place)).toBeNull();
+    expect(clipboardScope({ ...place, onPage: true }, 'copy')).toBe('content');
+    expect(clipboardScope({ ...place, onPage: true, textSelected: true }, 'cut')).toBeNull();
+    expect(clipboardScope(place, 'copy')).toBeNull();
+  });
+
+  it('pastes only with the focus in the tree or the list, never from the page', () => {
+    expect(clipboardScope({ ...place, onPage: true }, 'paste')).toBeNull();
+    expect(clipboardScope({ ...place, inContent: true }, 'paste')).toBe('content');
   });
 });

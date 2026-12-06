@@ -183,6 +183,7 @@ const VALID: { [T in ActionType]: ActionOf<T> } = {
   'bookmarks/exportHtml': { type: 'bookmarks/exportHtml', requestId: GUID_A },
   'bookmarks/importHtml': { type: 'bookmarks/importHtml', requestId: GUID_A },
   'bookmarks/backup': { type: 'bookmarks/backup', requestId: GUID_A },
+  'bookmarks/chooseRestoreFile': { type: 'bookmarks/chooseRestoreFile', requestId: GUID_A },
   'bookmarks/restoreBackup': {
     type: 'bookmarks/restoreBackup',
     requestId: GUID_A,
@@ -493,6 +494,9 @@ describe('parseWireAction: malformed messages', () => {
       expect(parse(withFields('bookmarks/setKeyword', { keyword }))).toBeNull();
     }
     expect(parse(withFields('bookmarks/setKeyword', { keyword: 'k'.repeat(100) }))).not.toBeNull();
+    // A new keyword is Latin-1 only: Places' keyword event cannot carry more.
+    expect(parse(withFields('bookmarks/setKeyword', { keyword: 'café' }))).not.toBeNull();
+    expect(parse(withFields('bookmarks/setKeyword', { keyword: '書' }))).toBeNull();
     // Tagging and keywords address a URL Firefox already has, whatever its scheme.
     expect(parse(withFields('bookmarks/setTags', { url: 'javascript:void(0)' }))).not.toBeNull();
     expect(parse(withFields('bookmarks/setTags', { url: '' }))).toBeNull();
@@ -541,6 +545,9 @@ describe('parseWireAction: malformed messages', () => {
     expect(parse(withFields('bookmarks/openAll', { guids: [GUID_B] }))).toBeNull(); // both
     expect(parse({ type: 'bookmarks/openAll', where: 'tab' })).toBeNull(); // neither
     expect(parse(withFields('bookmarks/openAll', { parentGuid: undefined }))).toBeNull();
+    // A confirmed open says the user agreed to Firefox's question; nothing else stands for it.
+    expect(parse(withFields('bookmarks/openAll', { confirmed: true }))).not.toBeNull();
+    expect(parse(withFields('bookmarks/openAll', { confirmed: false }))).toBeNull();
     expect(parse(withFields('bookmarks/setViewMode', { mode: 'columns' }))).toBeNull();
     expect(parse(withFields('bookmarks/setListColumns', { columns: ['name'] }))).toBeNull();
     expect(parse(withFields('bookmarks/open', { background: true }))).not.toBeNull();
@@ -568,7 +575,13 @@ describe('parseWireAction: malformed messages', () => {
     // A restore replaces every bookmark: refused unless confirmed is exactly true, and a backup
     // is a file name, never a path.
     const restore = VALID['bookmarks/restoreBackup'];
-    expect(parse({ ...restore, backup: undefined })).not.toBeNull();
+    // Exactly one of an automatic backup and a picked file's token.
+    expect(parse({ ...restore, backup: undefined })).toBeNull();
+    expect(parse({ ...restore, backup: undefined, file: 'file-12' })).not.toBeNull();
+    expect(parse({ ...restore, file: 'file-12' })).toBeNull();
+    for (const file of ['/tmp/a.json', 'file-', 'file-1a', 12]) {
+      expect(parse({ ...restore, backup: undefined, file })).toBeNull();
+    }
     for (const confirmed of [false, 'true', 1, undefined]) {
       expect(parse({ ...restore, confirmed })).toBeNull();
     }

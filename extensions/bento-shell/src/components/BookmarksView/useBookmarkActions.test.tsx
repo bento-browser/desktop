@@ -108,7 +108,12 @@ describe('opening bookmarks', () => {
     actions.open(guids, 'tab');
 
     expect(send).not.toHaveBeenCalled();
-    expect(openMany).toHaveBeenCalledWith({ guids: [guids[0], guids[3]] }, 'tab', 'the selection');
+    expect(openMany).toHaveBeenCalledWith(
+      { guids: [guids[0], guids[3]] },
+      'tab',
+      'the selection',
+      false,
+    );
   });
 
   it('sends nothing when no bookmark that opens is among the GUIDs', () => {
@@ -373,8 +378,12 @@ describe('files', () => {
     actions.restore(backup);
     expect(send).not.toHaveBeenCalled();
     const [question] = confirm.mock.calls[0]!;
-    expect(question).toMatchObject({ title: 'Replace all bookmarks?', confirmLabel: 'Replace all' });
-    expect(question.detail).toContain('All of your current bookmarks will be replaced');
+    expect(question).toMatchObject({
+      title: 'Replace all bookmarks?',
+      confirmLabel: 'Replace all',
+      focusCancel: true,
+    });
+    expect(question.detail).toContain('replaced with the backup from');
 
     question.onConfirm();
     const [action] = send.mock.calls[0]!;
@@ -386,12 +395,24 @@ describe('files', () => {
     expect(fileSent).toHaveBeenCalledTimes(1);
   });
 
-  it('restores from a file without naming a backup', () => {
-    const { actions, send, confirm } = setup();
+  it('picks a file first, then asks naming it, then restores that file', () => {
+    const { actions, send, confirm, fileSent } = setup();
 
     actions.restore(null);
-    confirm.mock.calls[0]![0].onConfirm();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(send.mock.calls[0]![0]).toMatchObject({ type: 'bookmarks/chooseRestoreFile' });
+    expect(fileSent).toHaveBeenCalledTimes(1);
 
-    expect(send.mock.calls[0]![0]).not.toHaveProperty('backup');
+    actions.restoreFile({ name: 'old.json', token: 'file-1' });
+    const [question] = confirm.mock.calls[0]!;
+    expect(question.detail).toContain('“old.json”');
+    expect(question.focusCancel).toBe(true);
+    question.onConfirm();
+    expect(send.mock.calls[1]![0]).toMatchObject({
+      type: 'bookmarks/restoreBackup',
+      confirmed: true,
+      file: 'file-1',
+    });
+    expect(send.mock.calls[1]![0]).not.toHaveProperty('backup');
   });
 });

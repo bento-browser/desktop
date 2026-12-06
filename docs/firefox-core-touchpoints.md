@@ -1996,7 +1996,10 @@ token)` finds a live grant for that exact tab and token, deletes it, and
 - Status: Active
 - Last updated: 2026-12-07 (cut, copy and paste; Import and Backup; review fixes: keywords through
   create and undo, removal undo ids, a burst of additions, tag targets, case-only tag renames, the
-  undo stack after a restore)
+  undo stack after a restore; second review: a restore file is checked before anything is erased,
+  backups keep every keyword, URL changes that would delete keywords and keywords beyond Latin-1
+  are refused, removal records last as long as their undo step, tag spellings and saved searches,
+  a cut is cleared only after it moved, file dialogs over the asking window)
 - Firefox 161.0 review (2026-12-07): read from source only; every member listed below resolves in
   the 161 tree (`node scripts/check-firefox-compat.mjs --engine engine`). The PlacesTransactions,
   visits, charset and Mobile pref paths have not run in a built app yet. Run the checks
@@ -2007,7 +2010,8 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     `edit`, `remove`, `move`, `sortByName`, `setTags`, `tag`, `untag`, `renameTag`, `setKeyword`,
     `undo`, `redo`, `getUndoState`, `fetchUrlMeta`, `getOpenOptions`, `getDefaultFolder`,
     `setDefaultFolder`, `getFavicons`, `copy`, `paste`, `canPaste`, `exportHtml`, `importHtml`,
-    `backup`, `restore`, `listBackups`, `openMigrationWizard` and the `onChanged` event)
+    `backup`, `chooseRestoreFile`, `restore`, `listBackups`, `openMigrationWizard` and the
+    `onChanged` event; the file methods and the wizard take the asking window's id)
   - `extensions/bento-tools/manifest.json` (the `bentoPlaces` experiment; version bumped because
     the experiment schema is cached by version)
   - `extensions/bento-tools/src/places/` (the store that mirrors the tree; `global.d.ts` types the
@@ -2021,7 +2025,10 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     `wrapNode`, `unwrapNodes`, `getFolderContents`, `instanceId`, `endl` and the URL, HTML, text
     and action flavours, the controller's action and empty-flavour contract, `BookmarkHTMLUtils`,
     `BookmarkJSONUtils`, `PlacesBackups` and `MigrationUtils.MIGRATION_ENTRYPOINTS.PLACES`, all
-    engine-only), the regenerated table below
+    engine-only; from the second review: the backup format `BookmarkJSONUtils` imports,
+    `keywords.reassign` on a URL change, RenameTag's saved-search query,
+    `PrivateBrowsingUtils.isWindowPrivate` and `extension.windowManager.get`), the regenerated
+    table below
   - No Firefox patch and no mount script change for the experiment itself (the Library title is
     under Bookmarks View Host).
 - Bento functionality: the Bookmarks manager (the view, the save popover and the toolbar) shows and
@@ -2066,8 +2073,14 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     a tag case-blind while `PT.Tag` counts new tags case-sensitively (its undo would untag), so a
     change of case only is an `EditTitle` of the tag's folder under the tags root (found with
     `promiseBookmarksTree(tagsGuid)`): `Bookmarks.update` treats a tag folder's title change as a
-    tag rename and reports `bookmark-tags-changed` for every bookmark with the tag. The tags root
-    and a folder in it are refused as the parent of a create, a move or the default folder.
+    tag rename and reports `bookmark-tags-changed` for every bookmark with the tag. This holds for
+    a rename and for the inspector's tag edit. A tag added to a URL takes the spelling `fetchTags`
+    has for it (so `Tag`'s undo leaves a URL's existing tag alone), and a rename into another
+    tag's name takes that tag's spelling. `RenameTag` rewrites only the saved searches (`place:`
+    queries) that name the old tag's exact spelling, and a change of case rewrites none, so
+    bento-places finds them with `RenameTag`'s own query and points every one naming the tag in
+    any case at the new name (`EditUrl`) in the same step. The tags root and a folder in it are
+    refused as the parent of a create, a move or the default folder.
   - Keywords: `PlacesUtils.keywords.fetch` lists every keyword of a URL (one per POST data) from
     the in-memory cache, in insertion order; `EditKeyword` replaces `oldKeyword` on the URL that
     keyword names, keeping its POST data, so `setKeyword` checks that `previous` belongs to the
@@ -2075,9 +2088,16 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     deletes the other) and moves a keyword another URL holds: `create` passes the URL's keyword
     without POST data as `oldKeyword` so the undo restores it, and after an undo of Bento's removal
     the experiment re-inserts each remembered keyword that no URL holds and whose POST data the URL
-    has no keyword for (`PT.Remove`'s undo, `createItemsFromBookmarksTree`, restores only the first). `fetchUrlMeta` reads a URL's tags, keywords and charset after a
-    bookmark's URL changed: `Bookmarks.update` awaits `keywords.reassign` and reports the moved
-    keyword before `bookmark-url-changed`.
+    has no keyword for (`PT.Remove`'s undo, `createItemsFromBookmarksTree`, restores only the
+    first). That record lives as long as the removal's undo step (a `FinalizationRegistry` on the
+    history entry), so every undo after a redo puts the keywords back too, and a restore drops it.
+    `fetchUrlMeta` reads a URL's tags, keywords and charset after a bookmark's URL changed:
+    `Bookmarks.update` awaits `keywords.reassign`, which moves the old URL's keywords to the new
+    one and deletes the keywords the new URL had (no undo brings those back), and reports the
+    moved keyword before `bookmark-url-changed`; `edit` refuses a change between two URLs that
+    both have keywords. A new keyword must be Latin-1: `PlacesBookmarkKeyword.keyword` is a
+    `ByteString`, and the event is built after the keyword was written, so a wider character
+    threw with the change made and no undo step.
   - Charset: a page annotation (`PlacesUtils.CHARSET_ANNO`), read with `PlacesUtils.history.fetch`
     (`includeAnnotations`). Removing a bookmark keeps its page row until expiration drops the
     orphan, and `PT.Remove`'s undo ignores charsets, so `remove` remembers the charsets (and
@@ -2132,19 +2152,34 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     title, GUIDs that are valid, `instanceId`) and drops the rest, then calls
     `PlacesUIUtils.handleTransferItems(items, { isTag: false, guid, getIndex }, doCopy, null)`,
     one `PlacesTransactions` batch. A cut of this profile moves and is followed by the
-    controller's `text/x-moz-place-empty` placeholder, so it pastes once. `canPaste` is
+    controller's `text/x-moz-place-empty` placeholder, so it pastes once; the placeholder is set
+    only when the paste moved something and the action and Places flavours are still the cut's
+    (a copy made during a slow paste stays). `canPaste` is
     `hasDataMatchingFlavors` over the Places, URL and text flavours, the controller's own test.
   - Import and Backup (added 2026-12-07), the Library's menu (`places.js`): an `nsIFilePicker`
-    over the most recent browser window with the Library's titles
+    over the window that asked (its WebExtension id mapped with `extension.windowManager.get`;
+    a private window is refused with `PrivateBrowsingUtils.isWindowPrivate`) with the Library's
+    titles
     (`PlacesUIUtils.promptLocalization`, `places-bookmarks-*` in `browser/placesPrompts.ftl`),
     filters and default names; `BookmarkHTMLUtils.exportToFile` and `importFromURL`,
     `PlacesBackups.saveBookmarksToJSONFile`, `getBackupFiles`, `getDateForFile`,
     `getBookmarkCountForFile` and `getFilenameForDate`, and `BookmarkJSONUtils.importFromFile(path,
     { replace: true })` for a restore, which the experiment refuses unless `confirmed` is true; a
     named backup is looked up among `getBackupFiles()` by file name, and a restore file must end in
-    `json` or `jsonlz4` as in the Library. `IOUtils.stat` caps an import at 256 MB. Import from
+    `json` or `jsonlz4` as in the Library. A picked restore file is checked first
+    (`chooseRestoreFile`) and again just before the restore: read with `IOUtils.readUTF8`
+    (decompressed only for the exact `jsonlz4` ending, as `importFromFile` decides), it must hold
+    at least one user root as `BookmarkJSONUtils.import` resolves them (GUID, `root` name or the
+    mobile annotation; `tagsFolder` dropped) and only folders, separators and bookmarks with a URL
+    under them. `import` erases everything first and skips what it does not know, so any other
+    JSON file erased the collection and imported nothing. The picked path stays in the experiment
+    behind a one-use token for the window that picked it. A backup is
+    `PlacesBackups.saveBookmarksToJSONFile`'s file with `bento.keywords` added on the root object
+    (every keyword of a URL that has more than one; the tree carries the first); `import` reads
+    only the root's children, so plain Firefox restores it, and a Bento restore puts the extra
+    keywords back on URLs it bookmarked. `IOUtils.stat` caps an import at 256 MB. Import from
     another browser calls `MigrationUtils.showMigrationWizard` with the Library's `PLACES`
-    entrypoint.
+    entrypoint, over the asking window.
 - Why this cannot stay extension-only: in 161 `browser.bookmarks` has no tags, keyword,
   `lastModified`, favicon, visit or change `source`, and its writes are not undoable from the
   Library; `update` takes only a title and a URL; the extension glue (`ext-bookmarks.js`,
@@ -2193,9 +2228,11 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     true })` still has the charset.
   - Visits: visit a bookmarked page and see its count and date change; clear history and see them
     drop.
-  - Opening: open a folder in a new window and a private window; with more bookmarks than `browser.tabs.maxOpenBeforeWarn`, `prepareOpen` returns that
-    number as `warnAbove`. A bookmarklet and a `place:` query are shown and editable but not
-    opened.
+  - Opening: open a folder in a new window and a private window; with exactly
+    `browser.tabs.maxOpenBeforeWarn` bookmarks, the view and the toolbar folder menu's "Open all
+    in panels" ask first (`prepareOpen` returns the number as `warnAt`), and an unconfirmed
+    `bookmarks/openAll` sent from the Browser Toolbox opens nothing. A bookmarklet and a `place:`
+    query are shown and editable but not opened.
   - Favicons: bookmark a page with an icon, a page with none and a `data:` page: the first row
     shows the icon and the other two the default glyph. A site icon change reaches the view.
   - Keywords through create and undo: give a URL keyword `w`, then create another bookmark of it
@@ -2204,13 +2241,22 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     different POST data, delete its only bookmark in the view and press the toast's Undo: both
     keywords are back.
   - Case-only tag rename: rename tag `foo` to `Foo` in the view: every bookmark keeps it, the
-    Library shows `Foo`; Cmd+Z in the Library brings `foo` back on every bookmark. (Unlike
-    `RenameTag`, it does not rewrite `place:` queries that name the tag.)
+    Library shows `Foo`; Cmd+Z in the Library brings `foo` back on every bookmark. With a saved
+    search on `foo` (Library, Organize > Save search on a tag), rename `foo` to `Foo` and then to
+    `Bar`: the search shows the bookmarks tagged `Bar`. In the inspector, change only the case of
+    a bookmark's tag and press Cmd+Z: the bookmark keeps the tag.
+  - Keywords: delete a bookmark whose URL has two keywords, Undo, Redo, Undo: both keywords are
+    back. Change a keyworded bookmark's address to another keyworded bookmark's address: the view
+    refuses it with a reason. Type a CJK keyword in the inspector: refused with a reason, nothing
+    changes. Back up with a URL holding two keywords, restore the file: both are back; restore the
+    same file in plain Firefox: it restores with the first keyword.
   - Large undo: delete a folder of 200 bookmarks in the view and press the toast's Undo: the view
     reloads once (one `resync`) and shows the folder.
   - Restore and undo: edit a bookmark, restore a backup from the view: Undo is disabled in the
     view and the Library.
-  - Cut, copy and paste: copy a bookmark and a folder in the view and paste them in the Library,
+  - Cut, copy and paste: cut in the view, copy text in another app, then paste in the view: the
+    copied text is still on the clipboard afterwards.
+    Copy a bookmark and a folder in the view and paste them in the Library,
     the bookmarks toolbar and a text editor (URLs and titles); copy in the Library and paste in
     the view; cut in the view and paste in the Library, then paste again (nothing is pasted); cut
     in the Library and paste in the view (it moves, and the Library's cut items stop looking cut);
@@ -2218,9 +2264,12 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     bookmarks, the word reported); each paste is one Cmd+Z in the Library. Paste stays offered
     after copying in another app and returning to the window.
   - Import and Backup: from the view export to HTML and import the file into a fresh profile;
-    back up to JSON; restore from that file and from an automatic backup (the view asks first and
-    reloads after); pick a .html file for a restore (unsupported file type); cancel each dialog;
-    open the migration wizard. The file dialogs show the Library's titles.
+    back up to JSON; restore from that file (picked first; the question names it and opens with
+    Cancel focused) and from an automatic backup (the question names its date) and see the view
+    reload after; pick a .html file for a restore (unsupported file type) and a JSON file that is
+    not a backup, such as a `package.json` (refused, every bookmark and the undo history stay);
+    cancel each dialog; open the migration wizard. With two windows, start a backup from the back
+    one: the dialog opens over that window. The file dialogs show the Library's titles.
   - Restore topics: import an HTML bookmarks file and restore a JSON backup from the Library with
     the view open: the view reloads when the restore ends and shows the new tree, and a failed
     restore (a corrupt file) leaves it showing the tree Places holds, with no stuck loading state.
@@ -5251,7 +5300,7 @@ below is generated; edit the registry, then run
 | `resource://gre/modules/PlacesTransactions.sys.mjs` | source (engine only) | Firefox's bookmark undo manager, shared with the Library, the sidebar and the star panel: every bento-places write is one of its transactions or one batch of them, so Undo in either place undoes the other's edits. Loaded lazily by the experiment, so it is not in the runtime probe list. | `extensions/bento-tools/experiments/bento-places/api.js#PlacesTransactions.sys.mjs` | `toolkit/components/places/PlacesTransactions.sys.mjs:307` |
 | `PlacesTransactions.{batch,undo,redo,topUndoEntry,topRedoEntry}` | source (engine only) | A batch is one history entry; a failed member is logged and skipped (its result undefined). undo and redo act on the top entry and resolve when done. topUndoEntry and topRedoEntry return the history arrays themselves, which keep their identity while they move between the undo and redo sides, so bento-places numbers them (a WeakMap) to name one step. Places reports no change of the stack, so tools reads it again after each write and delta. | `extensions/bento-tools/experiments/bento-places/api.js#PT().batch(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().undo()`, `extensions/bento-tools/experiments/bento-places/api.js#PT().redo()`, `extensions/bento-tools/experiments/bento-places/api.js#topUndoEntry`, `extensions/bento-tools/experiments/bento-places/api.js#topRedoEntry` | `toolkit/components/places/PlacesTransactions.sys.mjs:314` |
 | `PlacesTransactions.clearTransactionsHistory` | source (engine only) | Clears the shared undo stack (the Library's too) after a restore: every step on it names nodes the restore replaced. | `extensions/bento-tools/experiments/bento-places/api.js#clearTransactionsHistory()` | `toolkit/components/places/PlacesTransactions.sys.mjs:401` |
-| `Bookmarks.update (title of a tag folder)` | source (engine only) | A tag's change of case retitles its folder under the tags root (EditTitle, whose undo restores the old title). Places treats a tag folder's title change as a tag rename: it reports bookmark-tags-changed for every bookmark with the tag, which tools applies, and the tagging service follows the new title. | `extensions/bento-tools/experiments/bento-places/api.js#recaseTag` | `toolkit/components/places/Bookmarks.sys.mjs:953` |
+| `Bookmarks.update (title of a tag folder)` | source (engine only) | A tag's change of case (a rename, or the inspector's tag edit) retitles its folder under the tags root (EditTitle, whose undo restores the old title), with the saved searches that name the tag in the same step. Places treats a tag folder's title change as a tag rename: it reports bookmark-tags-changed for every bookmark with the tag, which tools applies, and the tagging service follows the new title. | `extensions/bento-tools/experiments/bento-places/api.js#recaseTransactions` | `toolkit/components/places/Bookmarks.sys.mjs:953` |
 | `PlacesTransactions.{NewBookmark,NewFolder,NewSeparator}` | source (engine only) | Create nodes; each resolves to the GUID Places chose (none can be given), which tools hands back as BookmarksChange.created. NewBookmark takes the tags too; a keyword is an EditKeyword in the same batch. The input property names are part of the contract. | `extensions/bento-tools/experiments/bento-places/api.js#PT().NewBookmark(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().NewFolder(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().NewSeparator(` | `toolkit/components/places/PlacesTransactions.sys.mjs:1070` |
 | `PlacesTransactions.{Move,EditTitle,EditUrl,EditKeyword,SortByName,Remove}` | source (engine only) | The edits. Move's newIndex is the drop slot before the move (-1 appends). EditTitle on a tag folder renames the tag (a change of case only: RenameTag's Tag and Untag match a tag case-blind, and Tag's undo would untag). EditUrl moves the old URL's tags to the new one. EditKeyword replaces oldKeyword (keeping its POST data) on the URL that keyword names, '' removes it; its undo puts oldKeyword back, so a keyword given at creation names the URL's keyword without POST data it replaces. SortByName sorts each run between separators, folders first. Remove's undo puts subtrees back with their GUIDs, dates, tags and the URL's first keyword, but not the page charset or the other keywords. | `extensions/bento-tools/experiments/bento-places/api.js#.Move({ guids`, `extensions/bento-tools/experiments/bento-places/api.js#PT().EditTitle(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().EditUrl(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().EditKeyword(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().SortByName(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().Remove(` | `toolkit/components/places/PlacesTransactions.sys.mjs:1206` |
 | `PlacesTransactions.{Tag,Untag,RenameTag}` | source (engine only) | Tag and untag several URLs in one step, and rename a tag (a name another tag has merges them; place: queries naming the tag follow). Tag makes a bookmark in Other Bookmarks for a URL that has none, so tools refuses unbookmarked URLs. | `extensions/bento-tools/experiments/bento-places/api.js#PT().Tag(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().Untag(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().RenameTag(` | `toolkit/components/places/PlacesTransactions.sys.mjs:1509` |
@@ -5276,6 +5325,11 @@ below is generated; edit the registry, then run
 | `PlacesUtils.TYPE_X_MOZ_PLACE_ACTION` | source (engine only) | The action flavour's name, which bento-places spells out. | `extensions/bento-tools/experiments/bento-places/api.js#'text/x-moz-place-action'` | `toolkit/components/places/PlacesUtils.sys.mjs:435` |
 | `resource://gre/modules/{BookmarkHTMLUtils,BookmarkJSONUtils,PlacesBackups}.sys.mjs` | source (engine only) | The modules behind the Library's Import and Backup menu, loaded lazily by bento-places. | `extensions/bento-tools/experiments/bento-places/api.js#BookmarkHTMLUtils.sys.mjs`, `extensions/bento-tools/experiments/bento-places/api.js#BookmarkJSONUtils.sys.mjs`, `extensions/bento-tools/experiments/bento-places/api.js#PlacesBackups.sys.mjs` | `toolkit/components/places/moz.build:79` |
 | `BookmarkHTMLUtils.{exportToFile,importFromURL}` | source (engine only) | Export to and import from an HTML file, as the Library's menu does. The import adds to the bookmarks (replace defaults to false) and brackets itself with the bookmarks-restore topics. | `extensions/bento-tools/experiments/bento-places/api.js#BookmarkHTMLUtils.exportToFile(`, `extensions/bento-tools/experiments/bento-places/api.js#BookmarkHTMLUtils.importFromURL(` | `toolkit/components/places/BookmarkHTMLUtils.sys.mjs:106` |
+| `PlacesTransactions.RenameTag saved searches (place: queries naming a tag)` | source (engine only) | RenameTag points the saved searches (place: queries) naming the old tag at the new one, but only those naming its exact spelling, and a change of case is a retitle that edits none. bento-places finds them with RenameTag's own query (the place: url_hash range, url LIKE '%tag=%'), reads the tag parameters from the URL's pathname with URLSearchParams as RenameTag does, and points every one naming the tag in any case at the new name (EditUrl, and EditTitle for one titled with the tag) in the same step, before RenameTag, which then finds none. | `extensions/bento-tools/experiments/bento-places/api.js#TAG_QUERIES_SQL`, `extensions/bento-tools/experiments/bento-places/api.js#queryRetags` | `toolkit/components/places/PlacesTransactions.sys.mjs:1646` |
+| `PlacesUtils.keywords.reassign (a bookmark changes URL)` | source (engine only) | A bookmark's new URL (Bookmarks.update, so EditUrl) moves every keyword of the old URL to the new one and first deletes the keywords the new URL had; EditUrl's undo moves the moved ones back but cannot restore the deleted ones. bento-places refuses a change between two URLs that both have keywords, and the view says why before sending it. | `extensions/bento-tools/experiments/bento-places/api.js#requireKeywordsKept` | `toolkit/components/places/PlacesUtils.sys.mjs:2709` |
+| `BookmarkJSONUtils backup format and import` | source (engine only) | What a restore accepts. import() erases every bookmark, drops a top-level node rooted at tagsFolder, resolves a root without a GUID by its `root` name (or the mobile annotation) and skips any root that is not a user root, so a JSON file of another shape erased the collection and imported nothing. bento-places checks the file the same way first (at least one user root, and under the roots only folders, separators and bookmarks with a URL) and refuses anything else. import() reads only the root object's children, so the extra keywords Bento keeps in `bento.keywords` on the root are ignored by plain Firefox. | `extensions/bento-tools/experiments/bento-places/api.js#isPlacesBackup`, `extensions/bento-tools/experiments/bento-places/api.js#BACKUP_ROOT_NAMES`, `extensions/bento-tools/experiments/bento-places/api.js#MOBILE_ROOT_ANNO` | `toolkit/components/places/BookmarkJSONUtils.sys.mjs:258` |
+| `PrivateBrowsingUtils.isWindowPrivate (bento-places)` | source (engine only) | A file dialog or the migration wizard opens only over the regular window that asked; a private one is refused. | `extensions/bento-tools/experiments/bento-places/api.js#PrivateBrowsingUtils.sys.mjs`, `extensions/bento-tools/experiments/bento-places/api.js#isWindowPrivate(` | `toolkit/modules/PrivateBrowsingUtils.sys.mjs:18` |
+| `extension.windowManager.get` | source (engine only) | bento-places maps the WebExtension window id tools passes (the window that sent the action) to its browser window, so a file dialog and the migration wizard open over that window and never over whichever is in front. get throws for an id the extension cannot see; the wrapper's window is the chrome window. | `extensions/bento-tools/experiments/bento-places/api.js#windowManager.get(` | `browser/components/extensions/parent/ext-browser.js:1353` |
 | `BookmarkJSONUtils.importFromFile` | source (engine only) | Restore from a .json or .jsonlz4 backup with replace: true, which removes every bookmark first; bracketed by the bookmarks-restore topics. bento-places calls it only with a confirmed request. | `extensions/bento-tools/experiments/bento-places/api.js#BookmarkJSONUtils.importFromFile(` | `toolkit/components/places/BookmarkJSONUtils.sys.mjs:97` |
 | `PlacesBackups.{getBackupFiles,getDateForFile,getBookmarkCountForFile,getFilenameForDate,saveBookmarksToJSONFile}` | source (engine only) | The automatic backups the Library's Restore menu lists (paths newest first; the date and the bookmark count come from the file name, the count as a string or null), the default backup file name, and a JSON backup to a chosen file. | `extensions/bento-tools/experiments/bento-places/api.js#PlacesBackups.getBackupFiles()`, `extensions/bento-tools/experiments/bento-places/api.js#PlacesBackups.getDateForFile(`, `extensions/bento-tools/experiments/bento-places/api.js#PlacesBackups.getBookmarkCountForFile(`, `extensions/bento-tools/experiments/bento-places/api.js#PlacesBackups.getFilenameForDate()`, `extensions/bento-tools/experiments/bento-places/api.js#PlacesBackups.saveBookmarksToJSONFile(` | `toolkit/components/places/PlacesBackups.sys.mjs:166` |
 | `browser.bookmarks.defaultLocation` | source (engine only) | The pref behind PlacesUIUtils.defaultParentGuid, which the native star panel and the Library use as the default save folder. bento-places reads and writes it with the same meaning: empty is the toolbar; "toolbar", "menu" and "unfiled" name those roots; any other value is a GUID that must exist, else the toolbar. | `extensions/bento-tools/experiments/bento-places/api.js#DEFAULT_LOCATION_PREF` | `browser/components/places/PlacesUIUtils.sys.mjs:1903` |

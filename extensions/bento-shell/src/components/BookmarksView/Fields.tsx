@@ -1,6 +1,6 @@
 // The inspector's fields. `CommitField` is a text field that changes nothing until it is answered
 // (Enter or leaving the field): Esc puts the old text back, and a value the caller refuses goes
-// back too, marked invalid until the next keystroke. `TagsField` shows a bookmark's tags as a Mux
+// back too, marked invalid with the reason until the next keystroke. `TagsField` shows a bookmark's tags as a Mux
 // `TagGroup` of removable dot tags (Tags.tsx), with a field to add one and the most used tags that are still free as suggestions. The
 // typed tag is added on Enter or when focus leaves the whole field, not when it moves to a
 // suggestion, so choosing `design` after typing `de` adds `design` alone.
@@ -16,13 +16,14 @@ import { tagItem } from './Tags';
 export interface CommitFieldProps {
   label: string;
   value: string;
-  /** Called with the new text when it was answered with a change. False refuses it. */
-  onCommit: (text: string) => boolean;
+  /** Called with the new text when it was answered with a change. False refuses it with
+   * `errorMessage`, a string refuses it with that reason. */
+  onCommit: (text: string) => boolean | string;
   disabled?: boolean;
   placeholder?: string;
   maxLength?: number;
   inputRef?: Ref<HTMLInputElement>;
-  /** Shown while a refused text is marked. */
+  /** Shown while a text refused with false is marked. */
   errorMessage?: string;
 }
 
@@ -37,20 +38,21 @@ export function CommitField({
   errorMessage,
 }: CommitFieldProps) {
   const [draft, setDraft] = useState(value);
-  const [refused, setRefused] = useState(false);
+  // The reason a refused text was marked with, or null.
+  const [refused, setRefused] = useState<string | null>(null);
   // A change from elsewhere (another window, the Library) replaces the text, unless it is the
   // value this field just sent.
   useEffect(() => {
     setDraft(value);
-    setRefused(false);
+    setRefused(null);
   }, [value]);
 
   const answer = () => {
     if (draft === value) return;
-    if (!onCommit(draft)) {
-      setRefused(true);
-      setDraft(value);
-    }
+    const answered = onCommit(draft);
+    if (answered === true) return;
+    setRefused(answered === false ? (errorMessage ?? '') : answered);
+    setDraft(value);
   };
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -76,11 +78,11 @@ export function CommitField({
       placeholder={placeholder}
       maxLength={maxLength}
       inputRef={inputRef}
-      invalid={refused}
-      errorMessage={errorMessage}
+      invalid={refused !== null}
+      errorMessage={refused || undefined}
       onChange={(next) => {
         setDraft(next);
-        setRefused(false);
+        setRefused(null);
       }}
       inputProps={{ onBlur: answer, onKeyDown }}
     />

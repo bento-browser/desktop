@@ -50,7 +50,7 @@ export interface ActionUi {
   focusTags: () => void;
   /** Counts a multiple open with tools first and asks when Firefox would (openMany.ts), naming
    * `from`; then `openNow`. */
-  openMany: (source: OpenSource, where: OpenWhere, from: string) => void;
+  openMany: (source: OpenSource, where: OpenWhere, from: string, capped?: boolean) => void;
   /** Asks one plain question at the foot of the view. */
   confirm: (request: Omit<ConfirmRequest, 'id'>) => void;
   /** Starts renaming a tag in the tag list. */
@@ -76,7 +76,8 @@ export type BookmarkActions = MenuHandlers &
     /** Saves open tabs as bookmarks in a folder, at a slot (null appends). */
     saveTabs: (parentGuid: string, index: number | null, tabIds: readonly number[]) => void;
     /** Opens several bookmarks without asking (after `ActionUi.openMany`). */
-    openNow: (source: OpenSource, where: OpenWhere) => void;
+    /** `confirmed` once the user agreed to an open Firefox asks about. */
+    openNow: (source: OpenSource, where: OpenWhere, confirmed?: boolean) => void;
     /** A middle-click: a tab behind the view, which stays and keeps the focus. */
     openInBackground: (guid: string) => void;
     /** The end of an inline tag rename: renames, or asks first when it merges two tags. */
@@ -84,10 +85,12 @@ export type BookmarkActions = MenuHandlers &
     /** Creates a folder for the folder picker and hands back the request id to wait on. */
     createFolder: (parentGuid: string, title: string) => string;
     /** Export, import, back up or list the backups; the answer is a `bookmarks/fileResult`. */
-    file: (operation: Exclude<BookmarksFileOperation, 'restoreBackup'>) => void;
-    /** Replaces every bookmark with an automatic backup, or a file picked next (null), after a
-     * yes to the question; nothing is sent before it. */
+    file: (operation: Exclude<BookmarksFileOperation, 'restoreBackup' | 'chooseRestoreFile'>) => void;
+    /** Replaces every bookmark with an automatic backup after a yes to the question naming its
+     * date. Without one, a file is picked first (and checked by tools); `restoreFile` asks next. */
     restore: (backup: BookmarksBackup | null) => void;
+    /** The question for a picked restore file, naming it; the restore goes on a yes. */
+    restoreFile: (file: { name: string; token: string }) => void;
   };
 
 /** `items` in runs of at most `size`, in order. */
@@ -156,13 +159,30 @@ export function useBookmarkActions({
       }
     };
 
-    const openNow = (source: OpenSource, where: OpenWhere) => {
+    const openNow = (source: OpenSource, where: OpenWhere, confirmed = false) => {
+      const agreed = confirmed ? { confirmed: true as const } : {};
       send(
         'parentGuid' in source
-          ? { type: 'bookmarks/openAll', parentGuid: source.parentGuid, where }
-          : { type: 'bookmarks/openAll', guids: [...source.guids], where },
+          ? { type: 'bookmarks/openAll', parentGuid: source.parentGuid, where, ...agreed }
+          : { type: 'bookmarks/openAll', guids: [...source.guids], where, ...agreed },
       );
       if (closesView(where)) onClose();
+    };
+
+    /** The question before a restore, naming what replaces the bookmarks. Cancel has the focus:
+     * a restore clears the undo history, so it cannot be taken back. */
+    const askToRestore = (what: string, from: { backup: string } | { file: string }) => {
+      ui.confirm({
+        title: 'Replace all bookmarks?',
+        detail: `All of your current bookmarks will be replaced with ${what}.`,
+        confirmLabel: 'Replace all',
+        focusCancel: true,
+        onConfirm: () => {
+          const requestId = newPlacesGuid();
+          ui.fileSent(requestId);
+          send({ type: 'bookmarks/restoreBackup', requestId, confirmed: true, ...from });
+        },
+      });
     };
 
     /** Adds or removes tags on every address of these bookmarks, one step per run of addresses. */
@@ -174,13 +194,11 @@ export function useBookmarkActions({
 
     return {
       open: (guids, where, from = 'the selection') => {
-        const bookmarks = guids
-          .flatMap((guid) => openableOf(mirror(), guid) ?? [])
-          .slice(0, BOOKMARK_LIMITS.openAll)
-          .map((node) => node.guid);
+        const openable = guids.flatMap((guid) => openableOf(mirror(), guid) ?? []);
+        const bookmarks = openable.slice(0, BOOKMARK_LIMITS.openAll).map((node) => node.guid);
         if (bookmarks.length === 0) return;
         if (bookmarks.length > 1) {
-          ui.openMany({ guids: bookmarks }, where, from);
+          ui.openMany({ guids: bookmarks }, where, from, openable.length > bookmarks.length);
           return;
         }
         send({ type: 'bookmarks/open', guid: bookmarks[0]!, where });
@@ -364,24 +382,15 @@ export function useBookmarkActions({
         send({ type: `bookmarks/${operation}`, requestId });
       },
       restore: (backup) => {
-        ui.confirm({
-          title: 'Replace all bookmarks?',
-          detail: backup
-            ? `All of your current bookmarks will be replaced with the backup from ${formatDate(backup.date)}.`
-            : 'All of your current bookmarks will be replaced with the backup file you choose next.',
-          confirmLabel: backup ? 'Replace all' : 'Choose file…',
-          onConfirm: () => {
-            const requestId = newPlacesGuid();
-            ui.fileSent(requestId);
-            send({
-              type: 'bookmarks/restoreBackup',
-              requestId,
-              confirmed: true,
-              ...(backup ? { backup: backup.name } : {}),
-            });
-          },
-        });
+        if (!backup) {
+          const requestId = newPlacesGuid();
+          ui.fileSent(requestId);
+          send({ type: 'bookmarks/chooseRestoreFile', requestId });
+          return;
+        }
+        askToRestore(`the backup from ${formatDate(backup.date)}`, { backup: backup.name });
       },
+      restoreFile: (file) => askToRestore(`“${file.name}”`, { file: file.token }),
     };
   }, [mirrorRef, send, onClose, follow, ui]);
 }

@@ -41,7 +41,7 @@
 // is refused (logged, nothing written) and `requestSnapshot` tries again. Writes run one at a time
 // in arrival order.
 
-import { BOOKMARK_LIMITS, BOOKMARKS_LIST_COLUMNS } from '@shared/protocol';
+import { asksBeforeOpening, BOOKMARK_LIMITS, BOOKMARKS_LIST_COLUMNS } from '@shared/protocol';
 import type {
   Action,
   BookmarkFavicon,
@@ -127,6 +127,12 @@ const NO_CLIPBOARD: BookmarksClipboard = { canPaste: false, cut: [] };
 /** Answers a file action to the window that asked. */
 export type FileReply = (result: BookmarksFileResult) => void;
 
+/** The window a file dialog belongs to; throws without one. */
+function requireWindow(windowId: number | null): number {
+  if (windowId === null) throw new Error('the window that asked is not known');
+  return windowId;
+}
+
 const sameTags = (a: readonly PlacesTag[], b: readonly PlacesTag[]) =>
   a.length === b.length &&
   a.every((tag, at) => tag.name === b[at]?.name && tag.count === b[at]?.count);
@@ -181,6 +187,11 @@ export class PlacesBookmarksStore {
   #clipboard: BookmarksClipboard = NO_CLIPBOARD;
   /** The history of bookmarked URLs that have any, by URL. */
   readonly #visits = new Map<string, BookmarkVisit>();
+  /** Visits Places reported while the tree was being read, latest per URL: newer than the read's
+   * visits query, so they are applied after it. */
+  readonly #visitsDuringRead = new Map<string, BookmarkVisit>();
+  /** History was removed while the tree was being read: its visits are read again after it. */
+  #revisitAfterRead = false;
   #listening = false;
 
   /** The read of the whole tree that is running, if any. */
@@ -480,16 +491,24 @@ export class PlacesBookmarksStore {
     return this.#answerUnanswered(run, requestId, () => answered, tabIds.length);
   }
 
-  /** The URLs an open of `source` opens, in order: the `openable` bookmarks, at most
-   * `BOOKMARK_LIMITS.openAll`. */
-  #urlsOf(source: OpenSource): string[] {
+  /** The URLs of the `openable` bookmarks of `source`, in order, before the cap. */
+  #openableUrlsOf(source: OpenSource): string[] {
     const guids = source.guids ?? this.#mirror.childrenOf(source.parentGuid);
-    return guids
-      .flatMap((guid) => {
-        const node = this.#mirror.get(guid);
-        return node?.type === 'bookmark' && node.openable && node.url ? [node.url] : [];
-      })
-      .slice(0, BOOKMARK_LIMITS.openAll);
+    return guids.flatMap((guid) => {
+      const node = this.#mirror.get(guid);
+      return node?.type === 'bookmark' && node.openable && node.url ? [node.url] : [];
+    });
+  }
+
+  /** The URLs an open of `source` opens: at most `BOOKMARK_LIMITS.openAll`. */
+  #urlsOf(source: OpenSource): string[] {
+    return this.#openableUrlsOf(source).slice(0, BOOKMARK_LIMITS.openAll);
+  }
+
+  /** How many bookmarks Firefox opens at once without asking: null when it never asks. */
+  async #warnAt(): Promise<number | null> {
+    const options = await browser.bentoPlaces.getOpenOptions();
+    return options.warnOnOpen ? options.maxOpenBeforeWarn : null;
   }
 
   /** Opens one bookmark through `sink`; refused for a node that is not an `openable` bookmark. */
@@ -501,11 +520,17 @@ export class PlacesBookmarksStore {
     });
   }
 
-  /** Opens the `openable` bookmarks of `source` through `sink`. */
-  openAll(source: OpenSource, sink: UrlSink): Promise<void> {
+  /** Opens the `openable` bookmarks of `source` through `sink`. An open Firefox would ask about
+   * is refused unless the sender asked and the user agreed (`confirmed`): every route to this
+   * (the view, the toolbar's menus) asks through `bookmarks/prepareOpen` first. */
+  openAll(source: OpenSource, sink: UrlSink, confirmed = false): Promise<void> {
     return this.#whenReady('openAll', async () => {
       const urls = this.#urlsOf(source);
-      if (urls.length) await sink(urls);
+      if (!urls.length) return;
+      if (!confirmed && asksBeforeOpening(urls.length, await this.#warnAt())) {
+        return this.#refuse('openAll', 'Firefox would ask before opening this many');
+      }
+      await sink(urls);
     });
   }
 
@@ -516,12 +541,12 @@ export class PlacesBookmarksStore {
     reply: (prepared: BookmarksOpenPrepared) => void,
   ): Promise<void> {
     return this.#whenReady('prepareOpen', async () => {
-      const count = this.#urlsOf(source).length;
-      const options = await browser.bentoPlaces.getOpenOptions();
+      const openable = this.#openableUrlsOf(source).length;
       reply({
         requestId,
-        count,
-        warnAbove: options.warnOnOpen ? options.maxOpenBeforeWarn : null,
+        count: Math.min(openable, BOOKMARK_LIMITS.openAll),
+        capped: openable > BOOKMARK_LIMITS.openAll,
+        warnAt: await this.#warnAt(),
       });
     });
   }
@@ -638,21 +663,43 @@ export class PlacesBookmarksStore {
 
   // ---- Files ----------------------------------------------------------------------------
 
-  exportHtml(requestId: string, reply: FileReply): Promise<void> {
-    return this.#file('exportHtml', requestId, reply, () => browser.bentoPlaces.exportHtml());
+  // Each file action's dialog belongs to the window that asked (`windowId`, null when unknown,
+  // which fails the action rather than show the dialog elsewhere).
+
+  exportHtml(requestId: string, windowId: number | null, reply: FileReply): Promise<void> {
+    return this.#file('exportHtml', requestId, reply, () =>
+      browser.bentoPlaces.exportHtml(requireWindow(windowId)),
+    );
   }
 
-  importHtml(requestId: string, reply: FileReply): Promise<void> {
-    return this.#file('importHtml', requestId, reply, () => browser.bentoPlaces.importHtml());
+  importHtml(requestId: string, windowId: number | null, reply: FileReply): Promise<void> {
+    return this.#file('importHtml', requestId, reply, () =>
+      browser.bentoPlaces.importHtml(requireWindow(windowId)),
+    );
   }
 
-  backup(requestId: string, reply: FileReply): Promise<void> {
-    return this.#file('backup', requestId, reply, () => browser.bentoPlaces.backup());
+  backup(requestId: string, windowId: number | null, reply: FileReply): Promise<void> {
+    return this.#file('backup', requestId, reply, () =>
+      browser.bentoPlaces.backup(requireWindow(windowId)),
+    );
+  }
+
+  /** Picks the file a restore will read, so the view can name it before asking. */
+  async chooseRestoreFile(requestId: string, windowId: number | null, reply: FileReply) {
+    const operation = 'chooseRestoreFile';
+    try {
+      const choice = await browser.bentoPlaces.chooseRestoreFile(requireWindow(windowId));
+      reply({ requestId, operation, ...choice });
+    } catch (err) {
+      console.warn('[bento-tools] bookmarks/chooseRestoreFile failed:', err);
+      reply({ requestId, operation, outcome: 'failed' });
+    }
   }
 
   /** Replaces every bookmark with a backup; refused unless the view says the user agreed. */
   restoreBackup(
-    { requestId, confirmed, backup }: Fields<'bookmarks/restoreBackup'>,
+    { requestId, confirmed, backup, file }: Fields<'bookmarks/restoreBackup'>,
+    windowId: number | null,
     reply: FileReply,
   ): Promise<void> {
     return this.#file('restoreBackup', requestId, reply, async () => {
@@ -660,7 +707,7 @@ export class PlacesBookmarksStore {
         this.#refuse('restoreBackup', 'not confirmed');
         return 'failed';
       }
-      return browser.bentoPlaces.restore(true, backup ?? null);
+      return browser.bentoPlaces.restore(true, backup ?? null, file ?? null, windowId);
     });
   }
 
@@ -676,10 +723,10 @@ export class PlacesBookmarksStore {
     })();
   }
 
-  /** Firefox's "Import Data from Another Browser" wizard. */
-  async importFromBrowser(): Promise<void> {
+  /** Firefox's "Import Data from Another Browser" wizard, over the window that asked. */
+  async importFromBrowser(windowId: number | null): Promise<void> {
     try {
-      await browser.bentoPlaces.openMigrationWizard();
+      await browser.bentoPlaces.openMigrationWizard(requireWindow(windowId));
     } catch (err) {
       console.warn('[bento-tools] bookmarks/importFromBrowser failed:', err);
     }
@@ -815,6 +862,8 @@ export class PlacesBookmarksStore {
 
   async #readTree(announce: boolean): Promise<void> {
     const loaded = this.#status === 'ready';
+    this.#visitsDuringRead.clear();
+    this.#revisitAfterRead = false;
     try {
       // Listen first, so nothing between the read and the first event is missed.
       this.#listen();
@@ -847,6 +896,12 @@ export class PlacesBookmarksStore {
           break;
         }
       }
+      for (const visit of this.#visitsDuringRead.values()) {
+        if (!this.#mirror.hasBookmarkUrl(visit.url)) continue;
+        if (hasVisit(visit)) this.#visits.set(visit.url, visit);
+        else this.#visits.delete(visit.url);
+      }
+      this.#visitsDuringRead.clear();
       if (!loaded) {
         await this.#loadUi();
         await this.#refreshClipboard();
@@ -856,6 +911,10 @@ export class PlacesBookmarksStore {
       this.#dropPending();
       if (announce) this.#emit({ type: 'bookmarks/snapshot', snapshot: this.snapshot() });
       if (this.#created.length) this.#scheduleFlush();
+      if (this.#revisitAfterRead) {
+        this.#revisitAfterRead = false;
+        this.#refetchVisits();
+      }
     } catch (err) {
       console.error('[bento-tools] PlacesBookmarksStore: reading the bookmarks failed:', err);
       // A failed re-read keeps the last tree; a failed first read leaves nothing to show.
@@ -1125,6 +1184,11 @@ export class PlacesBookmarksStore {
 
   /** A visit to a page: kept when the page is bookmarked. */
   #visited(visit: BookmarkVisit): void {
+    if (this.#reading) {
+      this.#visitsDuringRead.delete(visit.url);
+      this.#visitsDuringRead.set(visit.url, visit);
+      return;
+    }
     if (this.#status !== 'ready' || !this.#mirror.hasBookmarkUrl(visit.url)) return;
     const known = this.#visits.get(visit.url);
     if (known?.visitCount === visit.visitCount && known.lastVisitDate === visit.lastVisitDate) {
@@ -1139,6 +1203,10 @@ export class PlacesBookmarksStore {
   /** Reads the visits of one bookmarked URL again, or of all of them without `url` (history was
    * cleared or pages were removed). */
   #refetchVisits(url?: string): void {
+    if (this.#reading) {
+      this.#revisitAfterRead = true;
+      return;
+    }
     if (this.#status !== 'ready') return;
     if (url !== undefined && !this.#mirror.hasBookmarkUrl(url)) return;
     const loads = this.#loads;

@@ -1,7 +1,8 @@
 // Routes the `bookmarks/` shell actions to PlacesBookmarksStore. The protocol handler calls this
 // after its private-window check, so nothing here runs for a private window. The wire validator
-// has already checked every field. The clipboard and file actions are the Bookmarks manager's
-// alone, so they are refused while the manager is off (a refused file action answers `failed`).
+// has already checked every field. What only the Bookmarks manager sends (its edits beyond the
+// star panel's, undo and redo, its clipboard, layout and file actions) is refused while the
+// manager is off, also when it arrives late (a refused file action answers `failed`).
 import type { Action, BookmarksFileOperation, BookmarksOpenTarget, Event } from '@shared/protocol';
 import type { FileReply, OpenSource, PlacesBookmarksStore, UrlSink } from './PlacesBookmarksStore';
 
@@ -11,8 +12,20 @@ export function isBookmarksAction(action: Action): action is BookmarksAction {
   return action.type.startsWith('bookmarks/');
 }
 
-/** The actions only the Bookmarks manager sends: its clipboard and its Import and Backup menu. */
+/** The actions only the Bookmarks manager sends. The star panel, the toolbar and its menus send
+ * the others (create, update, move, remove, setTags, setDefaultFolder, opening, favicons). */
 const MANAGER_ONLY: ReadonlySet<BookmarksAction['type']> = new Set<BookmarksAction['type']>([
+  'bookmarks/tag',
+  'bookmarks/untag',
+  'bookmarks/renameTag',
+  'bookmarks/setKeyword',
+  'bookmarks/sortByName',
+  'bookmarks/undo',
+  'bookmarks/redo',
+  'bookmarks/saveTabs',
+  'bookmarks/setViewMode',
+  'bookmarks/setListColumns',
+  'bookmarks/setSort',
   'bookmarks/copy',
   'bookmarks/cut',
   'bookmarks/paste',
@@ -20,6 +33,7 @@ const MANAGER_ONLY: ReadonlySet<BookmarksAction['type']> = new Set<BookmarksActi
   'bookmarks/exportHtml',
   'bookmarks/importHtml',
   'bookmarks/backup',
+  'bookmarks/chooseRestoreFile',
   'bookmarks/restoreBackup',
   'bookmarks/listBackups',
   'bookmarks/importFromBrowser',
@@ -36,6 +50,8 @@ function fileRequest(
       return { requestId: action.requestId, operation: 'importHtml' };
     case 'bookmarks/backup':
       return { requestId: action.requestId, operation: 'backup' };
+    case 'bookmarks/chooseRestoreFile':
+      return { requestId: action.requestId, operation: 'chooseRestoreFile' };
     case 'bookmarks/restoreBackup':
       return { requestId: action.requestId, operation: 'restoreBackup' };
     case 'bookmarks/listBackups':
@@ -49,6 +65,8 @@ export interface BookmarksActionContext {
   bookmarks: PlacesBookmarksStore;
   /** Whether the Bookmarks manager is on (Settings). */
   managerEnabled: () => boolean;
+  /** The window that sent the action, which its file dialog belongs to; null when unknown. */
+  windowId: number | null;
   /** Sends an event to the window that asked, in its audience. */
   reply: (event: Event) => void;
   /** Opens a URL as a panel at the end of the asking window's active workspace, and resolves when
@@ -151,7 +169,7 @@ export function handleBookmarksAction(action: BookmarksAction, ctx: BookmarksAct
       void bookmarks.open(action.guid, sinkFor(action, ctx, action.background === true));
       return;
     case 'bookmarks/openAll':
-      void bookmarks.openAll(sourceOf(action), sinkFor(action, ctx));
+      void bookmarks.openAll(sourceOf(action), sinkFor(action, ctx), action.confirmed === true);
       return;
     case 'bookmarks/prepareOpen':
       void bookmarks.prepareOpen(action.requestId, sourceOf(action), (prepared) =>
@@ -177,22 +195,25 @@ export function handleBookmarksAction(action: BookmarksAction, ctx: BookmarksAct
       void bookmarks.refreshClipboard();
       return;
     case 'bookmarks/exportHtml':
-      void bookmarks.exportHtml(action.requestId, fileReply);
+      void bookmarks.exportHtml(action.requestId, ctx.windowId, fileReply);
       return;
     case 'bookmarks/importHtml':
-      void bookmarks.importHtml(action.requestId, fileReply);
+      void bookmarks.importHtml(action.requestId, ctx.windowId, fileReply);
       return;
     case 'bookmarks/backup':
-      void bookmarks.backup(action.requestId, fileReply);
+      void bookmarks.backup(action.requestId, ctx.windowId, fileReply);
+      return;
+    case 'bookmarks/chooseRestoreFile':
+      void bookmarks.chooseRestoreFile(action.requestId, ctx.windowId, fileReply);
       return;
     case 'bookmarks/restoreBackup':
-      void bookmarks.restoreBackup(action, fileReply);
+      void bookmarks.restoreBackup(action, ctx.windowId, fileReply);
       return;
     case 'bookmarks/listBackups':
       void bookmarks.listBackups(action.requestId, fileReply);
       return;
     case 'bookmarks/importFromBrowser':
-      void bookmarks.importFromBrowser();
+      void bookmarks.importFromBrowser(ctx.windowId);
       return;
     default: {
       const unhandled: never = action;

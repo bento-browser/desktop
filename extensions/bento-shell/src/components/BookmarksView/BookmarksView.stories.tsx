@@ -76,7 +76,7 @@ type StoryProps = {
 } & Partial<ComponentProps<typeof BookmarksView>>;
 
 /** Firefox's `browser.tabs.maxOpenBeforeWarn` for the stories: low, so a folder of six asks. */
-const STORY_WARN_ABOVE = 3;
+const STORY_WARN_AT = 3;
 
 /** The fake tools, answering `bookmarks/prepareOpen` with the count of what would open. */
 function useStorySend(snapshot: BookmarksSnapshot, fileOutcomes: FileOutcomes = {}) {
@@ -100,7 +100,8 @@ function useStorySend(snapshot: BookmarksSnapshot, fileOutcomes: FileOutcomes = 
     store.applyOpenPrepared({
       requestId: action.requestId,
       count: nodes.filter(canOpen).length,
-      warnAbove: STORY_WARN_ABOVE,
+      capped: false,
+      warnAt: STORY_WARN_AT,
     });
   });
   return send;
