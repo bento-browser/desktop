@@ -769,10 +769,15 @@ travels on the `reveal` spring pair, with its content fade-in delayed 160 ms (se
 Motion roles below)
 ([first-run-import.md](technical/first-run-import.md#import-handoff)).
 
-Import source tiles (`.bento-welcome__source`) are Mux `Button`s, `variant="ghost"`,
-so hover, pressed and focus-ring states stay Mux's. The border is Mux's own outline:
-the class sets `--muxui-button-border` (`border-strong`, `border-emphasis` on hover),
-which wins over the variant's value because Bento's layer sits above `muxui`. The
+Import source tiles (`.bento-welcome__source`) are Mux `Button`s, `variant="ghost"`
+(actions, not choices, so not a toggle group), with no border and the Welcome
+options' states: the class sets `--muxui-button-background-hover` to
+`--bento-hover-overlay` (the options' hover layer mix) and
+`--muxui-button-background-pressed` to `--bento-selected-overlay` (an option's
+selected fill), which win over the variant's values because Bento's layer sits above
+`muxui`. The fill fades on the `state` pair like the options' hover layer; the class
+redeclares Mux's four-property `transition` list to do it, keeping outline, colour and
+shadow on `interaction`. The focus ring and corners stay Mux's. The
 body is three spans (logo or glyph, name and sub-label, chevron) laid out as a grid
 on `> .muxui-button__label`, with `padding-block: 0` and a `--bento-welcome-source-*`
 height; `Row` and `Column` are not used inside it because they render divs, which

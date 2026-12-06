@@ -546,8 +546,8 @@
 
   /* Import sources (docs/technical/first-run-import.md): a real button per browser chrome found, in
    * four columns (two when compact). The Firefox or Zen tile takes the columns left in its row;
-   * WelcomeSurfaces sets data-span and data-span-compact. Mux's ghost Button supplies the hover and
-   * pressed fills and the focus ring; the border is its outline colour. */
+   * WelcomeSurfaces sets data-span and data-span-compact. Each tile is a borderless Mux ghost Button
+   * with the options' fills (below); Mux supplies the focus ring. */
   .bento-welcome__sources {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -582,8 +582,12 @@
     background-color: var(--muxui-semantic-action-neutral-background);
   }
 
+  /* The options' interactive states on an action: their hover tint, and on press the fill an option
+   * gets when chosen. The fill fades on the state pair like the options' hover layer; outline, colour
+   * and shadow keep Mux's interaction pair. Corners are already the control radius. */
   .bento-welcome__source {
-    --muxui-button-border: var(--muxui-semantic-border-strong);
+    --muxui-button-background-hover: var(--bento-hover-overlay);
+    --muxui-button-background-pressed: var(--bento-selected-overlay);
 
     flex: 1;
     inline-size: 100%;
@@ -592,11 +596,15 @@
     padding-block: 0;
     padding-inline: var(--muxui-semantic-layout-inset-small);
     text-align: start;
-  }
-
-  .bento-welcome__source:hover:not([data-muxui-state-disabled]),
-  .bento-welcome__source[data-muxui-state-hovered]:not([data-muxui-state-disabled]) {
-    --muxui-button-border: var(--muxui-semantic-border-emphasis);
+    transition:
+      background-color var(--muxui-semantic-motion-state-transition-duration)
+        var(--muxui-semantic-motion-state-transition-easing),
+      outline-color var(--muxui-semantic-motion-interaction-transition-duration)
+        var(--muxui-semantic-motion-interaction-transition-easing),
+      color var(--muxui-semantic-motion-interaction-transition-duration)
+        var(--muxui-semantic-motion-interaction-transition-easing),
+      box-shadow var(--muxui-semantic-motion-interaction-transition-duration)
+        var(--muxui-semantic-motion-interaction-transition-easing);
   }
 
   /* Leading logo or glyph, the name (and a sub-label), then the chevron. */

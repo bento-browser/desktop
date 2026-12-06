@@ -463,9 +463,11 @@
   [data-muxui-theme] {
     --bento-palette-highlight-bg: var(--muxui-semantic-color-neutral-16);
     --bento-palette-highlight-pressed-bg: var(--muxui-semantic-color-neutral-20);
-    /* Selected and selected-hover fills of a single-select ToggleButtonGroup (Welcome options): the
-       hover layer's mix (surface-strong over transparent, 8% in Mux) carried two steps further. Light
-       stops at 14% so muted option text keeps 4.5:1; dark takes wider steps below. */
+    /* Translucent neutral fills over any surface. The hover step is Mux's ToggleButtonGroup hover
+       layer (surface-strong over transparent, 8%), named so other controls (Welcome import tiles)
+       can share it. The selected and selected-hover steps (Welcome options) carry that mix two steps
+       further. Light stops at 14% so muted option text keeps 4.5:1; dark takes wider steps below. */
+    --bento-hover-overlay: color-mix(in srgb, var(--muxui-semantic-surface-strong) 8%, transparent);
     --bento-selected-overlay: color-mix(in srgb, var(--muxui-semantic-surface-strong) 11%, transparent);
     --bento-selected-overlay-hover: color-mix(in srgb, var(--muxui-semantic-surface-strong) 14%, transparent);
   }
