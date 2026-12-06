@@ -448,7 +448,10 @@ current (when the window still shows that workspace; otherwise the user stays on
 the workspace they are in). A closed tab the user already reopened is not opened again. Web
 pages Firefox no longer holds in its recently closed list, and all of them when another tab of
 the window closed during the close, come back as new, unloaded tabs at the same address,
-without their back history or container, in the window that shows their workspace. Undo
+without their back history or container, in the window that shows their workspace. Two cases
+can still lose other pages: another tab of the window closing while those pages close, and,
+for a close at the 25 limit, tabs closed in the window between the close and Undo, which push
+its oldest entries out of Firefox's list. Undo
 covers only the latest close in each window, and it is lost if Bento's tools reload or the
 window closes; a second close or Undo waits for the one before it.
 With Show tabs open in other spaces on (Settings, Tab appearance; Off by default), a
