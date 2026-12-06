@@ -67,7 +67,8 @@ export interface TabListProps {
   onReorder?: (id: number, anchorId: number, before: boolean) => void;
 }
 
-const ROW_HEIGHT_FALLBACK = 32;
+// --bento-tab-row-slot-height until its probe resolves.
+const ROW_SLOT_FALLBACK = 32;
 // Motion that has to finish before a row or pane unmounts. Their durations live
 // in TabList.css and TabRow.css (Mux motion tokens); afterMotion reads them.
 const REMOVAL_MOTION = { properties: ['opacity', 'transform'] };
@@ -307,8 +308,8 @@ function TabListPane({
     maxScrollTop: number;
   } | null>(null);
   const scrollbarHideTimerRef = useRef<number | null>(null);
-  const [rowHeight, setRowHeight] = useState(ROW_HEIGHT_FALLBACK);
-  const [rowGap, setRowGap] = useState(0);
+  // Rows stack flush, so the slot is the row's whole pitch (bento-tokens.css).
+  const [rowSlotSize, setRowSlotSize] = useState(ROW_SLOT_FALLBACK);
   const [scrollMetrics, setScrollMetrics] = useState<ScrollMetrics>({
     scrollTop: 0,
     scrollHeight: 0,
@@ -316,7 +317,6 @@ function TabListPane({
   });
   const [scrollbarDragging, setScrollbarDragging] = useState(false);
   const [scrollbarScrolling, setScrollbarScrolling] = useState(false);
-  const rowSlotSize = rowHeight + rowGap;
   const queryTyped = hasSearchQuery(searchQuery);
   const searchParked = isSearchParked({ open: searchOpen, query: searchQuery });
   // Results replace the rows only in the expanded layout and while no collapse or expand runs:
@@ -393,31 +393,24 @@ function TabListPane({
 
   // Persistent probe + ResizeObserver. Vite injects CSS asynchronously in
   // dev, so a one-shot read can race the stylesheet and fall back. Watching
-  // live probes means we pick up the real row height and gap as soon as
-  // the vars resolve — and again if either changes (theme swap, HMR, etc.).
+  // a live probe means we pick up the real slot height as soon as the vars
+  // resolve — and again if it changes (theme swap, HMR, etc.).
   useEffect(() => {
     if (!parentRef.current) return;
-    const rowProbe = document.createElement('div');
-    rowProbe.style.cssText =
-      'position:absolute;visibility:hidden;pointer-events:none;width:0;height:var(--bento-tab-row-height);';
-    const gapProbe = document.createElement('div');
-    gapProbe.style.cssText =
-      'position:absolute;visibility:hidden;pointer-events:none;width:0;height:var(--bento-tab-list-row-gap);';
-    parentRef.current.append(rowProbe, gapProbe);
+    const slotProbe = document.createElement('div');
+    slotProbe.style.cssText =
+      'position:absolute;visibility:hidden;pointer-events:none;width:0;height:var(--bento-tab-row-slot-height);';
+    parentRef.current.append(slotProbe);
     const update = () => {
-      const nextRowHeight = rowProbe.getBoundingClientRect().height;
-      const nextRowGap = gapProbe.getBoundingClientRect().height;
-      if (nextRowHeight > 0) setRowHeight(nextRowHeight);
-      if (nextRowGap >= 0) setRowGap(nextRowGap);
+      const next = slotProbe.getBoundingClientRect().height;
+      if (next > 0) setRowSlotSize(next);
     };
     update();
     const ro = new ResizeObserver(update);
-    ro.observe(rowProbe);
-    ro.observe(gapProbe);
+    ro.observe(slotProbe);
     return () => {
       ro.disconnect();
-      rowProbe.remove();
-      gapProbe.remove();
+      slotProbe.remove();
     };
   }, []);
 
@@ -451,8 +444,7 @@ function TabListPane({
     }
     return count;
   }, [rows, tabsById]);
-  const topSurfaceHeight =
-    topSectionRowCount > 0 ? Math.max(0, topSectionRowCount * rowSlotSize - rowGap) : 0;
+  const topSurfaceHeight = topSectionRowCount * rowSlotSize;
   const hasTopSurface = topSurfaceHeight > 0;
   const pinnedRunLength = useMemo(() => {
     let count = 0;
@@ -565,17 +557,21 @@ function TabListPane({
     };
   }, []);
 
-  // Translate the pointer's y position into a drop slot (0..displayedIds.length).
-  // Reads the viewport's scrollable coords, divides by the measured row
-  // slot size, then rounds toward the nearest gap (top-half = insert above,
-  // bottom-half = insert below). Returns null if the geometry isn't ready
-  // or the pointer is outside the viewport bounds.
+  // The pointer's y in the viewport's coords, where row N spans
+  // [N * rowSlotSize, (N + 1) * rowSlotSize). The viewport's rect already
+  // carries the scroll offset and sits below the scroller's start padding.
+  const viewportY = useCallback((clientY: number): number | null => {
+    const el = viewportRef.current;
+    return el ? clientY - el.getBoundingClientRect().top : null;
+  }, []);
+
+  // Translate the pointer's y position into a drop slot (0..displayedIds.length):
+  // the nearest row boundary (top half = insert above, bottom half = insert
+  // below). Returns null if the geometry isn't ready.
   const computeDropSlot = useCallback(
     (clientY: number): number | null => {
-      const el = parentRef.current;
-      if (!el || rowSlotSize <= 0) return null;
-      const rect = el.getBoundingClientRect();
-      const relY = clientY - rect.top + el.scrollTop;
+      const relY = viewportY(clientY);
+      if (relY === null || rowSlotSize <= 0) return null;
       const len = rows.length;
       if (len === 0) return 0;
       let slot = Math.round(relY / rowSlotSize);
@@ -583,22 +579,17 @@ function TabListPane({
       if (slot > len) slot = len;
       return slot;
     },
-    [rowSlotSize, rows.length],
+    [rowSlotSize, rows.length, viewportY],
   );
 
   const computeHoverRowIndex = useCallback(
     (clientY: number): number | null => {
-      const el = parentRef.current;
-      if (!el || rowSlotSize <= 0 || rows.length === 0) return null;
-      const rect = el.getBoundingClientRect();
-      const relY = clientY - rect.top + el.scrollTop;
-      if (relY < 0) return null;
+      const relY = viewportY(clientY);
+      if (relY === null || relY < 0 || rowSlotSize <= 0) return null;
       const rowIndex = Math.floor(relY / rowSlotSize);
-      if (rowIndex < 0 || rowIndex >= rows.length) return null;
-      const offsetInSlot = relY - rowIndex * rowSlotSize;
-      return offsetInSlot <= rowHeight ? rowIndex : null;
+      return rowIndex < rows.length ? rowIndex : null;
     },
-    [rowHeight, rowSlotSize, rows.length],
+    [rowSlotSize, rows.length, viewportY],
   );
 
   const folderIdForSlot = useCallback(
@@ -804,7 +795,7 @@ function TabListPane({
   );
 
   const dragEnabled = onReorder !== undefined || workspaceId !== null;
-  const dropIndicatorY = dropSlot === null ? 0 : Math.max(0, dropSlot * rowSlotSize - rowGap / 2);
+  const dropIndicatorY = dropSlot === null ? 0 : dropSlot * rowSlotSize;
   const maxScrollTop = Math.max(0, scrollMetrics.scrollHeight - scrollMetrics.clientHeight);
   const hasScrollableOverflow = maxScrollTop > 1 && scrollMetrics.clientHeight > 0;
   const scrollbarThumbHeight = hasScrollableOverflow
@@ -1197,7 +1188,7 @@ function TabListPane({
                   <div
                     key={rowKey(row)}
                     className="bento-tab-list__row"
-                    style={{ transform: `translateY(${vi.start}px)`, height: `${rowHeight}px` }}
+                    style={{ transform: `translateY(${vi.start}px)`, height: `${rowSlotSize}px` }}
                   >
                     <FolderRow
                       folder={folder}
@@ -1220,7 +1211,7 @@ function TabListPane({
                 <div
                   key={rowKey(row)}
                   className="bento-tab-list__row"
-                  style={{ transform: `translateY(${vi.start}px)`, height: `${rowHeight}px` }}
+                  style={{ transform: `translateY(${vi.start}px)`, height: `${rowSlotSize}px` }}
                 >
                   <TabRow
                     id={id}

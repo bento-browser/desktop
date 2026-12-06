@@ -364,7 +364,7 @@
   /* ─── Collapsed sidebar — favicon-only ──────────────────────────
    * Keep the row slot identical to expanded mode, but make the visible
    * control square inside that slot. The virtualizer still measures
-   * --bento-tab-row-height, so collapse/expand does not move rows
+   * --bento-tab-row-slot-height, so collapse/expand does not move rows
    * vertically.
    *
    * Audio/actions snap via display:none — they're hover-state, not

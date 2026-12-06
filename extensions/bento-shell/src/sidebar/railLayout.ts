@@ -218,10 +218,13 @@ export function createRailTransitionDom(
     const viewport = find('viewport');
     const first = viewport?.querySelector(':scope > .bento-tab-list__row');
     if (!scroller || !viewport || !first) return [];
+    // Rows stack flush, so a row's slot is the pitch; the first visible slot
+    // starts below the scroller's start padding.
     const style = view?.getComputedStyle(scroller);
-    const gap = parseFloat(style?.paddingTop ?? '') || 0;
-    const pitch = first.getBoundingClientRect().height + gap;
-    const top = scroller.getBoundingClientRect().top + gap;
+    const padding = parseFloat(style?.paddingTop ?? '') || 0;
+    const pitch = first.getBoundingClientRect().height;
+    if (pitch <= 0) return [];
+    const top = scroller.getBoundingClientRect().top + padding;
     const rows: StaggeredRow[] = [];
     for (const row of Array.from(viewport.children)) {
       if (!(row instanceof HTMLElement) || !row.classList.contains('bento-tab-list__row')) continue;

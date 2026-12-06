@@ -171,7 +171,11 @@ Tab and folder rows paint their own hover fill, instantly on enter and leave: a
 `background-image` layer of `--bento-surface-hover` over the row's
 `background-color`, so a status or selected tint stays under it and hover
 changes no transitioned property (see
-[workspaces.md](technical/workspaces.md)). A tab row's hover actions are Mux
+[workspaces.md](technical/workspaces.md)). List rows stack flush: a row fills its
+virtual slot, `--bento-tab-row-slot-height` (`--bento-tab-row-height` plus
+`--bento-tab-row-padding-block` above and below, 0 today), so adjacent rows' hover
+fills meet with no gap. Space between rows belongs in that padding token, never in a
+gap or margin between rows. A tab row's hover actions are Mux
 `sm` ghost `IconButton`s over the title and paint no backstop: the title is
 masked out under them. The actions' `opacity` and the title's `mask-image` are
 not transitioned, and every `.muxui-icon-button` in a tab row sets

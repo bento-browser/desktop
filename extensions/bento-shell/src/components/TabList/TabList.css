@@ -7,7 +7,10 @@
  * steady state only the incoming pane is rendered. */
 @layer bento.components {
   .bento-tab-list {
-    --bento-tab-list-row-gap: var(--bento-sidebar-section-gap, var(--space-4xs));
+    /* The sidebar's section gap: above the first row, between the New and Search
+       buttons and around the search field and its results. Not between list rows,
+       which stack flush (--bento-tab-row-slot-height in bento-tokens.css). */
+    --bento-tab-list-section-gap: var(--bento-sidebar-section-gap, var(--space-4xs));
 
     display: flex;
     flex: 1;
@@ -62,15 +65,14 @@
        gutter held the scrollbar's width (11px) back from the rows even with nothing to scroll. */
     scrollbar-gutter: auto;
     scrollbar-width: thin;
-    padding-block-start: var(--bento-tab-list-row-gap);
+    padding-block-start: var(--bento-tab-list-section-gap);
     padding-inline: var(--space-3xs);
   }
 
-  /* The rail's action area holds two squares, New and Search (a slot is a row and a gap),
-     so the list starts one slot lower than it did with New alone. */
+  /* The rail's action area holds two squares, New and Search, one section gap apart. */
   html[data-bento-collapsed='true'] .bento-tab-list-pane {
     --bento-tab-list-actions-height: calc(
-      var(--bento-tab-row-height) * 2 + var(--bento-tab-list-row-gap)
+      var(--bento-tab-row-height) * 2 + var(--bento-tab-list-section-gap)
     );
   }
 
@@ -86,7 +88,7 @@
   }
 
   html[data-bento-collapsed='true'] .bento-tab-list-pane__scroller {
-    padding-block-start: var(--bento-tab-list-row-gap);
+    padding-block-start: var(--bento-tab-list-section-gap);
     padding-inline: var(--bento-sidebar-collapsed-inline-padding);
     scrollbar-gutter: auto;
     scrollbar-width: none;
@@ -197,8 +199,11 @@
     transition: transform var(--muxui-semantic-motion-reveal-transition);
   }
 
+  /* Centred both ways: the square sits in the middle of its slot, which is taller
+     than the square when --bento-tab-row-padding-block is set. */
   html[data-bento-collapsed='true'] .bento-tab-list__row {
     display: flex;
+    align-items: center;
     justify-content: center;
   }
 
@@ -229,7 +234,9 @@
 
   .bento-tab-list__action-highlight[data-target='new'] {
     left: 0;
-    width: calc(100% - var(--bento-tab-list-search-trigger-width) - var(--bento-tab-list-row-gap));
+    width: calc(
+      100% - var(--bento-tab-list-search-trigger-width) - var(--bento-tab-list-section-gap)
+    );
   }
 
   .bento-tab-list__action-highlight[data-target='search'] {
@@ -244,7 +251,7 @@
   }
 
   html[data-bento-collapsed='true'] .bento-tab-list__action-highlight[data-target='search'] {
-    top: calc(var(--bento-tab-row-height) + var(--bento-tab-list-row-gap));
+    top: calc(var(--bento-tab-row-height) + var(--bento-tab-list-section-gap));
   }
 
   .bento-tab-list__action-highlight[data-visible] {
@@ -288,8 +295,8 @@
   }
 
   /* Drop indicator: a 2px horizontal bar painted between rows during a
-     reorder drag. translateY positions it at the gap between slot N-1
-     and slot N. Workspace accent so the cue matches the active
+     reorder drag. translateY positions it on the boundary between slot
+     N-1 and slot N (rows stack flush), and the -1px margin centres it there. Workspace accent so the cue matches the active
      workspace's identity. */
   .bento-tab-list__drop-indicator {
     position: absolute;
@@ -415,7 +422,7 @@
   min-width: 0;
   max-width: 100%;
   height: 100%;
-  gap: var(--bento-tab-list-row-gap);
+  gap: var(--bento-tab-list-section-gap);
 }
 
 /* The rail has no peek: its Search square stays a square. */
@@ -534,7 +541,7 @@ html:not([data-bento-collapsed='true'])
   z-index: 3;
   display: flex;
   flex-direction: column;
-  gap: var(--bento-tab-list-row-gap);
+  gap: var(--bento-tab-list-section-gap);
   visibility: visible;
   transition: none;
 }
@@ -661,12 +668,12 @@ html:not([data-bento-collapsed='true'])
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: var(--bento-tab-list-row-gap);
+  gap: var(--bento-tab-list-section-gap);
   /* The room from below the search field to the pane's bottom edge (the pane clips
      anything past it). The pane's top padding, the field row and the gap are what sits
      above the results. The end padding that clears the floating cards is set inline. */
   max-height: calc(
-    100cqh - var(--space-3xs) - var(--bento-tab-row-height) - var(--bento-tab-list-row-gap)
+    100cqh - var(--space-3xs) - var(--bento-tab-row-height) - var(--bento-tab-list-section-gap)
   );
   overflow-y: auto;
 }

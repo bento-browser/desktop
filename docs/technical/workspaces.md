@@ -341,6 +341,25 @@ row's icon buttons (hover actions and the audio control) set `transition: none`,
 so Mux's `interaction` fade does not delay their own hover fill. No script is
 involved: hover is CSS `:hover` on the row.
 
+List rows stack flush, with no gap, so the pointer moves from one row's hover straight
+into the next and never crosses a strip that belongs to no row. The virtualizer's pitch
+is one row slot, `--bento-tab-row-slot-height` (`bento-tokens.css`): the row height plus
+`--bento-tab-row-padding-block` above and below, 0 today. `TabListPane` measures the
+slot with one live probe; each virtual row wrapper is one slot tall and the tab or folder
+row fills it, so its hover and active fill cover the whole slot. Setting
+`--bento-tab-row-padding-block` to `calc(var(--space-4xs) / 2)` gives each row the former
+0.325rem between-rows gap back as padding, at the same pitch as before, with no script
+change; the rail squares stay `--bento-tab-row-height` and centre in the taller slot. The
+other spacing in the list (the scroller's start padding, New to Search, the search field
+and its result cards) is the sidebar section gap, `--bento-tab-list-section-gap` in
+`TabList.css`. Drag hit-testing reads the pointer against the viewport's rect (it carries
+the scroll offset and sits below the scroller's start padding): the drop slot is the
+nearest row boundary, the hovered row is `floor(y / slot)`, so the whole of a folder row
+is its drop target and inserting above a folder is the lower half of the row above it.
+The drop indicator sits on the boundary (`slot * pitch`), the pinned band is
+`count * pitch` tall, and the rail choreography's row index (`readRows` in
+`railLayout.ts`) divides by the row wrapper's height alone.
+
 The New and Search buttons of the action bar (`.bento-tab-list__new-actions`)
 get a sliding highlight with the same fill, which never leaves the bar.
 `useHoverHighlight.ts` holds its engine (`useActionHoverHighlight`, a target
@@ -1473,6 +1492,13 @@ workspaces.
   workspace" rows; a regular window next to it is unchanged.
 
 ## Workspace pitfalls
+
+- Do not count a gap into the list's row pitch. Rows stack flush; their only spacing is
+  `--bento-tab-row-padding-block`, inside the slot. `readRows` (`railLayout.ts`) once took
+  the scroller's start padding as the row gap and stretched the pitch by it, which shifts the
+  rail stagger index by one row from the fifth row once rows are flush; drag
+  hit-testing measured from the scroller rect, which put every drop boundary one start
+  padding (about 5 px) above the row edge.
 
 - Do not remove the native sidebar menu's popup on `popuphidden`. A native menu's `command`
   and `popuphidden` arrive in no guaranteed order, so the removal can drop the command of the
