@@ -1,7 +1,9 @@
 // What the view says when a file action of the "..." menu ends (export, import, back up, restore),
 // shown on the toast surface without an Undo. A list of backups says nothing (it fills the Restore
 // submenu), and `busy` means another file dialog of this window is still open, so it says nothing
-// either; nor does a restore file that was picked, which a question follows. The failure texts are
+// either, except for a confirmed restore, which is busy only while another restore runs and must
+// not look as if it went through; nor does a restore file that was picked, which a question
+// follows. The failure texts are
 // the Library's, but for a file that is not a bookmarks backup. Pure.
 
 import type { BookmarksFileResult } from '@shared/protocol';
@@ -23,8 +25,13 @@ const NAMES: Record<NoticeOperation, { done: string; detail: string; noun: strin
 
 export function fileNotice(result: BookmarksFileResult): FileNotice | null {
   if (result.operation === 'listBackups') return null;
-  if (result.outcome === 'busy' || result.outcome === 'picked') return null;
+  if (result.outcome === 'picked') return null;
   const names = NAMES[result.operation];
+  if (result.outcome === 'busy') {
+    return result.operation === 'restoreBackup'
+      ? { title: 'Restore failed', label: 'Another restore is running; nothing was changed' }
+      : null;
+  }
   switch (result.outcome) {
     case 'done':
       return { title: names.done, label: names.detail };

@@ -25,6 +25,11 @@ describe('the toast a file action ends with', () => {
   it('says nothing for a list of backups, a picked restore file or a dialog still open', () => {
     expect(fileNotice({ requestId: 'a', operation: 'listBackups', outcome: 'done', backups: [] })).toBeNull();
     expect(fileNotice({ requestId: 'a', operation: 'backup', outcome: 'busy' })).toBeNull();
+    // A confirmed restore refused because another runs says so.
+    expect(fileNotice({ requestId: 'a', operation: 'restoreBackup', outcome: 'busy' })).toEqual({
+      title: 'Restore failed',
+      label: 'Another restore is running; nothing was changed',
+    });
     const file = { name: 'old.json', token: 'file-1' };
     expect(fileNotice({ requestId: 'a', operation: 'chooseRestoreFile', outcome: 'picked', file }))
       .toBeNull();

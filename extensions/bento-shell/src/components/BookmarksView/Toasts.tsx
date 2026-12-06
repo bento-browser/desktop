@@ -74,7 +74,7 @@ function ToastItem({ toast, onRemove }: { toast: Toast; onRemove: (id: number) =
       }}
     >
       <div className="bento-bookmarks__toast-text">
-        <Text variant="label" size="sm">
+        <Text variant="label" size="sm" truncate>
           {toast.title}
         </Text>
         <Text variant="body" size="sm" color="muted" truncate={!toast.wrap}>

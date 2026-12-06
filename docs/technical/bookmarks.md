@@ -1041,7 +1041,7 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
     onto itself: nothing is sent and nothing flickers. Drag with several items selected (Shift-click
     a range).
 14. **Bento window**: delete a folder that holds tagged bookmarks (select it, Delete), then press
-    Undo within 10 s. The folder returns at the same position with its bookmarks; the inspector's
+    Cmd+Z (the toast names the folder and says Cmd+Z undoes it; it has no Undo button). The folder returns at the same position with its bookmarks; the inspector's
     Added dates are unchanged; **Library window** shows the same tags and keywords. Delete it again,
     then in the **Library window** press Cmd+Z: the folder returns; Cmd+Shift+Z removes it again.
     In the **Bento window** rename a bookmark, then press Cmd+Z in the **Library window**: the old
@@ -1051,7 +1051,7 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
     Keywords and URL changes: in the **Browser Toolbox Console** paste
     `await PlacesUtils.keywords.insert({ keyword: 'pd', url: 'https://example.com/one', postData: 'q=%s' })`.
     **Bento window**: the bookmark's `keywords` (Browser Toolbox, `browser.bentoPlaces.getTree()` in
-    the bento-tools context) lists `lib2` and `pd`. Delete "Lib one" and press Undo. **Browser
+    the bento-tools context) lists `lib2` and `pd`. Delete "Lib one" and press Cmd+Z. **Browser
     Toolbox Console**: paste `(await PlacesUtils.keywords.fetch('pd')).postData`; it prints
     `"q=%s"`. **Bento window**: change "Lib one"'s address in the inspector to
     `https://example.com/pd`; the inspector still shows a keyword, the one the Library's properties
