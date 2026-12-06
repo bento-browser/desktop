@@ -115,6 +115,8 @@ const FAMILY_BY_EVENT: Partial<Record<Event['type'], ToolsFamily>> = {
   'tabFolders/changed': 'tabFolders',
   'savedPanels/snapshot': 'savedPanels',
   'bookmarks/snapshot': 'bookmarks',
+  'bookmarks/changed': 'bookmarks',
+  'bookmarks/favicons': 'bookmarks',
   'privacy/snapshot': 'privacy',
   'searchEngines/snapshot': 'searchEngines',
   'addrbar/results': 'addrbar',

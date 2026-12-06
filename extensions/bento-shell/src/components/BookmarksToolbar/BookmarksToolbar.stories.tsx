@@ -38,7 +38,7 @@ function Row({ width, children }: { width: number; children: ReactNode }) {
         borderRadius: 'var(--muxui-reference-dimension-radius-l)',
         background: 'var(--bento-bookmarks-toolbar-fill)',
         // The shell documents set the text colour on <body> (theme/document-base.css).
-        color: 'var(--neutral-90)',
+        color: 'var(--muxui-semantic-color-neutral-90)',
       }}
     >
       {children}

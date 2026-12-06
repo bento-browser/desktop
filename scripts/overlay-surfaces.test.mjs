@@ -2824,7 +2824,7 @@ test('Esc is the document\'s while its frame has focus; chrome takes it for a wa
 });
 
 test('an outside click cancels a popup open that still waits for its document, and takes no focus', () => {
-  const world = makeWorld();
+  const world = makeWorld({ bookmarksEnabled: true });
   const sidebar = world.registry.get('bento-shell-frame');
   world.titleChanged('bento-shell-frame', titleOf(POPUP_OPEN, EDIT));
   assert.equal(world.overlays.hasPendingOpen('bookmarks-popup'), true);
@@ -3137,7 +3137,7 @@ test('Esc ends a Cmd+D still waiting for the sidebar star, and no popup follows'
 test('an outside click ends a Cmd+D still waiting for the sidebar star: neither its answer nor the timeout opens the popup', () => {
   for (const settle of ['answer', 'timeout']) {
     // A cold window: the popup document has not been created yet.
-    const world = warmWorld();
+    const world = warmWorld({ bookmarksEnabled: true });
     world.registry.get('bento-shell-frame').rect = { left: 10, top: 40, width: 300, height: 800 };
     const sidebar = world.registry.get('bento-shell-frame');
     world.patchBookmarkPageCommand();
@@ -3159,7 +3159,7 @@ test('an outside click ends a Cmd+D still waiting for the sidebar star: neither 
   }
 
   // Without the click the same Cmd+D opens one popup.
-  const plainWorld = warmWorld();
+  const plainWorld = warmWorld({ bookmarksEnabled: true });
   plainWorld.registry.get('bento-shell-frame').rect = { left: 10, top: 40, width: 300, height: 800 };
   plainWorld.patchBookmarkPageCommand();
   plainWorld.placesCommandHook.bookmarkPage();
