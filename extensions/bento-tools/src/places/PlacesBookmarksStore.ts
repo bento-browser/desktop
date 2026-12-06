@@ -187,11 +187,9 @@ export class PlacesBookmarksStore {
   #clipboard: BookmarksClipboard = NO_CLIPBOARD;
   /** The history of bookmarked URLs that have any, by URL. */
   readonly #visits = new Map<string, BookmarkVisit>();
-  /** Visits Places reported while the tree was being read, latest per URL: newer than the read's
-   * visits query, so they are applied after it. */
+  /** Visits Places reported during the current pass of a tree read, latest per URL: newer than
+   * the pass's visits query, so they are applied after it. */
   readonly #visitsDuringRead = new Map<string, BookmarkVisit>();
-  /** History was removed while the tree was being read: its visits are read again after it. */
-  #revisitAfterRead = false;
   #listening = false;
 
   /** The read of the whole tree that is running, if any. */
@@ -614,7 +612,8 @@ export class PlacesBookmarksStore {
           return this.#refuse('paste', 'not a folder');
         }
         const result = await browser.bentoPlaces.paste(parentGuid, index ?? -1);
-        if (result.cut) this.#setClipboard({ ...this.#clipboard, cut: [] });
+        // A cut that moved nothing is still on the clipboard, still dimmed.
+        if (result.cut && result.guids.length) this.#setClipboard({ ...this.#clipboard, cut: [] });
         await this.#refreshClipboard();
         if (requestId) {
           this.#announceCreated({
@@ -862,13 +861,13 @@ export class PlacesBookmarksStore {
 
   async #readTree(announce: boolean): Promise<void> {
     const loaded = this.#status === 'ready';
-    this.#visitsDuringRead.clear();
-    this.#revisitAfterRead = false;
     try {
       // Listen first, so nothing between the read and the first event is missed.
       this.#listen();
       for (let pass = 1; ; pass++) {
         this.#staleRead = false;
+        // A pass's visits query sees every visit reported before it starts.
+        this.#visitsDuringRead.clear();
         // The visits are one more query on Places' read connection, beside the tree's.
         const [tree, tags, visits, undo] = await Promise.all([
           browser.bentoPlaces.getTree(),
@@ -911,10 +910,6 @@ export class PlacesBookmarksStore {
       this.#dropPending();
       if (announce) this.#emit({ type: 'bookmarks/snapshot', snapshot: this.snapshot() });
       if (this.#created.length) this.#scheduleFlush();
-      if (this.#revisitAfterRead) {
-        this.#revisitAfterRead = false;
-        this.#refetchVisits();
-      }
     } catch (err) {
       console.error('[bento-tools] PlacesBookmarksStore: reading the bookmarks failed:', err);
       // A failed re-read keeps the last tree; a failed first read leaves nothing to show.
@@ -1203,8 +1198,9 @@ export class PlacesBookmarksStore {
   /** Reads the visits of one bookmarked URL again, or of all of them without `url` (history was
    * cleared or pages were removed). */
   #refetchVisits(url?: string): void {
+    // History removed during a read: the read goes another pass, with a new visits query.
     if (this.#reading) {
-      this.#revisitAfterRead = true;
+      this.#staleRead = true;
       return;
     }
     if (this.#status !== 'ready') return;

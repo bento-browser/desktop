@@ -4479,7 +4479,7 @@ export const MEMBERS = [
     how: 'queries',
     probe: 'E',
     sites: [`${BENTO_PLACES}#TAG_QUERIES_SQL`, `${BENTO_PLACES}#queryRetags`],
-    use: "RenameTag points the saved searches (place: queries) naming the old tag at the new one, but only those naming its exact spelling, and a change of case is a retitle that edits none. bento-places finds them with RenameTag's own query (the place: url_hash range, url LIKE '%tag=%'), reads the tag parameters from the URL's pathname with URLSearchParams as RenameTag does, and points every one naming the tag in any case at the new name (EditUrl, and EditTitle for one titled with the tag) in the same step, before RenameTag, which then finds none.",
+    use: "RenameTag points the saved searches (place: queries) naming the old tag at the new one, but only those naming its exact spelling, and a change of case is a retitle that edits none. bento-places finds them with RenameTag's own query (the place: url_hash range, url LIKE '%tag=%'), reads the tag parameters from the query (by hand: the experiment's global has no URLSearchParams; %XX decoded as Places' query parser (NS_UnescapeURL) decodes it, and the new name written with encodeURIComponent, where RenameTag writes a space as +, which that parser keeps), and points every one naming the tag in any case at the new name (EditUrl, and EditTitle for one titled with the tag) in the same step, before RenameTag, which then finds none.",
     at: [
       FF.placesTransactions,
       'WHERE url_hash BETWEEN hash\\("place", "prefix_lo"\\)\\s+AND hash\\("place", "prefix_hi"\\)\\s+AND url LIKE :tagQuery[\\s\\S]*?let urlParams = new URLSearchParams\\(url\\.pathname\\);',

@@ -1045,6 +1045,29 @@ describe('visits and Mobile Bookmarks', () => {
     ]);
   });
 
+  it('reads the visits again when history is removed while the tree is being read', async () => {
+    const fake = installFakePlaces();
+    fake.state.visits = [{ url: 'https://alpha.test/', visitCount: 2, lastVisitDate: 5 }];
+    const { getTree, getVisits } = fake.bentoPlaces;
+    let finishTree = () => {};
+    getTree.mockImplementationOnce(async () => {
+      const tree = await getTree.getMockImplementation()!();
+      await new Promise<void>((resolve) => (finishTree = resolve));
+      return tree;
+    });
+    const store = new PlacesBookmarksStore({ savedPanelsFolderGuid: () => null });
+    const loading = store.init();
+    await vi.advanceTimersByTimeAsync(0);
+
+    fake.state.visits = [];
+    fake.placesChanged.fire({ kind: 'visitsChanged' });
+    finishTree();
+    await loading;
+
+    expect(getVisits).toHaveBeenCalledTimes(2);
+    expect(store.snapshot().visits).toEqual([]);
+  });
+
   it('shows Mobile Bookmarks when Sync sets the pref', async () => {
     const { store, deltas, placesChanged } = await setup();
 
@@ -1257,6 +1280,11 @@ describe('clipboard', () => {
     expect(bentoPlaces.copy.mock.calls).toEqual([[[GAMMA, DESIGN], true]]);
     expect((await deltas()).at(-1)?.clipboard).toEqual({ canPaste: true, cut: [GAMMA, DESIGN] });
 
+    // A paste that moved nothing leaves the cut where it is.
+    bentoPlaces.paste.mockResolvedValueOnce({ guids: [], invalid: [], cut: true, undoId: null });
+    await store.paste({ parentGuid: unfiled, index: null });
+    expect(store.snapshot().clipboard.cut).toEqual([GAMMA, DESIGN]);
+
     bentoPlaces.paste.mockResolvedValueOnce({
       guids: [GAMMA, DESIGN],
       invalid: [],
@@ -1264,7 +1292,10 @@ describe('clipboard', () => {
       undoId: null,
     });
     await store.paste({ parentGuid: unfiled, index: null, requestId: 'pasteReq0001' });
-    expect(bentoPlaces.paste.mock.calls).toEqual([[unfiled, -1]]);
+    expect(bentoPlaces.paste.mock.calls).toEqual([
+      [unfiled, -1],
+      [unfiled, -1],
+    ]);
     const change = (await deltas()).find((each) => each.created);
     expect(change?.created).toEqual([{ requestId: 'pasteReq0001', guids: [GAMMA, DESIGN] }]);
     expect(store.snapshot().clipboard.cut).toEqual([]);

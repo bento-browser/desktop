@@ -719,7 +719,9 @@ press cancels the waiting open and its click asks again, so one popup appears.
   that had it, or to the selected tab if that changed, unless an overlay above is on screen). A
   close that names an older `popupId` is dropped. `BENTO_OPEN_BOOKMARKS_<ts>` from the popup
   frame (Open in Bookmarks) hides the popup, then opens the view; `showBookmarksView` also hides
-  the popup itself, so `Cmd+Shift+O` closes it.
+  the popup itself, so `Cmd+Shift+O` closes it. `BENTO_OPEN_CONFIRM` from the popup frame opens
+  the window's confirmation layer (`showConfirm`): a folder menu's Open all in panels at
+  Firefox's warning count asks once tools has counted, by then after the menu closed.
 - **Chrome-initiated close.** `attachBookmarkPopupListeners` closes it, without moving the
   focus, on `TabSelect`, `DOMWillOpenModalDialog`, `dialogopen`, the window's own `resize`, and
   a change of the root attributes `bento-sidebar-push`, `bento-sidebar-rail` and

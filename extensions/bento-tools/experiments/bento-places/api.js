@@ -469,7 +469,9 @@
   // every keyword of the URL (removing a URL's last bookmark removes them all, and the tree the
   // undo rebuilds from carries only the first). Each record lives as long as the removal's undo
   // step: every undo of it (after any number of redos) puts the same things back, and the record
-  // goes once the step has left the history and been collected.
+  // goes once the step has left the history and been collected. It is used only while its step is
+  // the one being undone (the top undo or redo entry), so a later removal of the same bookmark,
+  // Bento's or the Library's, never gets an older removal's keywords.
   const removedExtras = new Map();
   const stepGone = new FinalizationRegistry(({ guids, step }) => {
     for (const guid of guids) {
@@ -477,26 +479,37 @@
     }
   });
 
-  // The extras of every bookmark in a removed subtree, by GUID.
+  // The extras of every bookmark in a removed subtree by GUID, null for one with none.
   async function extrasOf(item, into) {
     const pending = [item];
     for (let next = pending.pop(); next; next = pending.pop()) {
-      if (next.uri && (next.charset || next.keyword)) {
-        const extras = { url: next.uri };
-        if (next.charset) extras.charset = next.charset;
-        if (next.keyword) extras.keywords = await keywordsOf(next.uri);
+      if (next.uri) {
+        let extras = null;
+        if (next.charset || next.keyword) {
+          extras = { url: next.uri };
+          if (next.charset) extras.charset = next.charset;
+          if (next.keyword) extras.keywords = await keywordsOf(next.uri);
+        }
         into.set(next.guid, extras);
       }
       pending.push(...(next.children ?? []));
     }
   }
 
-  // Keeps the extras for the undo step `entry` (an undo history entry).
+  // Keeps the extras for the undo step `entry` (an undo history entry), and drops what an
+  // earlier removal kept for the same bookmarks.
   function rememberRemoved(entry, extras) {
-    if (!extras.size) return;
-    const step = {};
-    for (const [guid, value] of extras) removedExtras.set(guid, { ...value, step });
-    stepGone.register(entry, { guids: [...extras.keys()], step });
+    const step = { entry: new WeakRef(entry) };
+    const kept = [];
+    for (const [guid, value] of extras) {
+      if (!value) {
+        removedExtras.delete(guid);
+        continue;
+      }
+      removedExtras.set(guid, { ...value, step });
+      kept.push(guid);
+    }
+    if (kept.length) stepGone.register(entry, { guids: kept, step });
   }
 
   // Runs one write and names the undo step it added, read straight after the transaction: null
@@ -549,24 +562,31 @@
     return tags.map((tag) => byKey.get(lower(tag)) ?? tag);
   }
 
-  // A place: query with every `tag` parameter that names `oldTag` in any case set to `tag`, or
-  // null when it names none.
-  function retaggedQuery(href, oldTag, tag) {
-    let url;
+  // A query parameter's value as Places' query parser reads it (NS_UnescapeURL: %XX only).
+  function decodedParam(value) {
     try {
-      url = new URL(href);
+      return decodeURIComponent(value);
     } catch {
-      return null;
+      return value;
     }
-    if (url.protocol !== 'place:') return null;
-    const params = new URLSearchParams(url.pathname);
+  }
+
+  // A place: query with every `tag` parameter that names `oldTag` in any case set to `tag`, or
+  // null when it names none. The other parameters keep their text. Parsed by hand: the
+  // experiment's global has URL (ext-toolkit.js) but no URLSearchParams.
+  function retaggedQuery(href, oldTag, tag) {
+    if (typeof href !== 'string' || !href.startsWith('place:')) return null;
     const key = lower(oldTag);
-    if (!params.getAll('tag').some((name) => lower(name) === key)) return null;
-    const next = new URLSearchParams();
-    for (const [name, value] of params) {
-      next.append(name, name === 'tag' && lower(value) === key ? tag : value);
-    }
-    return `place:${next}`;
+    let changed = false;
+    const params = href.slice('place:'.length).split('&').map((param) => {
+      const at = param.indexOf('=');
+      if (param.slice(0, at) !== 'tag' || lower(decodedParam(param.slice(at + 1))) !== key) {
+        return param;
+      }
+      changed = true;
+      return `tag=${encodeURIComponent(tag)}`;
+    });
+    return changed ? `place:${params.join('&')}` : null;
   }
 
   // The edits that point every saved search naming `oldTag` (in any case) at `tag`, retitling one
@@ -778,6 +798,8 @@
     const { PlacesUtils } = lazy;
     const remembered = removedExtras.get(guid);
     if (remembered?.url !== url) return;
+    const step = remembered.step.entry.deref();
+    if (!step || (step !== PT().topUndoEntry && step !== PT().topRedoEntry)) return;
     if (remembered.charset && !(await charsetOf(url))) {
       await PlacesUtils.history.update({
         url,

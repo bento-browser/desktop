@@ -198,7 +198,9 @@ URL's other keyword). This covers an undo from the Library as well, but only for
 made. The record lives as long as the removal's undo step: it is kept after an undo (a redo removes
 the keywords again, and the next undo needs them), registered with a `FinalizationRegistry` on the
 history entry so it goes once the step has left the history and been collected, and cleared by a
-restore.
+restore. It is used only while its step is the top undo or redo entry (the step being undone), and
+a later removal of the same bookmark replaces it, so a removal made in the Library, or a second
+removal after the keywords changed, never gets an older removal's keywords back.
 
 ### Tools store and mirror
 
@@ -298,9 +300,9 @@ private-window check; `FaviconCache.ts` and `urls.ts` are small helpers.
   themselves with the `bookmarks-restore-*` topics. A Library "Sort by name" arrives as one `onMoved`
   per child, so it is a burst only for a folder of more than 50 children. The undo or redo of a
   large step (a folder of more than 50 nodes) is a burst too.
-- **Visits.** Visits Places reports while the tree is being read are kept (the latest per URL) and
-  applied after the read's visits, which they are newer than; a `visitsChanged` during the read
-  reads the visits again after it.
+- **Visits.** Visits Places reports during a pass of a full read are kept (the latest per URL) and
+  applied after that pass's visits query, which they are newer than; a `visitsChanged` during the
+  read makes it go another pass, with a new query.
   Kept per URL in the store (`visits` in snapshots and deltas, replacing an entry; one
   with no count and no date is dropped). A `visit` change is applied when the URL has a bookmark;
   `visitsChanged` reads the visits of that URL, or of all of them, again; an `added` bookmark
@@ -921,7 +923,8 @@ Contract in `bridge/bookmarkPopup.ts`; the chrome side is in
   frame-local anchor and a request of kind `edit { tabId, url, title }`, `folder { guid }` or
   `overflow { guids }`; chrome validates the kind, the GUID shape and the anchor),
   `BENTO_BOOKMARK_POPUP_CLOSE:` (popup frame), `BENTO_OPEN_BOOKMARKS_<ts>` (popup and toolbar,
-  Open in Bookmarks) and `BENTO_BOOKMARKED_TABS:` (sidebar).
+  Open in Bookmarks), `BENTO_OPEN_CONFIRM` (popup frame, the open-many question of a folder
+  menu, through `requestConfirm`) and `BENTO_BOOKMARKED_TABS:` (sidebar).
 - **Chrome to documents.** `ui/bookmarkPopup/open` on `bento-shell-bus` (document-local, window
   stamped, anchor in host coordinates), and the sidebar-address bus message
   `bookmark-popup-request` for `Cmd/Ctrl+D` and the other `PlacesCommandHook.bookmarkPage` entries.
@@ -983,6 +986,8 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
     view open: within about half a second of the import finishing the tree, counts and tags update
     once, and no row is missing. Then Import and Backup, Restore, Choose File..., pick a text file
     renamed `.json`: Firefox reports the error and the view keeps showing the tree Places holds.
+    (The Library has no check of its own: a valid JSON file that is not a backup, such as a
+    `package.json`, erases every bookmark there. Bento's Restore refuses it, step 28.)
 12. **Bento window**: default folder agreement. Press the star on `https://example.org`: the star
     fills, the popover shows "Saving to Bookmarks Toolbar", then the form ("Saved to Bookmarks
     Toolbar"). Set Folder to "Lib folder" and press Done. Open Settings and turn the manager Off, then
@@ -1038,7 +1043,9 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
     the view reopens in List. Switch back to Grid.
 22. **Bento window**, toolbar and popover: press `Cmd+Shift+B`. The strip grows under the top bar
     while the panels shrink in one motion; the sidebar does not move. It shows the Bookmarks
-    Toolbar folder: bookmarks as buttons, folders as menus (Open all in panels, Open in Bookmarks),
+    Toolbar folder: bookmarks as buttons, folders as menus (Open all in panels, Open in Bookmarks;
+    with `browser.tabs.maxOpenBeforeWarn` set to 3 in about:config, Open all in panels on a folder
+    of exactly three bookmarks shows the window's confirmation first, and Open opens them),
     a separator (Library: right-click, New Separator) as a hairline, and a "Bookmarks" button that
     opens the view. Narrow the window until the overflow button appears. A bookmark added to the
     folder in the Library appears at once. Create a saved search in the Library (a `place:` item):
@@ -1062,7 +1069,9 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
     bookmark in the Library and press Cmd+V in the view with one bookmark selected: the copy lands
     before it and is selected. Cut a folder with Cmd+X: it dims in the content and the tree; paste
     it in another folder: it moves and is no longer dimmed; Cmd+V again pastes nothing. Cut, then
-    copy text in another app and come back: the dimming is gone. Copy two lines of addresses in a
+    copy text in another app and come back: the dimming is gone. Cut a bookmark, start pasting it
+    and copy text in another app before it lands: that text is still on the clipboard. Copy two
+    lines of addresses in a
     text editor and paste in the view: two bookmarks. Copy "not a url" and paste: a toast lists it.
     Press Cmd+C in the search field and an inspector field: the text is copied, not the bookmarks.
     Right-click a tag: no Paste. Sort by Name, select a bookmark and paste: it appends.
@@ -1070,21 +1079,26 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
     the Library's, over this window; Save, then Cancel on a second try: "Bookmarks exported", then
     "Export cancelled"), Import bookmarks from HTML... with that file (the tree reloads, a toast
     says imported), Back up..., then Restore: the submenu lists the automatic backups by date;
-    choose one: the question "Replace all bookmarks?" appears and Cancel changes nothing; choose it
-    again and Replace all: the tree is replaced. Restore > Choose file... with a `.txt` file:
-    "Restore failed", "Unsupported file type". Import from another browser...: the view closes and
+    choose one: the question "Replace all bookmarks?" names its date, opens with Cancel focused, and
+    Enter or Cancel changes nothing; choose it again and Replace all: the tree is replaced. Restore
+    > Choose file... with a `.txt` file: "Restore failed", "Unsupported file type"; with a
+    `package.json`: "Restore failed", "The file is not a bookmarks backup", and every bookmark and
+    Undo are still there; with the file Back up... wrote: the question names the file. With a
+    second window in front, start Back up... from the view in the back window: the dialog opens
+    over the back window. Give an address two keywords with different POST data, back up, remove
+    the second keyword, restore the backup: both keywords are back. Import from another browser...: the view closes and
     Firefox's import wizard shows in a tab; check it lays out in Bento's preferences page.
 29. **Bento window**: middle-click a bookmark: a tab opens behind the view, which stays open with the
     focus where it was. Switch the list's columns, quit and relaunch: the columns hold.
 30. **Bento window**, keys and focus: select a bookmark, drag over its Added date in the inspector and
     press Cmd+C: the date text is copied (paste it in the search field), not the bookmark. Click
-    plain text in the inspector so nothing is selected and press Cmd+V with an empty clipboard:
-    nothing happens. In the tree, arrow down to a folder that is not shown and press Cmd+V with a
+    plain text in the inspector so nothing is selected and press Cmd+V, with an empty clipboard and
+    with a bookmark copied: nothing happens (paste needs the focus in the tree or the list). In the tree, arrow down to a folder that is not shown and press Cmd+V with a
     bookmark copied: that folder opens and the copy is in it.
-31. **Bento window**, questions: open "...", Restore, an automatic backup: the question's Replace
-    all button has the focus (a screen reader announces the question); press Esc: the question goes
+31. **Bento window**, questions: open "...", Restore, an automatic backup: the question's Cancel
+    button has the focus (a screen reader announces the question); press Esc: the question goes
     and the view stays. Rename a tag to another tag's name with Enter, then Cancel: the focus is on
-    the tag's row in the tree. Open a folder with more bookmarks than the warning count and choose
+    the tag's row in the tree. Open a folder with exactly the warning count of bookmarks and choose
     Open all in tabs: the question names the folder; click another folder: the question goes.
 32. **Bento window**, folder picker: Move to... from a right-click menu, then Esc: the focus is back
     in the content. Move to... from the inspector, then Cancel: the focus is back on its Move...
@@ -1098,7 +1112,13 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
     delete its only bookmark and press the toast's Undo: both are back. Rename tag `alpha` to
     `Alpha`: every bookmark keeps it; undo: `alpha` again. Delete a folder of 200 bookmarks and press
     Undo: the view reloads once and the folder is back. Restore a backup: Undo is disabled here and
-    in the Library.
+    in the Library. Delete the two-keyword bookmark again, Undo, Redo, Undo: both keywords are back.
+    Give "Lib one" a keyword and type another keyworded bookmark's address in its Address field:
+    refused, with the reason. Type `書` as a keyword: refused, with the reason. Type `tel:123` as an
+    address: it is kept as `tel:123`. Select two bookmarks, one tagged `work`, and add tag `WORK`
+    to both, then Cmd+Z: the first still has `work`. In the inspector change only the case of a tag
+    and press Cmd+Z: the bookmark keeps the tag. Save a search on tag `alpha` in the Library, rename
+    `alpha` to `Alpha`, then to `Beta`: the search lists the `Beta` bookmarks.
 
 ## Pitfalls
 

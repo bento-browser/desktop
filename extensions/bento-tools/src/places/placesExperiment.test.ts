@@ -494,6 +494,9 @@ function setup({ tree = {} as Record<string, unknown> } = {}) {
   const scope: Record<string, unknown> = {};
   const globals = {
     globalThis: scope,
+    // The experiment's global (ExtensionCommon's sandbox) has URL from ext-toolkit.js, but no
+    // URLSearchParams.
+    URLSearchParams: undefined,
     ChromeUtils: {
       importESModule: () => ({ ExtensionError: FakeExtensionError }),
       defineESModuleGetters: (target: Record<string, unknown>) => {
@@ -939,6 +942,7 @@ describe('edits on the shared undo stack', () => {
       { url: 'place:tag=work', guid: 'query0000001', title: 'work' },
       { url: 'place:tag=Work&tag=home', guid: 'query0000002', title: 'Both' },
       { url: 'place:tag=other', guid: 'query0000003', title: 'Other' },
+      { url: 'place:tag=WORK&sort=8&tag=x%20y', guid: 'query0000004', title: 'Caps' },
       { url: 'https://work.test/?tag=work', guid: 'notaquery001', title: 'Page' },
     );
 
@@ -950,6 +954,7 @@ describe('edits on the shared undo stack', () => {
       ['EditUrl', { guid: 'query0000001', url: 'place:tag=Work' }],
       ['EditTitle', { guid: 'query0000001', title: 'Work' }],
       ['EditUrl', { guid: 'query0000002', url: 'place:tag=Work&tag=home' }],
+      ['EditUrl', { guid: 'query0000004', url: 'place:tag=Work&sort=8&tag=x%20y' }],
     ]);
 
     // A rename into another tag's name merges under that tag's spelling.
@@ -960,6 +965,7 @@ describe('edits on the shared undo stack', () => {
       ['EditUrl', { guid: 'query0000001', url: 'place:tag=Reading' }],
       ['EditTitle', { guid: 'query0000001', title: 'Reading' }],
       ['EditUrl', { guid: 'query0000002', url: 'place:tag=Reading&tag=home' }],
+      ['EditUrl', { guid: 'query0000004', url: 'place:tag=Reading&sort=8&tag=x%20y' }],
       ['RenameTag', { oldTag: 'Work', tag: 'Reading' }],
     ]);
   });
@@ -1344,6 +1350,43 @@ describe('bentoPlaces.onChanged', () => {
     // Redo, then Undo again.
     await dropAndUndo();
     expect(keywords.entries().map((entry) => entry.keyword)).toEqual(['k', 'ks']);
+  });
+
+  it("puts back only what the removal being undone kept, not an older removal's", async () => {
+    const url = 'https://a.test/';
+    const tree = { guid: GUID_A, type: PLACE, uri: url, keyword: 'k', index: 0 };
+    const { api, bookmarks, addedListeners, keywords, fire, transactions } = setup({ tree });
+    await keywords.insert({ keyword: 'k', url });
+    await keywords.insert({ keyword: 'ks', url, postData: 'q=%s' });
+    bookmarks.fetch.mockResolvedValue({ guid: GUID_A, lastModified: new Date(MS) });
+    api.onChanged.register(fire);
+    const undone = async () => {
+      for (const { keyword } of keywords.entries()) await keywords.remove(keyword);
+      await keywords.insert({ keyword: 'k', url });
+      addedListeners[0]!.listener([
+        { type: 'bookmark-added', guid: GUID_A, itemType: 1, url, dateAdded: MS, isTagging: false },
+      ]);
+      await settle();
+    };
+
+    // Bento's removal, undone; then the user drops `ks` and removes the bookmark again.
+    await api.remove([GUID_A]);
+    await api.undo(null);
+    await undone();
+    await keywords.remove('ks');
+    await api.remove([GUID_A]);
+    await api.undo(null);
+    await undone();
+    expect(keywords.entries().map((entry) => entry.keyword)).toEqual(['k']);
+
+    // A removal made in the Library, then undone there: Bento kept nothing for that step.
+    await keywords.insert({ keyword: 'ks', url, postData: 'q=%s' });
+    await api.remove([GUID_A]);
+    await transactions.batch([
+      () => ({ name: 'Remove', input: { guids: [GUID_A] }, transact: async () => undefined }),
+    ]);
+    await undone();
+    expect(keywords.entries().map((entry) => entry.keyword)).toEqual(['k']);
   });
 
   it('forgets what a removal kept once a restore cleared the undo history', async () => {

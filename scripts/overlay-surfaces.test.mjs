@@ -2582,6 +2582,19 @@ function popupWorld(options) {
 
 const lastAction = (world) => world.popupOpens().at(-1);
 
+test("a folder menu's question opens the confirmation from the popup's frame after it closed", () => {
+  const world = popupWorld();
+  world.titleChanged('bento-shell-frame', titleOf(POPUP_OPEN, EDIT));
+  world.advance(1);
+  const { popupId } = lastAction(world);
+  world.titleChanged('bento-bookmarks-popup-frame', titleOf(POPUP_CLOSE, { popupId }));
+  assert.equal(world.isShown('bookmarks-popup'), false);
+
+  world.titleChanged('bento-bookmarks-popup-frame', `${openTitle('BENTO_OPEN_CONFIRM')}`);
+  assert.equal(world.isWorkspaceLayerShown('confirm'), true);
+  assert.equal(world.events.presentation.at(-1).requestId, RID);
+});
+
 test('the popup is created on first open, covers the window and is created only where it can show', () => {
   const row = /overlayEntry\(\{\s*id: 'bookmarks-popup',([\s\S]*?)\}\)/.exec(MOUNT);
   assert.ok(row, 'no bookmarks-popup row in the overlay table');

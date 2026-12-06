@@ -19157,6 +19157,11 @@
             // Open in Bookmarks: the popup goes first, so the view does not record its frame.
             hideBookmarkPopup();
             showBookmarksView();
+          } else if (title.startsWith(CONFIRM_OPEN_PREFIX)) {
+            // A folder menu's Open all in panels at Firefox's warning count: the question comes
+            // once tools has counted, after the menu has closed.
+            const requestId = parseLayerOpenTitle(title, CONFIRM_OPEN_PREFIX);
+            if (requestId) showConfirm(requestId);
           }
         },
       ],
