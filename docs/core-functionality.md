@@ -868,15 +868,20 @@ The view has three regions:
   carry it. Each tag has a colour, shown as a dot. A chosen tag filters the view and can be removed
   from the header; a search while it is on looks only at that tag's bookmarks. A tag is renamed in
   place (double-click, F2, or Rename tag in its right-click menu or the details pane), also to change
-  only its capitals; renaming it to a tag that already exists asks once, then merges the two. A tag's menu also opens all its
+  only its capitals; renaming it to a tag that already exists asks once, then merges the two.
+  Firefox's saved searches for a tag follow its renames. A tag's menu also opens all its
   bookmarks and removes the tag from all of them. The column's menu has Undo and Redo, sorts the
   current folder by name for good, the way Firefox's Sort By Name does (each run between separators,
   folders first), shows the open tabs drawer, and has the Library's Import and Backup entries: Back
   up, Restore (one of Firefox's automatic backups, listed by date, or a file you choose), Import
   bookmarks from HTML, Export bookmarks to HTML, and Import from another browser (Firefox's import
-  wizard, which opens in a tab, so the view closes). Restore replaces every bookmark, so it asks
-  first, and afterwards nothing from before it can be undone, here or in the Library. Each of them
-  ends with a short notice: done, cancelled, or failed with the reason.
+  wizard, which opens in a tab, so the view closes). The file dialogs open over the window that
+  asked. Restore replaces every bookmark, so it asks first, naming the backup's date or the chosen
+  file, with Cancel focused, and afterwards nothing from before it can be undone, here or in the
+  Library. A chosen file that is not a bookmarks backup is refused before anything changes. A
+  backup made here also keeps an address's extra keywords, which a restore here puts back; Firefox
+  restores the same file with each address's first keyword. Each of them ends with a short notice:
+  done, cancelled, or failed with the reason.
 - **Contents.** The selected folder's bookmarks, folders and separators, as a grid of tiles
   (favicon, title, site, tags) or a list; the Grid and List toggle in the header is remembered. A
   tile or row names up to two tags and counts the rest as "+N"; when the second tag's name has no
@@ -903,17 +908,19 @@ The view has three regions:
   for several items, Open in panels, Open in tabs, Open in new window, Add tag, Move to and Delete.
   Every item and selection menu also has Cut, Copy and Paste, and the background's menu has Paste;
   Cmd/Ctrl+X, Cmd/Ctrl+C and Cmd/Ctrl+V do the same in the contents and on a folder in the tree (in
-  a text field, or with text selected on the page, they stay the field's or the page's own). They use the system clipboard in Firefox's own formats,
+  a text field, or with text selected on the page, they stay the field's or the page's own; Paste
+  needs the focus in the folder tree or the contents). They use the system clipboard in Firefox's own formats,
   so bookmarks copied in Bento paste in Firefox's Library and toolbar and the other way round, a
   copied page address or a list of addresses from another app pastes as new bookmarks, and cut
-  items stay dimmed until they are pasted or something else is copied. Paste puts the items before
+  items stay dimmed until they are pasted or something else is copied; something copied while a
+  paste is still running stays on the clipboard. Paste puts the items before
   the last selected one, at the end of the folder when nothing is selected or the view is sorted,
   and inside a folder chosen in the tree (Cmd/Ctrl+V on a folder in the tree opens that folder
   first); it is not offered in a tag or a search. Addresses that
   cannot be bookmarked are listed in a notice.
   Opening many bookmarks at once (a folder, a selection or a tag) asks first, like Firefox, when it
-  would open more than Firefox's warning count, naming the folder, tag or selection; going to
-  another folder or tag drops the question. Move to opens a folder picker: the folder tree
+  would open Firefox's warning count or more, naming the folder, tag or selection and saying when
+  only the first 500 open; going to another folder or tag drops the question. Move to opens a folder picker: the folder tree
   under the four Firefox folders, New folder (made inside the chosen folder, then chosen), and
   Move. Deleting removes at once and offers Undo for a few seconds; Undo puts the items back where
   they were, with their tags and all of an address's keywords, as long as nothing else has been
@@ -925,10 +932,12 @@ The view has three regions:
   selects them. Firefox's saved searches (`place:` bookmarks) are shown dimmed and can only be
   moved or deleted.
 - **Details.** The right pane edits the selection: Name and Address (Enter or leaving the field
-  saves), Tags (type to add, with suggestions from your existing tags; tags belong to the address,
+  saves; an address typed with a scheme such as `tel:` keeps it, and one without gets https; a new
+  address that already has keywords of its own is refused while this bookmark has keywords too,
+  since Firefox would delete the new address's keywords beyond Undo), Tags (type to add, with suggestions from your existing tags; tags belong to the address,
   so every bookmark of the same page shares them, and the pane says so when that applies), Keyword
-  (the shortcut word Firefox's address bar accepts; an address with several keywords lists the
-  others under the first, which is the one edited), Folder with Move to, Added and Modified, and
+  (the shortcut word Firefox's address bar accepts, in Latin-1 characters; an address with several
+  keywords lists the others under the first, which is the one edited), Folder with Move to, Added and Modified, and
   Open in panel, Open in tab, Copy URL and Delete. A folder shows its name and counts with Sort by
   name, Open all in panels, Open all in tabs and Delete; several items show their count with Move
   to, Add tag, Open all in panels, Open all in tabs and Delete; a tag shows its count with Open all
@@ -974,7 +983,7 @@ unchanged.
   still). It shows the Bookmarks Toolbar folder in Firefox's order: each bookmark is a button with
   its favicon and title that opens it as a new panel, each folder a button with its name whose menu
   lists what it holds (folders inside it as submenus, separators as lines) followed by "Open all in
-  panels" and "Open in Bookmarks", and each separator a thin line. Items that do not fit move behind
+  panels" (which asks first at Firefox's warning count, as the view does) and "Open in Bookmarks", and each separator a thin line. Items that do not fit move behind
   an overflow button at the end, and a "Bookmarks" button at the right opens the view. An empty
   Bookmarks Toolbar folder shows one hint line.
 
