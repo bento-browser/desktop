@@ -909,6 +909,16 @@ What a flip still does outside the fade, with the reason and the measurement beh
   [mux-ui-component-customisations.md](../mux-ui-component-customisations.md#pruning-mux-component-css)
   before adding a family. A used family is never pruned, so adding a component to
   Bento needs no change.
+- `mux-substrate-split.ts` reads Mux's generated `substrate.js`, which defines
+  every `Aria*` wrapper in one module, and splits it at build time into one
+  module per wrapper behind a re-export barrel (nothing is copied, so Mux and
+  React Aria keep one instance). Without it a wrapper one document uses (the
+  bookmarks manager's Tree and TagGroup) kept its React Aria code in the chunk
+  every document loads. A file of another shape is left alone, and
+  `mux-substrate-split.test.ts` then fails on the installed package, so a Mux
+  release that reshapes it shows in a test, not in bundle size. The lasting fix
+  is upstream: Mux emitting each wrapper as its own module
+  ([build-tooling.md](../build-tooling.md#shell-stylesheets-themes-and-fonts)).
 - The build targets `firefox150` (`gecko.strict_min_version`) and disables the
   modulepreload polyfill. Sourcemaps stay `mode !== 'production'`; the package
   scripts always build in production mode, so none are emitted.

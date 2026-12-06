@@ -867,15 +867,16 @@ The view has three regions:
   (after a restart it opens on the Bookmarks Toolbar). Below it, every tag with how many bookmarks
   carry it. Each tag has a colour, shown as a dot. A chosen tag filters the view and can be removed
   from the header; a search while it is on looks only at that tag's bookmarks. A tag is renamed in
-  place (double-click, F2, or Rename tag in its right-click menu or the details pane); renaming it to
-  a tag that already exists asks once, then merges the two. A tag's menu also opens all its
+  place (double-click, F2, or Rename tag in its right-click menu or the details pane), also to change
+  only its capitals; renaming it to a tag that already exists asks once, then merges the two. A tag's menu also opens all its
   bookmarks and removes the tag from all of them. The column's menu has Undo and Redo, sorts the
   current folder by name for good, the way Firefox's Sort By Name does (each run between separators,
   folders first), shows the open tabs drawer, and has the Library's Import and Backup entries: Back
   up, Restore (one of Firefox's automatic backups, listed by date, or a file you choose), Import
   bookmarks from HTML, Export bookmarks to HTML, and Import from another browser (Firefox's import
   wizard, which opens in a tab, so the view closes). Restore replaces every bookmark, so it asks
-  first. Each of them ends with a short notice: done, cancelled, or failed with the reason.
+  first, and afterwards nothing from before it can be undone, here or in the Library. Each of them
+  ends with a short notice: done, cancelled, or failed with the reason.
 - **Contents.** The selected folder's bookmarks, folders and separators, as a grid of tiles
   (favicon, title, site, tags) or a list; the Grid and List toggle in the header is remembered. A
   tile or row names up to two tags and counts the rest as "+N"; when the second tag's name has no
@@ -902,18 +903,23 @@ The view has three regions:
   for several items, Open in panels, Open in tabs, Open in new window, Add tag, Move to and Delete.
   Every item and selection menu also has Cut, Copy and Paste, and the background's menu has Paste;
   Cmd/Ctrl+X, Cmd/Ctrl+C and Cmd/Ctrl+V do the same in the contents and on a folder in the tree (in
-  a text field they stay the field's own). They use the system clipboard in Firefox's own formats,
+  a text field, or with text selected on the page, they stay the field's or the page's own). They use the system clipboard in Firefox's own formats,
   so bookmarks copied in Bento paste in Firefox's Library and toolbar and the other way round, a
   copied page address or a list of addresses from another app pastes as new bookmarks, and cut
   items stay dimmed until they are pasted or something else is copied. Paste puts the items before
   the last selected one, at the end of the folder when nothing is selected or the view is sorted,
-  and inside a folder chosen in the tree; it is not offered in a tag or a search. Addresses that
+  and inside a folder chosen in the tree (Cmd/Ctrl+V on a folder in the tree opens that folder
+  first); it is not offered in a tag or a search. Addresses that
   cannot be bookmarked are listed in a notice.
   Opening many bookmarks at once (a folder, a selection or a tag) asks first, like Firefox, when it
-  would open more than Firefox's warning count. Move to opens a folder picker: the folder tree
+  would open more than Firefox's warning count, naming the folder, tag or selection; going to
+  another folder or tag drops the question. Move to opens a folder picker: the folder tree
   under the four Firefox folders, New folder (made inside the chosen folder, then chosen), and
   Move. Deleting removes at once and offers Undo for a few seconds; Undo puts the items back where
-  they were, with their tags and keywords, as long as nothing else has been changed since.
+  they were, with their tags and all of an address's keywords, as long as nothing else has been
+  changed since. A keyword given to a new bookmark replaces the keyword its address had, and Undo
+  brings that one back; a keyword taken from another address does not go back to it on Undo, as in
+  Firefox.
   Addresses Bento does not open, such as bookmarklets (`javascript:`), are kept, shown and edited
   like any other; their open actions are disabled with the reason, and double-click or Enter
   selects them. Firefox's saved searches (`place:` bookmarks) are shown dimmed and can only be
