@@ -20,16 +20,16 @@ surface the experiment depends on is logged in
   `useBookmarksStore` (`extensions/bento-shell/src/state/bookmarks.ts`) is a downstream mirror of
   that. The shell never writes either.
 - **Chrome bridge.** Chrome reads no bookmark for the manager. It carries the setting
-  (`bookmarksEnabled` on `BENTO_PANELS`), the open and close titles, the Library request, the
-  popup request and the bookmarked-tab ids ([Entry points](#entry-points-and-the-library-hand-off),
+  (`bookmarksEnabled` on `BENTO_PANELS`), the open and close titles, the
+  popup request and the bookmarked-tab ids ([Entry points](#entry-points),
   [Saving pages and the bookmarks toolbar](#saving-pages-and-the-bookmarks-toolbar)).
 - **Renderer path.** Places, then the `bentoPlaces` experiment and `browser.bookmarks` in the
   `bento-tools` background, then `bookmarks/*` events on the shell bus, then the shell mirror, then
   four documents that read it: the view, the save popover and toolbar menus (`bookmarks-popup`),
   the toolbar (`bookmarks-toolbar`) and the sidebar (the star and the bookmarked-tab signal).
 - **Persistence path.** None of its own for bookmarks. Places stores them. The only Bento state is
-  the view mode and the view sort in `storage.local` (`bento.bookmarks.ui.v1`) and the
-  `bookmarksEnabled` setting.
+  the view mode, the view sort and the list's columns in `storage.local` (`bento.bookmarks.ui.v1`)
+  and the `bookmarksEnabled` setting.
   The default save folder is the Firefox pref `browser.bookmarks.defaultLocation`.
 - **Manual verification surface.** A built app with the manager on, a Library window beside the Bento
   window, and the Browser Toolbox for the experiment ([Manual verification](#manual-verification)).
@@ -39,8 +39,10 @@ surface the experiment depends on is logged in
   `requestSnapshot` once when its port is ready; the view also sends it on every
   `bento-bookmarks-show`, because it may have missed changes while hidden and because the request
   re-reads the default folder ([Deltas and bursts](#deltas-and-bursts)).
-  `bridge/useToolsPort.ts` routes the four events (`bookmarks/snapshot`, `bookmarks/changed`,
-  `bookmarks/favicons`, `bookmarks/openPrepared`) to the store's four setters.
+  `bridge/useToolsPort.ts` routes the five events (`bookmarks/snapshot`, `bookmarks/changed`,
+  `bookmarks/favicons`, `bookmarks/openPrepared`, `bookmarks/fileResult`) to the store's five
+  setters. All five are in the shell background's `WORKSPACE_BOUND_EVENTS`, so a private document
+  never gets one.
 - **Actions.** The UI dispatches `bookmarks/*` actions only. There is no optimistic state: a change
   shows when the mirror reports it, and a rejected action leaves the screen as it was. Every edit is
   one step of Firefox's shared undo stack, so the Library's Undo undoes it. Places chooses new
@@ -63,7 +65,8 @@ typed by `src/places/global.d.ts`) covers what `browser.bookmarks` lacks. Everyt
 plain JSON and a GUID is the id of a node. Errors are `ExtensionError`, because a plain `Error`
 reaches the extension with its message hidden. The schema is cached by the add-on version, so the
 `bento-tools` manifest version is bumped with it (0.1.21 for the transactions, visits, open options
-and the `cookies` permission); bump it again when the schema changes. The file keeps its names
+and the `cookies` permission; 0.1.22 for the clipboard and file methods); bump it again when the
+schema changes. The file keeps its names
 inside a function because the experiments of one add-on share a scope.
 
 Every write is a `PlacesTransactions` transaction, or one `batch` of several, so it is one step of
@@ -92,7 +95,14 @@ failure. No transaction takes a GUID: Places chooses it.
 | `getOpenOptions()` | `{ warnOnOpen, maxOpenBeforeWarn }`: `browser.tabs.warnOnOpen` and `browser.tabs.maxOpenBeforeWarn`. |
 | `getDefaultFolder()`, `setDefaultFolder(guid)` | Reads and writes `browser.bookmarks.defaultLocation` with the meaning of `PlacesUIUtils.defaultParentGuid`: empty is the toolbar, `toolbar`, `menu` and `unfiled` name those roots, any other value is a GUID that must exist, else the toolbar. Bento writes a GUID, never the mobile root, the root or the tags root, and only a folder. |
 | `getFavicons(urls, width)` | `getFaviconForPage` per URL, as `{ url, dataUrl \| null }` in order. At most 64 URLs, width 16 or 32; a data URL over 128 KB is dropped. |
-| `onChanged` | What `browser.bookmarks` does not report, in the order Places reported it (a queue, because some payloads wait for a lookup): `tags`, `keyword` (every keyword of the URL, read again on `bookmark-keyword-changed`), `added`, `favicon`, `time`, `visit`, `visitsChanged`, `mobile`, `restore` and `resync`. `added` follows `bookmark-added`: the item's `dateAdded` and `lastModified` (`Bookmarks.fetch`; an undo restores an old one), and for a bookmark its URL's keywords, the page charset and the event's `visitCount` and `lastVisitDate`; Sync's tags on that event also go out as a `tags` change. No `added` lookups are made between the restore topics. `visit` is sent for every `page-visited`; `page-removed` and `history-cleared` send `visitsChanged` (with and without a URL). `bookmark-guid-changed` (Sync deduplication) sends one `resync` per batch. Tag entries (`isTagging`) are skipped. The Places listeners, the restore observers and the Mobile pref observer exist only while a context listens. |
+| `copy(guids, cut)` | The Library's Copy or Cut ([Clipboard](#clipboard)). Roots, tag folders and unknown nodes reject. |
+| `paste(parentGuid, index)` | The Library's Paste into a folder at `index` (`-1` appends), one undo step. Resolves to `{ guids, invalid, cut }`: the GUIDs copied, moved or created, up to 20 clipboard addresses that are not URLs (each cut to 100 characters), and whether a cut moved. The root, the tags root, tag folders and anything but a folder reject. |
+| `canPaste()` | `Services.clipboard.hasDataMatchingFlavors` over the Places, URL and text flavours, the controller's own test. Reads no contents. |
+| `exportHtml()`, `importHtml()`, `backup()` | The Library's Export, Import and Backup ([Files](#files)). Resolve to `done`, `cancelled`, `busy` (another dialog is open) or `failed`. |
+| `restore(confirmed, backupName \| null)` | Replaces every bookmark: an automatic backup by file name, or a .json or .jsonlz4 file a dialog picks. Rejects unless `confirmed` is `true`; also resolves to `unsupportedFile`. Tools always passes both arguments. |
+| `listBackups()` | `[{ name, date, count \| null, size }]`, Firefox's automatic backups newest first. |
+| `openMigrationWizard()` | `MigrationUtils.showMigrationWizard(window, { entrypoint: PLACES })`, the Library's call. With a browser window as opener and no `tabModal`, Firefox opens the wizard in about:preferences (`general-migrate`) in a tab of that window, which is under the Bookmarks view, so the view must close after asking. |
+| `onChanged` | What `browser.bookmarks` does not report, in the order Places reported it (a queue, because some payloads wait for a lookup): `tags`, `keyword` (every keyword of the URL, read again on `bookmark-keyword-changed`), `added`, `favicon`, `time`, `visit`, `visitsChanged`, `mobile`, `restore`, `resync` and `clipboard` (Bento's latest cut lost the clipboard). `added` follows `bookmark-added`: the item's `dateAdded` and `lastModified` (`Bookmarks.fetch`; an undo restores an old one), and for a bookmark its URL's keywords, the page charset and the event's `visitCount` and `lastVisitDate`; Sync's tags on that event also go out as a `tags` change. No `added` lookups are made between the restore topics. `visit` is sent for every `page-visited`; `page-removed` and `history-cleared` send `visitsChanged` (with and without a URL). `bookmark-guid-changed` (Sync deduplication) sends one `resync` per batch. Tag entries (`isTagging`) are skipped. The Places listeners, the restore observers and the Mobile pref observer exist only while a context listens. |
 
 Tags are per URL. Places stores them as a bookmark per URL under a folder per tag below
 `tags________`, so every bookmark of a URL shares its tags, `bookmark-tags-changed` arrives once per
@@ -103,6 +113,53 @@ file cannot import `protocol.ts`.
 Structure changes (create, remove, move, title, URL) are taken from `browser.bookmarks`, not
 repeated here. The experiment's Places dependencies are registry entries in
 `scripts/firefox-compat-registry.mjs`.
+
+#### Clipboard
+
+Cut, copy and paste reproduce the Library's controller
+(`browser/components/places/content/controller.js`), so the Library, the toolbar, the sidebar and
+Bento paste each other's nodes. Copy fetches each node, opens each parent folder once with
+`PlacesUtils.getFolderContents(parent, false, false)` (closed afterwards) and puts the result nodes
+on the clipboard with `PlacesUtils.wrapNode`, in the controller's order: `text/x-moz-place` (JSON
+per node joined by commas, carrying `itemGuid`, `parentGuid` and the session's `instanceId`),
+`text/x-moz-url`, `text/html`, `text/plain`, then `text/x-moz-place-action` as `copy,<profile>` or
+`cut,<profile>` (the profile folder's leaf name). A cut passes an `nsIClipboardOwner`; when anything
+else takes the clipboard, `LosingOwnership` sends `clipboard`, and only for the latest cut (a newer
+copy or cut replaces the owner first).
+
+Paste reads the Places, URL and text flavours (best first), parses them with
+`PlacesUtils.unwrapNodes`, and hands the items to `PlacesUIUtils.handleTransferItems` with
+`{ isTag: false, guid, getIndex }` and no view: Places nodes from this session are copied by GUID
+(`PT.Copy`), a cut of this profile is moved (`PT.Move`), and URL pairs and plain-text lines become
+new bookmarks titled as the Library titles them, all in one batch. A cut is pasted once: afterwards
+the clipboard holds only `text/x-moz-place-empty`, so a second paste finds nothing and `canPaste` is
+false. A cut from another profile pastes as a copy.
+
+The clipboard is anyone's, so paste validates before acting: at most 16 M characters and 5,000
+items; each item is rebuilt from the fields the Library reads (type among the Places and URL
+flavours, a URL of at most 65,536 characters that parses, a string title cut to 4,096, GUID fields
+only when valid, `instanceId`), and anything else is dropped and listed in `invalid` with the
+addresses `unwrapNodes` could not parse. A folder is kept only from this session with a valid GUID,
+because `handleTransferItems` throws for a foreign one, which would fail the whole paste. A cut
+whose items lack a GUID pastes as a copy. Bookmarklets and `place:` items paste as Firefox pastes
+them (stored, not opened by Bento).
+
+#### Files
+
+Export, Import, Backup and Restore are the Library's menu (`browser/components/places/content/places.js`):
+an `nsIFilePicker` over the most recent browser window (the one whose manager asked) with the
+Library's titles (`PlacesUIUtils.promptLocalization`), filters and default names, then
+`BookmarkHTMLUtils.exportToFile`, `BookmarkHTMLUtils.importFromURL` (added to the bookmarks),
+`PlacesBackups.saveBookmarksToJSONFile` (on the Desktop by default, named by
+`getFilenameForDate`) and `BookmarkJSONUtils.importFromFile(path, { replace: true })`. Firefox's
+importers parse the file (DOMParser, JSON) and never run it. A path never leaves the experiment:
+each method picks its file and acts on it, and a restore names an automatic backup only by file
+name, looked up among `PlacesBackups.getBackupFiles()`. A restore file must end in `json` or
+`jsonlz4` (else `unsupportedFile`, the Library's "Unsupported file type"), an import or restore file
+must be a regular file of at most 256 MB, and only one dialog is open at a time (`busy`). A restore
+is refused three times over unless confirmed: the wire guard takes only `confirmed: true`, the store
+checks it, and the experiment rejects anything else. An importer failure resolves to `failed`
+(logged), the Library's "Unable to process the backup file".
 
 #### Charsets
 
@@ -194,7 +251,8 @@ private-window check; `FaviconCache.ts` and `urls.ts` are small helpers.
   flush drops the expired ones.
 - **Coalescing.** Changes made in one macrotask leave as one `bookmarks/changed`:
   `{ upserts, removed, tags?, defaultFolderGuid?, viewMode?, sort?, visits?, showMobileRoot?,
-  undo?, created? }`. `upserts` holds the current state of
+  undo?, created?, clipboard? }`. A paste's `created` entry also carries `invalid` when the
+  clipboard held addresses that are not URLs. `upserts` holds the current state of
   every node that was added, moved, reindexed or edited and still exists; `removed` lists every node
   the mirror removed, a removed folder's descendants included, and the shell removes exactly those
   (no subtree walk), so a child that moved out of the folder earlier in the same delta keeps its own
@@ -211,6 +269,19 @@ private-window check; `FaviconCache.ts` and `urls.ts` are small helpers.
   with no count and no date is dropped). A `visit` change is applied when the URL has a bookmark;
   `visitsChanged` reads the visits of that URL, or of all of them, again; an `added` bookmark
   brings its page's visits; a bookmark whose URL changed has the new URL's read.
+- **Clipboard.** `clipboard: { canPaste, cut }` is in the snapshot and in a delta when it changed.
+  `canPaste` is read at load, on every `requestSnapshot`, after each copy, cut and paste, on
+  `bookmarks/clipboard/refresh` (the view sends it on window focus and before a menu with Paste
+  opens), and on a `clipboard` change. Nothing polls it: another app's copy is seen at the next of
+  those. `cut` lists the top nodes of Bento's latest cut, emptied by a paste that moved it, by a
+  later copy, and by a `clipboard` change (the Library pasting it, or anything else copying).
+  Copy and cut wait only for the load; paste is a write in the queue. A node inside another listed
+  folder goes with the folder, as in `remove`.
+- **Files.** The file actions run beside the write queue, since a dialog left open must not hold up
+  edits, and always answer `bookmarks/fileResult` (`{ requestId, operation, outcome, backups? }`),
+  sent like `openPrepared` to the regular windows; the asking one matches `requestId`. An import or restore that finished reads the tree
+  again unless a read is already running (the restore topics normally started one), then the undo
+  state.
 - **Default folder.** Firefox's native star panel changes `browser.bookmarks.defaultLocation` without
   an event, so `requestSnapshot` re-reads it and sends a delta when it changed. Apart from a full
   read and Bento's own `setDefaultFolder`, nothing else refreshes it ([Pitfalls](#pitfalls)).
@@ -233,7 +304,8 @@ runs, and repeated in the experiment: title 4,096, URL 65,536, tag 100 character
 bookmark, keyword 100 (a `previous` keyword up to 1,000, since Firefox can hold longer), 5,000
 GUIDs in `move` and `remove` and URLs in `tag` and `untag` (one action is one undo step, so the cap
 is high), 64 URLs in `favicons/request`, 500 tabs in `saveTabs`, 500 GUIDs in `openAll` and
-`prepareOpen`. A tag is trimmed, 1 to 100 characters, with no
+`prepareOpen`, 5,000 GUIDs in `copy` and `cut`. A backup name for `restoreBackup` is a file name
+(`[A-Za-z0-9_.=+-]`, at most 255, no leading dot), never a path. A tag is trimmed, 1 to 100 characters, with no
 comma; a keyword is trimmed and lowercased. `create` and `update` accept any address Places takes
 (any string that parses as a URL: bookmarklets, `place:`, `data:`, `ftp:`); `setTags`, `tag`,
 `untag`, `setKeyword` and `favicons/request` accept any URL text up to the cap. Opening is limited
@@ -241,9 +313,11 @@ separately, to `openable` bookmarks.
 
 ### Persistence
 
-Bookmarks persist in Places. `storage.local` `bento.bookmarks.ui.v1` holds `{ viewMode, sort }`
-(`grid` or `list`; the sort key and direction, one for every folder as the Library persists its
-column sort). The prototype's `bento.bookmarks.v1` key (spaces, groups, links, notes and to-dos) is
+Bookmarks persist in Places. `storage.local` `bento.bookmarks.ui.v1` holds
+`{ viewMode, sort, listColumns }` (`grid` or `list`; the sort key and direction, one for every
+folder as the Library persists its column sort; the list's shown optional columns in
+`BOOKMARKS_LIST_COLUMNS` order, Address, Tags and Added when unset). `bookmarks/setListColumns`
+writes the columns and sends `listColumns` in a delta; a stored list drops unknown ids. The prototype's `bento.bookmarks.v1` key (spaces, groups, links, notes and to-dos) is
 removed at every startup, with no migration; that data is gone. The selected folder and the drawer
 are view state and last as long as the document does.
 
@@ -275,7 +349,7 @@ windows". The size ceiling for the three documents is the overlay target (200 KB
 `scripts/check-size-budgets.mjs`.
 
 The component is `components/BookmarksView/`. `BookmarksView.tsx` is the controller and is
-presentational: it takes the mirror, the open tabs, `send`, `onClose` and `onOpenLibrary`, so stories
+presentational: it takes the mirror, the open tabs, `send` and `onClose`, so stories
 bind `send` to the fake in `state/__fixtures__/bookmarks.ts` (`useFakeBookmarks`) and never import
 `bridge/useToolsPort`.
 
@@ -297,9 +371,14 @@ bind `send` to the fake in `state/__fixtures__/bookmarks.ts` (`useFakeBookmarks`
 | `menuEntries.ts`, `EntryList.tsx`, `EntryMenu.tsx` | What every menu offers, as data; the Mux `Menu` parts that draw it; the trigger. |
 | `contextMenuModel.ts`, `ContextMenu.tsx` | Which element a click or key press is about, and the Mux menu opened at a point. `contextMenuModel.ts` is pure. |
 | `useBookmarkActions.ts` | Turns menu, key, inspector and drop intents into `bookmarks/*` actions and follow-ups. |
+| `sortModel.ts`, `listColumns.ts` | Pure: what a Sort menu pick or a column heading click means; the list's columns and grid template. |
+| `openMany.ts`, `ConfirmBar.tsx` | Pure: whether a multiple open asks first (Firefox's warning count); the one question surface (an open, a tag merge, a restore). |
+| `FolderPicker.tsx` | Move to...: the folder tree in a popover, New folder inside the chosen one, Move. |
+| `shortcuts.ts` | Pure: the undo keys (`undoShortcut`) and the clipboard keys (`clipboardShortcut`), both silent in a text field (`isTextEntry`, which `contextMenuModel.ts` shares). |
+| `paste.ts`, `fileNotice.ts` | Pure: where Paste goes (`contentPasteTarget`); the toast a file action ends with. |
 | `useNodeDrag.ts`, `clickSuppressor.ts`, `flip.ts` | Pointer drag, the guard that keeps a drag from activating its source, and the reorder settle. |
 | `useVisibleFavicons.ts` | Requests icons for the nodes that scroll into view. |
-| `InlineEditor.tsx`, `focusWhenReady.ts`, `UndoToasts.tsx`, `dismissTimer.ts`, `focus.ts` | The inline rename, the focus helper for editors a menu opens, the undo toasts and their countdown, element selectors. |
+| `InlineEditor.tsx`, `focusWhenReady.ts`, `UndoToasts.tsx`, `dismissTimer.ts`, `focus.ts` | The inline rename, the focus helper for editors a menu opens, the toasts (a delete with its Undo, a file action's outcome, a paste's unreadable addresses) and their countdown, element selectors. |
 
 ### Regions
 
@@ -314,10 +393,13 @@ bind `send` to the fake in `state/__fixtures__/bookmarks.ts` (`useFakeBookmarks`
   only while it holds an item or `snapshot.showMobileRoot` is set, `showsMobileRoot`), folders
   expandable in place with a count each, then the tag list with counts, each tag with its hue dot.
   Selecting a tag shows every bookmark with it, and the header shows the tag filter. A folder row and a tag row are
-  one outline. The footer "..." menu has Sort folder by name, Show open tabs and Import and
-  backup... ([Library hand-off](#entry-points-and-the-library-hand-off)).
-- **Content.** The shown folder's children in Places order, folders and separators included: tiles
-  (icon, title, host or "N items", at most two tags then "+N") or rows (Name, Address, Tags, Added).
+  one outline. The footer "..." menu has Undo, Redo, Sort folder by name, Show open tabs, then the
+  Library's Import and Backup entries in its order ([Clipboard and files](#clipboard-and-files)).
+  A folder cut to the clipboard is dimmed in the tree as in the content.
+- **Content.** The shown folder's children in `snapshot.sort` order (Places order when Manual),
+  folders and separators included: tiles (icon, title, host or "N items", at most two tags then
+  "+N") or rows (Name, then the shown columns of `snapshot.listColumns`, then Folder for a search).
+  Nodes in `snapshot.clipboard.cut` are dimmed (`data-cut`, `--bento-bookmarks-cut-opacity`).
   A folder tile's icon is a 2 by 2 mosaic of its first four bookmarks' favicons (`folderPreview`;
   queries left out), or the folder glyph when it holds none. Tags show as a hue dot and a name
   (`tagHue`). A separator is a hairline. A `place:` bookmark is dimmed and read-only. An empty
@@ -349,11 +431,15 @@ bind `send` to the fake in `state/__fixtures__/bookmarks.ts` (`useFakeBookmarks`
 
 ### State
 
-Local to the view: the shown location (a folder or a tag), the selection, the search text, the sort
-(Manual, Name, Date added: view-only, sorted views drop separators and cannot reorder), the
-expanded tree folders, one rename, the new-bookmark form, the drawer, the inspector, the undo
-toasts, the right-click menu and the waiting follow-ups. Persistent state is not local: the view
-mode comes from the snapshot and everything else lives in Places. A location that no longer exists
+Local to the view: the shown location (a folder or a tag), the selection, the search text, the
+expanded tree folders, one rename (of a node or a tag), the new-bookmark form, the drawer, the
+inspector, the folder picker, one question, the toasts, the right-click menu, the listed backups,
+the file actions waiting for an answer and the waiting follow-ups. Persistent state is not local:
+the view mode, the sort, the list's columns and the clipboard come from the snapshot and everything
+else lives in Places. The view sort is `snapshot.sort`, set with `bookmarks/setSort`
+(sortModel.ts). Separators are hidden while sorted. Opening several bookmarks sends
+`prepareOpen`, then `openAll` or asks first (openMany.ts). Undo keys are gated by
+`undoShortcut`. A location that no longer exists
 (a folder deleted elsewhere, a tag nothing carries any more) falls back to the Bookmarks Toolbar
 (`resolveLocation`); the shown folder is expanded in the tree. A show clears the search, rename,
 form, menu, follow-ups and any drag, and puts the focus in the search field when chrome allows; it
@@ -414,9 +500,12 @@ another step is on top, which then selects the restored nodes when they show (sa
 removal over `BOOKMARK_LIMITS.guids` nodes goes as several steps and has no Undo. The toasts are a
 Bento composite on Mux `Button`, `IconButton` and `Text`, not Mux `Toast`, which added about 7 KB
 gzip to every overlay document's cold start; `createDismissTimer` holds for the pointer over a
-toast and the focus inside it as two separate holds. The shell's `snapshot.undo` and the
-`bookmarks/undo` and `bookmarks/redo` actions are there for an Undo and Redo of any step (a later
-UI change).
+toast and the focus inside it as two separate holds. Undo and Redo of any step are Cmd/Ctrl+Z and
+Shift+Cmd/Ctrl+Z (Ctrl+Y elsewhere) outside a text field (`undoShortcut`) and the footer menu's
+Undo and Redo, each enabled from `snapshot.undo`. Whatever an undo takes away the view lets go of:
+the location falls back and stays there, the rename and the form close, and the selection keeps
+what is still shown. The same toast surface, without Undo, carries a file action's outcome and a
+paste's unreadable addresses; there is no second notice surface.
 
 ### Load failure
 
@@ -504,7 +593,11 @@ follow-up whose action was refused simply never fires. Show and hide clear the l
   anchor, Cmd/Ctrl+A selects all. Enter on one folder navigates into it; on bookmarks it opens
   them as panels (Cmd/Ctrl+Enter as tabs) and closes the view. F2 renames one node that can be
   renamed. Delete or Backspace deletes the selection; Backspace with nothing selected goes up a
-  folder. Menu and Shift+F10 open the right-click menu on the cursor's node.
+  folder. Menu and Shift+F10 open the right-click menu on the cursor's node. Cmd/Ctrl+X and
+  Cmd/Ctrl+C cut and copy the selection, Cmd/Ctrl+V pastes ([Clipboard and files](#clipboard-and-files)).
+  On a folder row of the tree the same keys cut or copy that folder and paste into it. The window
+  handler acts only when the key's target is the content, the view root, the body or a tree folder
+  row, never a text field (`clipboardShortcut`), a menu, a button or the inspector.
 - **Tree.** One tab stop for folders and tags. Up, Down, Home and End move; Right opens a folder or
   moves into it; Left closes it or moves to its parent; Enter and Space choose the row.
 - **No keyboard reorder.** Moving to another folder has a keyboard route (Move to... in the menus
@@ -527,11 +620,11 @@ The menus are the `menuEntries.ts` lists the buttons use, so an action is define
 
 | Element | Items |
 | --- | --- |
-| Bookmark | Open in panel, Open in tab, Copy URL, Edit tags, Move to..., Remove tag "x" (inside a tag), separator, Delete. A `place:` bookmark: Move to... and Delete. |
-| Folder (content or tree) | Open all in panels, New bookmark, New folder, New separator, Sort by name, then for a non-root Rename, Move to..., separator, Delete. |
-| Separator | Delete. |
-| Several nodes | Open in panels, Add tag..., Move to..., Remove tag "x" (inside a tag), separator, Delete. |
-| Background | Bookmark, Folder, Separator (only in a real folder shown outside a search). |
+| Bookmark | Open in panel, Open in tab, Open in new window, Open in new private window, Copy URL, Edit tags, Move to..., Remove tag "x" (inside a tag), separator, Cut, Copy, Paste, separator, Delete. A `place:` bookmark: Move to..., the clipboard group and Delete. |
+| Folder (content or tree) | Open all in panels, Open all in tabs, New bookmark, New folder, New separator, Sort by name, then for a non-root Rename, Move to..., separator, Cut, Copy, Paste, separator, Delete. A root: separator, Paste. |
+| Separator | Cut, Copy, Paste, separator, Delete. |
+| Several nodes | Open in panels, Open in tabs, Open in new window, Add tag..., Move to..., Remove tag "x" (inside a tag), separator, Cut, Copy, Paste, separator, Delete. |
+| Background | Bookmark, Folder, Separator, separator, Paste (only in a real folder shown outside a search). |
 | Open tab | Save here, Save to... (an outline of every folder). |
 
 The menu is `ContextMenu.tsx`: a public Mux `Menu` with a controlled `open`, no trigger, and a
@@ -554,7 +647,7 @@ in a menu) mounts while the closing menu's popup still makes the rest of the pag
 being inert plus one frame, so the menu's own focus return to its trigger does not take it back.
 After Enter or Esc on a rename, the focus returns to the content listbox.
 
-## Entry points and the Library hand-off
+## Entry points
 
 - **Open.** The command palette's "Open Bookmarks" command in the Commands group (`CommandPalette.tsx`, id
   `nav:bookmarks`) calls `openBookmarksView()`; it is hidden in a private window and while the
@@ -566,16 +659,54 @@ After Enter or Esc on a rename, the focus returns to the content listbox.
   ([sidebar-native-surfaces.md](sidebar-native-surfaces.md#footer-buttons)).
 - **Close.** "Back to browser", Esc ([Esc order](#esc-order)), the key again, and opening a bookmark
   (the actions close the view after sending the open).
-- **Library hand-off.** Import, export and backups stay in Firefox's Library. The tree footer menu's
-  "Import and backup..." calls `openLibrary()`, which sends `BENTO_OPEN_LIBRARY_<ts>` from the
-  bookmarks frame. Chrome (`openLibraryFromBookmarksView`) hides the view as a
-  `BENTO_CLOSE_BOOKMARKS` does, then calls
-  `PlacesCommandHook.showPlacesOrganizer('AllBookmarks')`. Only the bookmarks frame's title handler
-  routes it. It does not ask the setting, because the Library is Firefox's and stays available from
-  the app menu and the Bookmarks menu with the manager on or off; only the keyboard shortcut moves.
+- **No Library hand-off.** The view used to leave for Firefox's Library for import, export and
+  backups (`BENTO_OPEN_LIBRARY`, `openLibraryFromBookmarksView`). Those run in the view now
+  ([Clipboard and files](#clipboard-and-files)), so the title, its chrome handler and the
+  `PlacesCommandHook.showPlacesOrganizer` dependency are gone. The Library stays reachable from the
+  app menu and the Bookmarks menu.
 - **Open tabs and panels.** `bookmarks/open` with `where: 'panel'` opens a new panel at the end of
   the asking window's active workspace (the `panel/openAt` path, which the address bar and the
-  saved-panel favicons also use); `where: 'tab'` opens a new active tab.
+  saved-panel favicons also use); `where: 'tab'` opens a new active tab, and with
+  `background: true` (a middle-click) a tab that is not selected, so the view stays and keeps the
+  focus.
+
+## Clipboard and files
+
+The view's side of the experiment's [Clipboard](#clipboard) and [Files](#files).
+
+- **Clipboard state.** `snapshot.clipboard` (`{ canPaste, cut }`) is the only source: Paste is
+  enabled from `canPasteInto(mirror, snapshot, parentGuid)` (the clipboard can paste, the target is a
+  folder below the root, and not a cut folder or inside one), and `cut` dims nodes. The view sends
+  `bookmarks/clipboard/refresh` on every show, on window `focus` and when a right-click menu opens;
+  the menu is rebuilt when the answer arrives (`clipboard` is in its dependencies).
+- **Cut and Copy.** `bookmarks/cut` and `bookmarks/copy` with the selection, or the tree folder
+  the menu or key is on. They are never split into runs: a second clipboard write would replace the
+  first, so more than `BOOKMARK_LIMITS.guids` nodes or a root disables both. Copy URL stays and
+  writes only the address (`navigator.clipboard.writeText`).
+- **Paste target** (`paste.ts`, the Library's `insertionPoint` for its flat content list): before
+  the last selected item (in selection order) in its folder, or at the end of the shown folder with
+  no selection; at the end when sorted (an index means nothing there); inside a folder chosen in the
+  tree (append); at the end of the shown folder from the background menu. A tag, a search and the
+  invisible root are no target. The paste carries a request id; the follow-up selects and reveals
+  `createdGuids` once they show, and a `pasteInvalid` with the same id becomes a toast listing the
+  addresses (the Library's paste error).
+- **Files.** The footer "..." menu, in the Library's order: Back up..., Restore (the automatic
+  backups by date and bookmark count, newest first, then Choose file...), Import bookmarks from
+  HTML..., Export bookmarks to HTML..., Import from another browser.... Opening the menu sends
+  `bookmarks/listBackups`, so Restore lists what is there; until the answer only Choose file... is
+  shown. Each file action is `useBookmarkActions` `file` or `restore`: a fresh request id, recorded
+  through `ActionUi.fileSent` before sending. `state.fileResult` holds only the latest answer of any
+  window, so the view consumes a result only when its id is in its own pending set: a
+  `listBackups` answer fills the submenu, anything else becomes a toast (`fileNotice`: done,
+  cancelled, unsupported file or failed with the Library's reason; `busy` says nothing).
+- **Restore.** Asks first on the question surface (`ConfirmBar`): "Replace all bookmarks?", that
+  every current bookmark is replaced with the backup from a date or with the file chosen next, and
+  "Replace all" or "Choose file...". Only that button sends `bookmarks/restoreBackup` with
+  `confirmed: true`; Cancel and Esc send nothing. The tree reloads by itself afterwards.
+- **Import from another browser.** Sends `bookmarks/importFromBrowser` and closes the view, since
+  Firefox opens its wizard in about:preferences in a tab under the view.
+- **List columns.** The column menu sends `bookmarks/setListColumns` with the toggled list; the view
+  draws `snapshot.listColumns`, so the choice is the profile's, not the document's.
 
 ## Turning the manager on
 
@@ -757,8 +888,8 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
 4. **Bento window**: press `Cmd+Shift+O`. The view opens over the window, the toolbar strip stays
    and the controls slide out of it. The tree lists Bookmarks Toolbar (selected), Bookmarks Menu
    and Other Bookmarks, and no Mobile Bookmarks. The command palette now has "Open Bookmarks".
-5. **Bento window**: in the tree footer, open the "..." menu and choose "Import and backup...". The
-   view fades out and Firefox's Library opens on All Bookmarks. Leave the Library open.
+5. **Bento window**: press Esc to close the view, then open Firefox's Library from the app menu
+   (Bookmarks, Manage Bookmarks). Leave the Library open.
 6. **Library window**: select Bookmarks Toolbar and create a folder named "Lib folder" (Organize,
    New Folder). Open it and add a bookmark (Organize, New Bookmark) named "Lib one" at
    `https://example.com/one`, with tags `alpha, beta` and keyword `lib1`.
@@ -854,6 +985,25 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
     setting and the Library key hold.
 26. **Bento window**: check the macOS window buttons stay visible and the window still drags from the
     top strip while the view, the popover and the toolbar menus are open and after they close.
+27. **Bento window**, clipboard, with a Library window open beside it: select two bookmarks and
+    press Cmd+C, then in the Library select a folder and Edit > Paste: both appear there. Copy a
+    bookmark in the Library and press Cmd+V in the view with one bookmark selected: the copy lands
+    before it and is selected. Cut a folder with Cmd+X: it dims in the content and the tree; paste
+    it in another folder: it moves and is no longer dimmed; Cmd+V again pastes nothing. Cut, then
+    copy text in another app and come back: the dimming is gone. Copy two lines of addresses in a
+    text editor and paste in the view: two bookmarks. Copy "not a url" and paste: a toast lists it.
+    Press Cmd+C in the search field and an inspector field: the text is copied, not the bookmarks.
+    Right-click a tag: no Paste. Sort by Name, select a bookmark and paste: it appends.
+28. **Bento window**, files, from the "..." menu: Export bookmarks to HTML... (the dialog's title is
+    the Library's, over this window; Save, then Cancel on a second try: "Bookmarks exported", then
+    "Export cancelled"), Import bookmarks from HTML... with that file (the tree reloads, a toast
+    says imported), Back up..., then Restore: the submenu lists the automatic backups by date;
+    choose one: the question "Replace all bookmarks?" appears and Cancel changes nothing; choose it
+    again and Replace all: the tree is replaced. Restore > Choose file... with a `.txt` file:
+    "Restore failed", "Unsupported file type". Import from another browser...: the view closes and
+    Firefox's import wizard shows in a tab; check it lays out in Bento's preferences page.
+29. **Bento window**: middle-click a bookmark: a tab opens behind the view, which stays open with the
+    focus where it was. Switch the list's columns, quit and relaunch: the columns hold.
 
 ## Pitfalls
 
@@ -957,6 +1107,18 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
   included, but `open` never follows one that is not `openable`.
 - A private window must not receive `bookmarks/*` events. They are in `WORKSPACE_BOUND_EVENTS` and sent
   to the regular audience; a new event type needs both.
+- Keep the clipboard in the Library's format. The flavour order, `wrapNode`'s JSON with `instanceId`
+  and the `action,profile` flavour are what let the Library move a Bento cut and Bento move a
+  Library cut; a hand-built serialization or a missing `instanceId` makes every cross paste a copy
+  and refuses folders. Clear a pasted cut with `text/x-moz-place-empty` (an empty transferable can
+  crash), and set the new cut's owner before `setData`, or the old owner's `LosingOwnership` reports
+  the new cut as lost.
+- Never let one clipboard item fail a paste: `handleTransferItems` throws for an unsupported type or
+  a foreign folder, which would drop every other item. Items are checked and rebuilt first.
+- Never run a file dialog inside the write queue: an open dialog would hold every bookmark edit.
+  Never pass a path between tools and the experiment; a restore names a backup by file name only.
+- A restore without `confirmed: true` must do nothing: the wire guard, the store and the experiment
+  each refuse it.
 
 ### View
 
@@ -1026,6 +1188,19 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
   handler, to the nearest row and the nearest tile across. A column count from the first row and a
   fixed index stride broke on separators, which span the whole grid: a leading one made every row
   look one tile wide, and one in the middle shifted the stride for every row after it.
+- The effect that resets a gone location must be declared after the follow-ups effect, or a tag
+  rename falls back to the toolbar: the renamed tag's follow-up moves the view to the new name, and
+  an earlier reset effect sees the old name gone first and sends the view to the toolbar.
+- `state.fileResult` and `state.openPrepared` are single slots shared by every window. Match the
+  request id against what this view sent (`pendingFiles`, `pendingOpen`); a toast for another
+  window's export, or a `listBackups` answer taken for an export's, was the failure.
+- Never split Cut or Copy into runs as move and remove are: each clipboard write replaces the last,
+  so only the final run would be on the clipboard. Disable them past the cap instead.
+- The Library's flat content list pastes before the last selected item, not after it
+  (`places-tree.js`, `DROP_BEFORE`), and appends in a sorted view; a single selected folder takes
+  the paste inside it only in a tree.
+- The toast stack sits beside the folder tree, not over it: at the window's left edge it covered the
+  "..." button that every file action starts from.
 
 ### Popover and toolbar
 

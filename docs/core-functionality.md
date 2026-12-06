@@ -838,7 +838,11 @@ reads and writes the same bookmarks as Firefox's Library, star panel, bookmarks 
 Sync: the Bookmarks Toolbar, Bookmarks Menu, Other Bookmarks and Mobile Bookmarks folders, folders
 inside them at any depth, separators, tags and keywords. Nothing is copied or imported; a change made
 in Bento shows in the Library at once, and the other way round. Changes made in the view go on
-Firefox's own undo history, so Undo and Redo in the Library also undo and redo them.
+Firefox's own undo history, so Undo and Redo in the Library also undo and redo them. In the view,
+Cmd/Ctrl+Z undoes and Shift+Cmd/Ctrl+Z (Ctrl+Y on Windows and Linux) redoes the last change on that
+same history, also from Undo and Redo in the folder column's menu; while a text field has the focus
+those keys undo its typing instead. A change of several items at once (a move, a delete, adding or
+removing a tag on a selection, a tag rename) is one step.
 
 Turn it on in Settings (Workspaces, "Bookmarks manager", Off by default, saved for the whole profile
 and included in backups). On, the command palette gains "Open Bookmarks", Cmd/Ctrl+Shift+O opens the
@@ -862,33 +866,67 @@ The view has three regions:
   with a count per folder; the view reopens on the folder last shown while the window stays open
   (after a restart it opens on the Bookmarks Toolbar). Below it, every tag with how many bookmarks
   carry it. Each tag has a colour, shown as a dot. A chosen tag filters the view and can be removed
-  from the header; a search while it is on looks only at that tag's bookmarks. The column's menu
-  sorts the current folder by name for good, the way Firefox's Sort By Name does, shows the open
-  tabs drawer, and opens Firefox's Library for import, export and backups.
-- **Contents.** The selected folder's bookmarks, folders and separators in Firefox's order, as a
-  grid of tiles (favicon, title, site, tags) or a list (favicon, title, address, tags, date added);
-  the Grid and List toggle in the header is remembered. Folders in the grid preview their first
-  four bookmarks' icons. The header also shows the folder's path
-  (each part navigates), its item count, a search field that finds bookmarks by title, address or
-  tag in every folder and lists them with their folder path, a Sort menu that orders the view by
-  name or date added without changing Firefox's order, and New (Bookmark, Folder, Separator).
+  from the header; a search while it is on looks only at that tag's bookmarks. A tag is renamed in
+  place (double-click, F2, or Rename tag in its right-click menu or the details pane); renaming it to
+  a tag that already exists asks once, then merges the two. A tag's menu also opens all its
+  bookmarks and removes the tag from all of them. The column's menu has Undo and Redo, sorts the
+  current folder by name for good, the way Firefox's Sort By Name does (each run between separators,
+  folders first), shows the open tabs drawer, and has the Library's Import and Backup entries: Back
+  up, Restore (one of Firefox's automatic backups, listed by date, or a file you choose), Import
+  bookmarks from HTML, Export bookmarks to HTML, and Import from another browser (Firefox's import
+  wizard, which opens in a tab, so the view closes). Restore replaces every bookmark, so it asks
+  first. Each of them ends with a short notice: done, cancelled, or failed with the reason.
+- **Contents.** The selected folder's bookmarks, folders and separators, as a grid of tiles
+  (favicon, title, site, tags) or a list; the Grid and List toggle in the header is remembered. A
+  tile or row names up to two tags and counts the rest as "+N"; when the second tag's name has no
+  room, it joins the count. Folders in the grid preview their first four bookmarks' icons. The list
+  has the Library's columns: Name always, and Address, Tags, Most recent visit, Visit count, Added
+  and Modified, shown or hidden from the button at the end of the column headings (or a right-click
+  on them); the choice is remembered. In a narrow window the visit and date columns, then the
+  address, give way. The header also shows the folder's path (each part navigates), its item
+  count, a search field that finds bookmarks by title, address or tag in every folder and lists
+  them with their folder path, a Sort menu, and New (Bookmark, Folder, Separator). The Sort menu
+  orders the view by any of the Library's columns (Name, Tags, Address, Most recent visit, Visit
+  count, Added, Modified), ascending or descending, or Manual for Firefox's own order; as in the
+  Library, the choice holds for every folder and is remembered, and it only changes what the view
+  shows. A click on a column heading sorts by it, a second reverses it and a third goes back to
+  Manual. A sorted view hides separators and cannot be reordered by dragging.
   Double-click or Enter opens a bookmark as a new panel in the current workspace and Cmd/Ctrl+Enter
-  opens it in a new tab; Enter on a folder opens it and Backspace goes up. Items drag to reorder
+  opens it in a new tab; a middle-click opens it in a background tab and leaves the view open. Enter on a
+  folder opens it and Backspace goes up. Items drag to reorder
   within a folder, or onto another folder in the contents or the tree to move; Esc cancels. Right-
   click, the Menu key or Shift+F10 opens Bento's menu: for a bookmark, Open in panel, Open in tab,
-  Copy URL, Edit tags, Move to and Delete; for a folder, Open all in panels, New bookmark, New
-  folder, New separator, Sort by name, Rename, Move to and Delete (the four Firefox folders cannot
-  be renamed, moved or deleted). Deleting removes at once and offers Undo for a few seconds; Undo
-  puts the items back where they were, with their tags and keywords, as long as nothing else has
-  been changed since. Firefox's saved searches
-  (`place:` bookmarks) are shown dimmed and can only be moved or deleted.
+  Open in new window, Open in new private window, Copy URL, Edit tags, Move to and Delete; for a
+  folder, Open all in panels, Open all in tabs, New bookmark, New folder, New separator, Sort by
+  name, Rename, Move to and Delete (the four Firefox folders cannot be renamed, moved or deleted);
+  for several items, Open in panels, Open in tabs, Open in new window, Add tag, Move to and Delete.
+  Every item and selection menu also has Cut, Copy and Paste, and the background's menu has Paste;
+  Cmd/Ctrl+X, Cmd/Ctrl+C and Cmd/Ctrl+V do the same in the contents and on a folder in the tree (in
+  a text field they stay the field's own). They use the system clipboard in Firefox's own formats,
+  so bookmarks copied in Bento paste in Firefox's Library and toolbar and the other way round, a
+  copied page address or a list of addresses from another app pastes as new bookmarks, and cut
+  items stay dimmed until they are pasted or something else is copied. Paste puts the items before
+  the last selected one, at the end of the folder when nothing is selected or the view is sorted,
+  and inside a folder chosen in the tree; it is not offered in a tag or a search. Addresses that
+  cannot be bookmarked are listed in a notice.
+  Opening many bookmarks at once (a folder, a selection or a tag) asks first, like Firefox, when it
+  would open more than Firefox's warning count. Move to opens a folder picker: the folder tree
+  under the four Firefox folders, New folder (made inside the chosen folder, then chosen), and
+  Move. Deleting removes at once and offers Undo for a few seconds; Undo puts the items back where
+  they were, with their tags and keywords, as long as nothing else has been changed since.
+  Addresses Bento does not open, such as bookmarklets (`javascript:`), are kept, shown and edited
+  like any other; their open actions are disabled with the reason, and double-click or Enter
+  selects them. Firefox's saved searches (`place:` bookmarks) are shown dimmed and can only be
+  moved or deleted.
 - **Details.** The right pane edits the selection: Name and Address (Enter or leaving the field
   saves), Tags (type to add, with suggestions from your existing tags; tags belong to the address,
   so every bookmark of the same page shares them, and the pane says so when that applies), Keyword
-  (the shortcut word Firefox's address bar accepts), Folder with Move to, Added and Modified, and
+  (the shortcut word Firefox's address bar accepts; an address with several keywords lists the
+  others under the first, which is the one edited), Folder with Move to, Added and Modified, and
   Open in panel, Open in tab, Copy URL and Delete. A folder shows its name and counts with Sort by
-  name, Open all in panels and Delete; several items show their count with Move to, Add tag, Open
-  all in panels and Delete. In a window narrower than about 1,100 px the pane hides behind an Info
+  name, Open all in panels, Open all in tabs and Delete; several items show their count with Move
+  to, Add tag, Open all in panels, Open all in tabs and Delete; a tag shows its count with Open all
+  in panels, Open all in tabs, Rename tag and Remove tag from all. In a window narrower than about 1,100 px the pane hides behind an Info
   button, and selecting several items shows a bar with Open, Move, Tag and Delete.
 
 The header's "Open tabs" toggle opens a drawer with this window's tabs and panels in the active
