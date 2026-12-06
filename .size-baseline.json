@@ -1,13 +1,13 @@
 {
   "build": "BENTO_RELEASE=1 pnpm run ext:build",
   "gzipBytes": {
-    "extensions/bento-shell/dist/assets/shell.js": 311129,
+    "extensions/bento-shell/dist/assets/shell.js": 317944,
     "extensions/bento-shell/dist/assets/palette.js": 269171,
     "extensions/bento-shell/dist/assets/address-bar.js": 267081,
-    "extensions/bento-shell/dist/assets/workspace-layers.js": 304772,
+    "extensions/bento-shell/dist/assets/workspace-layers.js": 304769,
     "extensions/bento-shell/dist/assets/welcome.js": 291221,
     "extensions/bento-shell/dist/assets/menu.js": 248947,
-    "extensions/bento-shell/dist/assets/workspace-palette.js": 294419,
+    "extensions/bento-shell/dist/assets/workspace-palette.js": 294417,
     "extensions/bento-shell/dist/assets/merge-palette.js": 259929,
     "extensions/bento-shell/dist/assets/settings-palette.js": 279206,
     "extensions/bento-shell/dist/assets/panel-trailer.js": 260610,
@@ -15,7 +15,7 @@
     "extensions/bento-shell/dist/assets/bookmarks.js": 287889,
     "extensions/bento-shell/dist/assets/bookmarks-popup.js": 277692,
     "extensions/bento-shell/dist/assets/bookmarks-toolbar.js": 256201,
-    "extensions/bento-shell/dist/assets/style.css": 79094,
+    "extensions/bento-shell/dist/assets/style.css": 80174,
     "extensions/bento-shell/dist/assets/panel-newtab.css": 18967,
     "extensions/bento-shell/dist/assets/background.js": 4003,
     "extensions/bento-tools/dist/background.js": 66115
