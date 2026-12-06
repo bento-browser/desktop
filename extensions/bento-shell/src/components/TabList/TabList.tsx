@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, RefObject } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import type { Workspace } from '@shared/protocol';
 import { Button, IconButton, Input } from '@muxui/react';
 import Plus from 'lucide-react/dist/esm/icons/plus';
 import Search from 'lucide-react/dist/esm/icons/search';
@@ -32,7 +33,6 @@ import {
   openSearch,
   searchOnRailChange,
 } from './searchState';
-import { getThemeMeta } from '../../theme/presets';
 import { BentoIcon } from '../primitives';
 import './TabList.css';
 import { encodeTitlePayload, sendChromeTitle } from '../../bridge/chromeTitle';
@@ -41,6 +41,7 @@ import { useRailTransitioning } from '../../sidebar/railPhase';
 import { useRailViewport } from '../../sidebar/railViewport';
 import { useSettingsStore } from '../../state/settings';
 import { useSidebarCardsStore } from '../../state/sidebarCards';
+import { WorkspaceMark, workspaceMarkColor } from '../WorkspaceMark/WorkspaceMark';
 
 export interface TabListProps {
   onActivate: (id: number) => void;
@@ -98,9 +99,7 @@ interface TabListSearchResult {
   domain?: string;
   favIconUrl?: string;
   workspaceId: string;
-  workspaceName: string;
-  workspaceIcon: string;
-  workspaceThemeColor: string;
+  workspace: Workspace;
 }
 
 function encodeSelectedTabIds(ids: number[]): string {
@@ -1074,7 +1073,7 @@ function TabListPane({
         <div className="bento-tab-list-search__results" style={{ paddingBlockEnd: cardsInset }}>
           {searchResults.map((result) => {
             const style = {
-              '--bento-search-result-accent': result.workspaceThemeColor,
+              '--bento-search-result-accent': workspaceMarkColor(result.workspace),
             } as CSSProperties;
             return (
               <div
@@ -1090,13 +1089,11 @@ function TabListPane({
                   size="sm"
                   className="bento-tab-list-search__result-main"
                   aria-label={`${result.kind === 'panel' ? 'Panel' : 'Tab'}: ${result.title} in ${
-                    result.workspaceName
+                    result.workspace.name
                   }${result.domain ? `, ${result.domain}` : ''}`}
                   onActivate={() => onRunSearchResult(result)}
                 >
-                  <span className="bento-tab-list-search__workspace-avatar" aria-hidden="true">
-                    {result.workspaceIcon}
-                  </span>
+                  <WorkspaceMark workspace={result.workspace} />
                   {result.favIconUrl ? (
                     <img
                       className="bento-tab-list-search__favicon"
@@ -1350,7 +1347,6 @@ export function TabList({
         if (!workspaceId) return [];
         const workspace = workspacesById[workspaceId];
         if (!workspace) return [];
-        const theme = getThemeMeta(workspace.themeId);
         return [
           {
             id: tab.id,
@@ -1359,9 +1355,7 @@ export function TabList({
             domain: searchResultDomain(tab.url),
             favIconUrl: tab.favIconUrl,
             workspaceId,
-            workspaceName: workspace.name,
-            workspaceIcon: workspace.icon || workspace.name.trim().slice(0, 1).toUpperCase() || '?',
-            workspaceThemeColor: theme.brand60,
+            workspace,
           },
         ];
       })

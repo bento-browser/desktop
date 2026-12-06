@@ -805,20 +805,6 @@ html:not([data-bento-collapsed='true'])
   color: var(--muxui-semantic-color-neutral-90);
 }
 
-.bento-tab-list-search__workspace-avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--bento-favicon-size);
-  height: var(--bento-favicon-size);
-  border-radius: var(--muxui-reference-dimension-radius-xs);
-  background-color: var(--bento-search-result-accent);
-  color: var(--muxui-semantic-color-neutral-5);
-  font-size: var(--bento-tab-row-font-size);
-  line-height: 1;
-  overflow: hidden;
-}
-
 .bento-tab-list-search__favicon {
   width: var(--bento-favicon-size);
   height: var(--bento-favicon-size);

@@ -200,6 +200,12 @@ is a `color-mix` of one Mux color token (`--muxui-semantic-color-neutral-60`,
 and 14% in dark. It keeps one-class specificity so the active and selected fills that
 follow it win. State icons are `<img>` files, not Mux parts.
 
+`components/WorkspaceMark` is the one workspace square (sidebar search results): the
+workspace's icon or initial in `--muxui-semantic-color-neutral-5` on its theme's `brand60`,
+passed inline as `--bento-workspace-mark-color` over a declared default of
+`--bento-workspace-accent`. It is decorative (`aria-hidden`); the control around it names the
+workspace.
+
 Single-line sidebar text that ellipsizes (`overflow: hidden`) at `line-height: 1`
 (tab and folder titles, search result titles, the switcher's name, the New label)
 clips its descenders: Inter's g, j, p, q and y reach 0.4 to 1px below the line box
