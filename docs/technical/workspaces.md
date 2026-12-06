@@ -1516,25 +1516,25 @@ everything in `extensions/bento-shell/src/state/tabDuplicates.ts`:
   nothing, so it shows a count on its rows but no line and no entry.
 - `copiesInOtherSpaces`: per address, the tab to go to in each other workspace: a copy in
   this window first (where `tab/activate` switches), then the copy `pickSurvivors` keeps.
-  The row marks, the menu's Also open in and the view's All spaces rows all use it.
+  The menu's Also open in and the view's All spaces rows use it.
 - `useTabOtherWorkspaces` and `useShowTabsInOtherSpaces`: the marks and their setting.
 
 Renderer:
 
 - `components/TabRow/TabRowTrailing.tsx` renders the row's right edge (marks, "+N" after
   `MAX_SPACE_MARKS`, the count) as a third grid column the title truncates before. It
-  subscribes to other workspaces only while the setting is on. The marks are Mux
-  `IconButton`s around the shared `components/WorkspaceMark` square, each with its own
-  accessible name ("Also open in Work"), inside `.bento-tab-row__spaces`, whose native `title`
-  names every other workspace ("Also open in Work, Personal"). Each mark's wrapper
-  stops click, mousedown, auxclick, double-click and dragstart, so a mark never activates,
-  selects, renames, closes or drags the row. The count, "+N" and the gaps stop nothing:
-  a click, middle-click or drag there acts on the row. TabRow.css: a hovered row that is not
-  the active one drops the whole trailing column (`display: none`) and keeps the title mask,
-  so the actions take the marks' place and nothing moves under the pointer; the active row,
-  whose Close is always shown and never moves, keeps marks and count left of it and reserves
-  the button's width at its end; `.bento-tab-row__actions` takes no pointer events itself
-  (only its buttons do), since its inset reaches over the active row's marks.
+  subscribes to other workspaces only while the setting is on. The marks are indicators on
+  every row: the shared `components/WorkspaceMark` squares inside `.bento-tab-row__spaces`, a
+  `role="group"` whose `aria-label` and native `title` both name every other workspace ("Also
+  open in Work, Personal"); "+N" is hidden from assistive technology, since the label names
+  them all. Nothing in the trailing column is a button, a tab stop or a handler: a click,
+  middle-click or drag there acts on the row. Going to a copy is the tab menu's Also open in
+  or the duplicates view. TabRow.css: a hovered row that is not the active one drops the whole
+  trailing column (`display: none`) and keeps the title mask, so the actions take the marks'
+  place; the active row, whose Close is always shown and never moves, keeps marks and count
+  left of it and reserves the button's width at its end; `.bento-tab-row__actions` takes no
+  pointer events itself (only its buttons do), since its inset reaches over the active row's
+  marks.
 - `components/DuplicatesView/` holds the view (`DuplicatesView.tsx`, the pure model in
   `reviewModel.ts`), the quiet line (`DuplicatesLine.tsx`, drawn by `TabListPane` one row slot
   after the last row, inside the virtualizer's `paddingEnd`) and the notice
@@ -1652,8 +1652,7 @@ Bridge:
   its partition. `subscribeToDuplicatesReview` takes only its own window's requests, opens
   the view (at the tab's address when it is duplicated) and expands a collapsed or hidden
   sidebar. Also open in items are `also-open-in:<tab id>`. Chrome sends `tab/goToCopy` with
-  the menu's tab as `sourceId` and that id as `copyId`, and so do the row marks and the
-  view's All spaces rows. Tools (`goToCopy`) refuses a request without a known sending
+  the menu's tab as `sourceId` and that id as `copyId`, and so do the view's All spaces rows. Tools (`goToCopy`) refuses a request without a known sending
   window, and goes there only when the source is a tab of the sending window and the copy
   passes `isCopyToGoTo`: exactly the source's URL, a regular sidebar tab (not a panel, not
   closing) of a regular window, in a non-ephemeral workspace; a private window's request is
@@ -2697,9 +2696,13 @@ Manual verification: [manual-regression-areas.md](manual-regression-areas.md#tab
   panel and turned the tab into a panel. On such rows the whole trailing column gives way with
   `display: none`, so nothing moves under the pointer and no hidden part takes a click meant
   for an action. Only the active row, whose Close is always shown and never moves, keeps its
-  marks clickable. Do not give `.bento-tab-row__actions` pointer events of its own: its
-  padding inset reaches over the active row's marks, so only the buttons inside take the
-  pointer.
+  marks. Do not give `.bento-tab-row__actions` pointer events of its own: its padding inset
+  reaches over the active row's marks, so only the buttons inside take the pointer.
+- Do not make the trailing marks clickable on any row. They were buttons on the active row
+  that went to the other copy (2026-12-07), while on other rows Convert to panel appears where
+  a mark was drawn, so a click learned on the active row turned a tab into a panel elsewhere.
+  They are a labelled group with no handler; Also open in and the duplicates view go to a
+  copy.
 - Do not close a duplicate that undo cannot recreate (`file:` and other non-web pages) in the
   same `tabs.remove` call as web copies, nor more than 25 of them in one close. The first
   version closed 35 `file:` copies in one call: Firefox kept the newest 25 entries, `tabs.create`

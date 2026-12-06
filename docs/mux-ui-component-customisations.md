@@ -211,10 +211,9 @@ never opacity, so a hidden part takes no click: a hovered row that is not the ac
 drops the whole column, marks included, so nothing moves under the pointer. The active row
 keeps it left of its always-shown Close, reserves the button's width at its end
 (`action-count x action-size` plus `space-4xs`) and drops the title mask for a plain
-ellipsis. The marks sit in `.bento-tab-row__spaces`, which carries the native `title`. Each mark is a Mux `sm` ghost `IconButton` shrunk to the favicon
-(`.bento-tab-row__space-button`: `--bento-favicon-size` width, height and minimums, no
-padding, the `xs` radius) around the Bento `WorkspaceMark`; after a Mux upgrade that changes
-IconButton sizing, recheck that the mark stays 16px and centred.
+ellipsis. The marks are indicators, not controls: plain Bento `WorkspaceMark` squares inside
+`.bento-tab-row__spaces`, a `role="group"` whose `aria-label` and native `title` name every
+other space, with no button, handler or tab stop, so a click on them reaches the row.
 
 `components/WorkspaceMark` is the one workspace square (search results, tab rows, the
 duplicates view): the workspace's icon or initial in `--muxui-semantic-color-neutral-5` on

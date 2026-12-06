@@ -442,10 +442,10 @@ in a folder, one asleep) and the current tab open twice:
 5. Turn on Show tabs open in other spaces with the same address in two other workspaces:
    the marks appear left of the count; hovering a row that is not the current tab shows only
    its buttons, nothing sliding under the pointer; on the current tab the marks stay, pointing
-   at them names both workspaces, and a click switches to that workspace's copy without
-   activating the clicked row. Also open in lists
-   the same workspaces with the setting off. With that workspace shown in another window, the
-   click brings that window forward with the copy selected. Open Also open in, navigate the
+   at them names both workspaces, and clicking or dragging them acts on the row as anywhere
+   else on it. Tab never stops on a mark. Also open in lists the same workspaces with the setting off.
+   With that workspace shown in another window, choosing it brings that window forward with
+   the copy selected. Open Also open in, navigate the
    listed copy to another address in its workspace, then choose the item: nothing happens.
 6. Collapse the sidebar with the view open: it closes and the rail shows no numbers or
    marks; the numbers and marks fade with the row text during the collapse.

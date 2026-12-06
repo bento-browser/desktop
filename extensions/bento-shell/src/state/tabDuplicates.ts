@@ -128,8 +128,7 @@ export function duplicateCloseCount(
 /**
  * For each address, the copy to go to in every workspace other than `workspaceId`: a sidebar tab
  * showing it there, preferring one in `windowId` (where the switch happens), then the copy closing
- * duplicates would keep. Rows' other-space marks, "Also open in" and the duplicates view all go
- * there. The caller orders the workspaces and drops private ones.
+ * duplicates would keep. "Also open in" and the duplicates view go there. The caller orders the workspaces and drops private ones.
  */
 export function copiesInOtherSpaces(
   byId: TabsById,

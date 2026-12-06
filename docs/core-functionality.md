@@ -458,11 +458,11 @@ window closes; a second close or Undo waits for the one before it.
 With Show tabs open in other spaces on (Settings, Tab appearance; Off by default), a
 row whose address is also open in other regular workspaces shows each workspace's emoji
 or initial in its colour at the right, before the copy count: two at most, then "+N".
-On a hovered row the marks give way to the row's buttons, like the count. The current tab keeps
-them beside Close: pointing at them there names every such workspace, and clicking one goes to
-that workspace's copy without selecting the row. Whatever the switch, the tab menu's
-Also open in and the duplicates view's All spaces list the same workspaces and go to their
-copies from any row. Going to a copy
+The marks only show where the address is open: a click on them acts as a click on the row.
+On a hovered row they give way to the row's buttons, like the count; the current tab keeps them
+beside Close, where pointing at them names every such workspace. Whatever the switch, the tab
+menu's Also open in and the duplicates view's All spaces list the same workspaces and go to
+their copies from any row. Going to a copy
 switches the window to that workspace and selects the copy, a copy in this window
 first; when another window shows that workspace, Bento brings that window forward and
 selects the copy there, as Switch to tab does. Bento goes only to a copy that still has the

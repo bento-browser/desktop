@@ -416,7 +416,7 @@ StatesIconsOff.storyName = 'Tab states (custom icons Off)';
 
 // Duplicate marks: copies of an address in this space (the count) and in other spaces (the marks,
 // with the "Show tabs open in other spaces" setting On). Hover a row: marks and count give way to
-// the actions. The active row keeps both left of Close, and its marks stay clickable.
+// the actions. The active row keeps both left of Close. The marks are indicators only.
 const DUP_SPACES = [
   makeWorkspace({ id: 'w-design', name: 'Design', themeId: 'standard-harbour', createdAt: 1 }),
   makeWorkspace({ id: 'w-work', name: 'Work', themeId: 'standard-amber-grove', createdAt: 2 }),
