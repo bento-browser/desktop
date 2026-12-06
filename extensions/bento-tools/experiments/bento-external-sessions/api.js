@@ -826,8 +826,8 @@
 
   // Mirrors inferImageContentType in experiments/bento-privacy/api.js (experiments cannot share a
   // file), without its content-type fallback: only bytes that look like one of these images count.
-  // The ext-*.js sandbox defines no atob or TextDecoder (wantGlobalProperties is ChromeUtils
-  // only), so this file decodes by hand.
+  // The ext-*.js sandbox has no web globals of its own (atob, TextDecoder); bento-privacy imports
+  // some into the shared scope, but only once it has loaded, so this file decodes by hand.
   function sniffIconType(bytes) {
     if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e) {
       return 'image/png';
@@ -865,14 +865,13 @@
     return /<svg[\s>]/i.test(head) ? 'image/svg+xml' : '';
   }
 
-  // mozStorage returns a BLOB column as an array of byte values.
+  // mozStorage returns a BLOB column as an array of byte values (from another compartment, so
+  // only its shape is checked).
   function blobBytes(value) {
     if (value instanceof Uint8Array) return value;
-    if (Array.isArray(value)) return Uint8Array.from(value);
-    if (ArrayBuffer.isView(value)) {
-      return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
-    }
-    return null;
+    return value && typeof value === 'object' && typeof value.length === 'number'
+      ? Uint8Array.from(value)
+      : null;
   }
 
   function iconDataUrlFromBytes(value) {

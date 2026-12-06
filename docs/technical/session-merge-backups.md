@@ -423,10 +423,12 @@ browser's files. Nothing is fetched and no page loads.
 - Not covered: Safari is not a merge source, and the startup Firefox/Zen profile
   import restores tabs through SessionStore (Firefox keeps its own `image`; the
   Zen conversion in `patches/core-ui/09` does not copy it).
-- Pitfall: experiment scripts run in the ext-*.js sandbox, whose
-  `wantGlobalProperties` is `ChromeUtils` only, so `atob`, `btoa` and
-  `TextDecoder` are not defined there (Node, where the tests run, has them). The
-  reader decodes base64 and sniffs SVG by hand, and the test hides both globals.
+- Pitfall: experiment scripts run in the shared ext-*.js sandbox, created with
+  `wantGlobalProperties: ["ChromeUtils"]` only. `TextDecoder` and `btoa` exist
+  there only after bento-privacy's `Cu.importGlobalProperties` has run (load
+  order), and nothing imports `atob`; Node, where the tests run, has all three.
+  The reader decodes base64 and sniffs SVG by hand, and the test hides `atob`
+  and `TextDecoder`.
 - Failure: a missing, oversized (over 256 MB), locked, unreadable or differently
   shaped store, or bytes that are not an allowed image, mean no icon for those
   tabs, never a failed merge.

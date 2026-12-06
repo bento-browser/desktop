@@ -39,6 +39,8 @@ interface ExecuteExternalMergeOptions {
 }
 
 const TAB_CREATE_TIMEOUT_MS = 8000;
+// Copying a large icon database can take seconds; past this the merge ends without waiting.
+const ICON_LOOKUP_TIMEOUT_MS = 20000;
 const CANCELLED_MESSAGE = 'Browser session merge was cancelled.';
 
 function sourceWorkspaceName(
@@ -254,7 +256,11 @@ async function applyImportedFavicons(
   const api = browser.bentoExternalSessions;
   if (tabs.length === 0 || typeof api?.applyImportedFavicons !== 'function') return;
   try {
-    await api.applyImportedFavicons(sourceId, tabs);
+    await withTimeout(
+      api.applyImportedFavicons(sourceId, tabs),
+      ICON_LOOKUP_TIMEOUT_MS,
+      'Imported tab icon lookup timed out.',
+    );
   } catch (err) {
     console.warn('[bento-tools] externalMerge: imported tab icons failed:', err);
   }
