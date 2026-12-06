@@ -48,6 +48,19 @@ export function countOf(data: BookmarksData, guid: string): number {
   return childrenOf(data, guid).filter((child) => child.type !== 'separator').length;
 }
 
+/** Icons a folder tile previews. */
+export const MOSAIC_SIZE = 4;
+
+/** The addresses a folder tile previews: its first bookmarks (not queries), at most four. */
+export function folderPreview(data: BookmarksData, guid: string): string[] {
+  const urls: string[] = [];
+  for (const child of childrenOf(data, guid)) {
+    if (child.type === 'bookmark' && child.url && !isPlaceQuery(child)) urls.push(child.url);
+    if (urls.length === MOSAIC_SIZE) break;
+  }
+  return urls;
+}
+
 export const plural = (count: number, one: string, many = `${one}s`): string =>
   `${count} ${count === 1 ? one : many}`;
 
@@ -208,14 +221,23 @@ function matchRank(node: PlacesNode, query: string): number {
 }
 
 /** Search across every bookmark and folder: title, address and tags that contain the query,
- * title prefixes first, then tree order. Each hit carries the folders above it. */
-export function searchItems(data: BookmarksData, roots: Roots, query: string): ContentItem[] {
+ * title prefixes first, then tree order. Each hit carries the folders above it. With a `tag`
+ * (the tag filter is on) only the bookmarks with that tag are searched. */
+export function searchItems(
+  data: BookmarksData,
+  roots: Roots,
+  query: string,
+  tag: string | null = null,
+): ContentItem[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return [];
   const hits: Array<{ item: ContentItem; rank: number }> = [];
   const visit = (guid: string) => {
     for (const node of childrenOf(data, guid)) {
-      const rank = node.type === 'separator' ? -1 : matchRank(node, needle);
+      const rank =
+        node.type === 'separator' || (tag !== null && !hasTag(node, tag))
+          ? -1
+          : matchRank(node, needle);
       if (rank !== -1) {
         hits.push({ item: { node, path: pathOf(data, node.guid).slice(0, -1) }, rank });
       }

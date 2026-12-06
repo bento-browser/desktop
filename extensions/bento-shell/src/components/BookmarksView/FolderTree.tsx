@@ -1,5 +1,5 @@
-// The left column: the folder tree from the four Firefox roots, the tag list below it, and a "..."
-// menu in the footer. Folder rows are drop targets (a drag onto one moves into it). The tree and
+// The left column: the folder tree from the four Firefox roots (each with its own glyph), the tag
+// rail below it (each tag with its dot, tagHue.ts), and a "..." menu in the footer. Folder rows are drop targets (a drag onto one moves into it). The tree and
 // the tags are one outline with a single tab stop and arrow-key navigation (treeNav.ts); a
 // chevron, or the Left and Right keys, opens and closes a folder.
 
@@ -8,18 +8,19 @@ import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
 import { Text } from '@muxui/react';
 import ChevronRight from 'lucide-react/dist/esm/icons/chevron-right';
 import Ellipsis from 'lucide-react/dist/esm/icons/ellipsis';
-import Folder from 'lucide-react/dist/esm/icons/folder';
-import Tag from 'lucide-react/dist/esm/icons/tag';
 import type { PlacesTag } from '@shared/protocol';
 
 import { BentoIcon } from '../primitives';
 import { EntryMenu } from './EntryMenu';
+import { folderIcon } from './folderIcon';
 import { footerEntries, type FooterHandlers } from './menuEntries';
 import type { TreeRow } from './model';
+import { TagDot } from './Tags';
 import { navKey, type NavRow } from './treeNav';
-import type { Location } from './types';
+import type { Location, Roots } from './types';
 
 export interface FolderTreeProps {
+  roots: Roots;
   rows: readonly TreeRow[];
   tags: readonly PlacesTag[];
   location: Location;
@@ -35,6 +36,7 @@ const isCurrent = (location: Location, row: NavRow): boolean =>
     : location.kind === 'tag' && location.name.toLowerCase() === row.name.toLowerCase();
 
 export function FolderTree({
+  roots,
   rows,
   tags,
   location,
@@ -121,7 +123,7 @@ export function FolderTree({
             >
               <BentoIcon icon={ChevronRight} size="xs" />
             </span>
-            <BentoIcon icon={Folder} size="sm" />
+            <BentoIcon icon={folderIcon(roots, row.guid)} size="sm" />
             <Text variant="body" size="sm" truncate className="bento-bookmarks__tree-title">
               {row.title}
             </Text>
@@ -155,7 +157,9 @@ export function FolderTree({
                   onClick={() => onNavigate({ kind: 'tag', name: tag.name })}
                 >
                   <span className="bento-bookmarks__chevron" data-empty="true" aria-hidden="true" />
-                  <BentoIcon icon={Tag} size="sm" />
+                  <span className="bento-bookmarks__tag-slot">
+                    <TagDot name={tag.name} />
+                  </span>
                   <Text variant="body" size="sm" truncate className="bento-bookmarks__tree-title">
                     {tag.name}
                   </Text>

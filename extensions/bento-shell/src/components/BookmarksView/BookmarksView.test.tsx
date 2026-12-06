@@ -9,6 +9,7 @@ import {
   SAMPLE_TABS,
 } from '../../state/__fixtures__/bookmarks';
 import BookmarksView, { type BookmarksViewProps } from './BookmarksView';
+import { tagHue } from './tagHue';
 import { byTitle } from './testData';
 
 /** Server rendering reads the store's initial state, so the view is handed the mirror. */
@@ -103,6 +104,26 @@ describe('other states', () => {
     expect(markup).toContain('Tag: docs');
     expect(markup).toContain('MDN Web Docs');
     expect(markup).not.toContain('>Hacker News<');
+  });
+
+  it('previews a folder tile with its bookmarks, and names a tile\'s tags', () => {
+    const markup = render();
+    // Design holds three bookmarks: three cells, each watched for its icon.
+    expect(markup.match(/bento-bookmarks__mosaic-cell/g)).toHaveLength(3);
+    expect(markup).toContain('data-bm-url="https://paper.design/"');
+    // Bento Browser's tags: a dot in each tag's hue and its name.
+    expect(markup).toContain(`data-hue="${tagHue('bento')}"`);
+    expect(markup).toMatch(/bento-bookmarks__tag-label[^>]*>browser</);
+  });
+
+  it('shows a tag filter as a removable tag with its count, and searches inside it', () => {
+    const tag = { kind: 'tag', name: 'design' } as const;
+    const filtered = render(SAMPLE_SNAPSHOT, { initialLocation: tag });
+    expect(filtered).toContain('aria-label="Tag filter"');
+    expect(filtered).toContain('4 items');
+    const none = render(SAMPLE_SNAPSHOT, { initialLocation: tag, initialQuery: 'moon' });
+    expect(none).toContain('Search all folders');
+    expect(none).toContain('Clear search');
   });
 
   it('shows the notice with Retry instead of an editable view when the load failed', () => {

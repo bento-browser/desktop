@@ -3,6 +3,7 @@
 // focus; the nodes are its options (NodeItem), the keyboard model is the view's (selection.ts).
 // Presentational: it takes the items and what is selected, and calls back.
 
+import { useMemo } from 'react';
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
@@ -15,7 +16,7 @@ import { nodeElementId } from './focus';
 import { countOf, pathLabel, resolveFavicon } from './model';
 import { NodeItem } from './NodeItem';
 import type { Selection } from './selection';
-import type { BookmarksMirror, ContentItem, ViewLayout } from './types';
+import type { BookmarksMirror, ContentItem, MosaicCell, ViewLayout } from './types';
 
 export interface ContentProps {
   mirror: BookmarksMirror;
@@ -23,8 +24,10 @@ export interface ContentProps {
   layout: ViewLayout;
   /** Search results replace the folder: rows with their folder path. */
   query: string;
-  /** The tag whose virtual folder is shown, if any. */
+  /** The tag filter, if one is on. */
   tag: string | null;
+  /** The addresses each folder tile previews (`folderPreview`), by folder GUID; grid only. */
+  previews: ReadonlyMap<string, readonly string[]>;
   selection: Selection;
   renaming: string | null;
   dragging: ReadonlySet<string>;
@@ -41,7 +44,12 @@ export interface ContentProps {
   onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
   onNewBookmark: () => void;
   onShowTabs: () => void;
+  onClearSearch: () => void;
+  /** Turns the tag filter off and keeps the search. */
+  onSearchAll: () => void;
 }
+
+const NO_CELLS: readonly MosaicCell[] = [];
 
 function EmptyState({
   query,
@@ -50,13 +58,35 @@ function EmptyState({
   tabsOpen,
   onNewBookmark,
   onShowTabs,
-}: Pick<ContentProps, 'query' | 'tag' | 'canCreate' | 'tabsOpen' | 'onNewBookmark' | 'onShowTabs'>) {
+  onClearSearch,
+  onSearchAll,
+}: Pick<
+  ContentProps,
+  | 'query'
+  | 'tag'
+  | 'canCreate'
+  | 'tabsOpen'
+  | 'onNewBookmark'
+  | 'onShowTabs'
+  | 'onClearSearch'
+  | 'onSearchAll'
+>) {
   if (query.trim()) {
     return (
       <div className="bento-bookmarks__empty-note" role="status">
         <Text variant="body" size="md" color="muted">
-          {`No results for “${query.trim()}”`}
+          {tag ? `No results for “${query.trim()}” in ${tag}` : `No results for “${query.trim()}”`}
         </Text>
+        <div className="bento-bookmarks__empty-actions">
+          {tag ? (
+            <Button variant="neutral" size="sm" onActivate={onSearchAll}>
+              Search all folders
+            </Button>
+          ) : null}
+          <Button variant="ghost" size="sm" onActivate={onClearSearch}>
+            Clear search
+          </Button>
+        </div>
       </div>
     );
   }
@@ -89,10 +119,21 @@ function EmptyState({
 }
 
 export function Content(props: ContentProps) {
-  const { mirror, items, layout, query, selection, renaming, dragging, tabIcons } = props;
+  const { mirror, items, layout, query, selection, renaming, dragging, tabIcons, previews } = props;
   const searching = query.trim() !== '';
   // Results carry a folder path each, which a tile has no room for.
   const shown: ViewLayout = searching ? 'list' : layout;
+  // Each folder tile's cells, kept between renders while its icons are unchanged, so the tile's memo holds.
+  const mosaics = useMemo(() => {
+    const cells = new Map<string, MosaicCell[]>();
+    for (const [guid, urls] of previews) {
+      cells.set(
+        guid,
+        urls.map((url) => ({ url, src: resolveFavicon(mirror.favicons, tabIcons, url) })),
+      );
+    }
+    return cells;
+  }, [previews, mirror.favicons, tabIcons]);
 
   return (
     <div className="bento-bookmarks__content" data-layout={shown}>
@@ -134,6 +175,7 @@ export function Content(props: ContentProps) {
             path={path ? pathLabel(path) : null}
             count={node.type === 'folder' ? countOf(mirror, node.guid) : 0}
             favicon={resolveFavicon(mirror.favicons, tabIcons, node.url)}
+            mosaic={mosaics.get(node.guid) ?? NO_CELLS}
             selected={selection.selected.has(node.guid)}
             cursor={selection.cursor === node.guid}
             renaming={renaming === node.guid}
@@ -153,6 +195,8 @@ export function Content(props: ContentProps) {
             tabsOpen={props.tabsOpen}
             onNewBookmark={props.onNewBookmark}
             onShowTabs={props.onShowTabs}
+            onClearSearch={props.onClearSearch}
+            onSearchAll={props.onSearchAll}
           />
         ) : null}
       </div>

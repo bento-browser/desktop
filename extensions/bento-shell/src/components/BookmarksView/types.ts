@@ -39,6 +39,12 @@ export interface ContentItem {
   path: readonly PlacesNode[] | null;
 }
 
+/** One icon of a folder tile's preview: a bookmark's address and its icon, if known yet. */
+export interface MosaicCell {
+  url: string;
+  src: string | null;
+}
+
 /** The one inline editor that can be open: the name of a node in the content area. */
 export interface RenameTarget {
   guid: string;

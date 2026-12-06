@@ -17,6 +17,7 @@ import { BentoIcon, Column, Row } from '../primitives';
 import { CreateBookmark } from './CreateBookmark';
 import { EntryMenu } from './EntryMenu';
 import { Favicon } from './Favicon';
+import { folderIcon } from './folderIcon';
 import { CommitField, TagsField } from './Fields';
 import type { MenuEntry, MenuHandlers } from './menuEntries';
 import {
@@ -254,25 +255,25 @@ function FolderDetails({
       <Head
         icon={
           <span className="bento-bookmarks__favicon bento-bookmarks__favicon--fallback" data-size="lg">
-            <BentoIcon icon={Folder} size="md" />
+            <BentoIcon icon={folderIcon(roots, node.guid)} size="md" />
           </span>
         }
         title={displayTitle(node)}
         detail={`${plural(stats.bookmarks, 'bookmark')}, ${plural(stats.folders, 'folder')}`}
       />
-      <CommitField
-        label="Name"
-        value={node.title}
-        disabled={root}
-        maxLength={BOOKMARK_LIMITS.title}
-        onCommit={(title) => {
-          if (title.trim() === '') return false;
-          if (title.trim() !== node.title) handlers.update(node.guid, { title: title.trim() });
-          return true;
-        }}
-      />
+      {/* A root keeps Firefox's name: no field to rename it. */}
       {root ? null : (
         <>
+          <CommitField
+            label="Name"
+            value={node.title}
+            maxLength={BOOKMARK_LIMITS.title}
+            onCommit={(title) => {
+              if (title.trim() === '') return false;
+              if (title.trim() !== node.title) handlers.update(node.guid, { title: title.trim() });
+              return true;
+            }}
+          />
           <FolderField path={pathLabel(path)} entries={moveEntries([node], rest)} />
           <Dates node={node} />
         </>

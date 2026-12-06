@@ -15,7 +15,8 @@ import { Favicon } from './Favicon';
 import { nodeElementId } from './focus';
 import { InlineEditor } from './InlineEditor';
 import { displayTitle, formatDate, hostOf, isPlaceQuery, plural } from './model';
-import type { ViewLayout } from './types';
+import { InlineTags } from './Tags';
+import type { MosaicCell, ViewLayout } from './types';
 
 export interface NodeItemProps {
   node: PlacesNode;
@@ -27,6 +28,8 @@ export interface NodeItemProps {
   /** Items in a folder. */
   count: number;
   favicon: string | null;
+  /** A folder tile's preview: the icons of its first bookmarks (at most four). */
+  mosaic: readonly MosaicCell[];
   selected: boolean;
   /** The keyboard is on it. */
   cursor: boolean;
@@ -40,15 +43,37 @@ export interface NodeItemProps {
   onRenameCancel: () => void;
 }
 
-function Icon({ node, favicon, large }: { node: PlacesNode; favicon: string | null; large: boolean }) {
-  if (node.type === 'folder') {
+/** A folder in the grid: its first bookmarks' icons, two by two on a tint, or the folder glyph
+ * when it holds no bookmark. Each cell is watched for its icon like a bookmark is. */
+function Mosaic({ cells }: { cells: readonly MosaicCell[] }) {
+  if (cells.length === 0) {
     return (
-      <span className="bento-bookmarks__favicon bento-bookmarks__favicon--fallback" data-size={large ? 'lg' : 'sm'}>
-        <BentoIcon icon={Folder} size={large ? 'md' : 'sm'} />
+      <span className="bento-bookmarks__mosaic" data-empty="true">
+        <BentoIcon icon={Folder} size="md" />
       </span>
     );
   }
-  return <Favicon src={favicon} large={large} />;
+  return (
+    <span className="bento-bookmarks__mosaic">
+      {cells.map((cell, index) => (
+        <span key={`${index}:${cell.url}`} className="bento-bookmarks__mosaic-cell" data-bm-url={cell.url}>
+          <Favicon src={cell.src} />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** A list row's icon. */
+function Icon({ node, favicon }: { node: PlacesNode; favicon: string | null }) {
+  if (node.type === 'folder') {
+    return (
+      <span className="bento-bookmarks__favicon bento-bookmarks__favicon--fallback" data-size="sm">
+        <BentoIcon icon={Folder} size="sm" />
+      </span>
+    );
+  }
+  return <Favicon src={favicon} />;
 }
 
 function Title({
@@ -77,12 +102,13 @@ function Title({
 }
 
 export const NodeItem = memo(function NodeItem(props: NodeItemProps) {
-  const { node, index, layout, path, count, favicon, selected, cursor, renaming, dragging } = props;
+  const { node, index, layout, path, count, favicon, mosaic } = props;
+  const { selected, cursor, renaming, dragging } = props;
   const { onPress, onClick, onActivate } = props;
   const isSeparator = node.type === 'separator';
   const readOnly = isPlaceQuery(node);
   const host = hostOf(node.url);
-  const tags = node.tags?.join(' · ') ?? '';
+  const tags = node.tags ?? [];
   const detail = node.type === 'folder' ? plural(count, 'item') : host;
 
   return (
@@ -111,31 +137,30 @@ export const NodeItem = memo(function NodeItem(props: NodeItemProps) {
         <span className="bento-bookmarks__separator" aria-hidden="true" />
       ) : layout === 'grid' ? (
         <>
-          <Icon node={node} favicon={favicon} large />
+          {/* Folder and bookmark tiles share one icon slot, so their text lines up. */}
+          <span className="bento-bookmarks__tile-icon">
+            {node.type === 'folder' ? <Mosaic cells={mosaic} /> : <Favicon src={favicon} large />}
+          </span>
           <span className="bento-bookmarks__node-text">
             <Title {...props} />
             <Text variant="body" size="sm" color="muted" truncate>
               {path ?? detail}
             </Text>
-            {node.type === 'bookmark' ? (
-              <Text variant="body" size="xs" color="muted" truncate>
-                {tags || ' '}
-              </Text>
-            ) : null}
+            <InlineTags tags={tags} />
           </span>
         </>
       ) : (
         <>
           <span className="bento-bookmarks__cell bento-bookmarks__cell--name">
-            <Icon node={node} favicon={favicon} large={false} />
+            <Icon node={node} favicon={favicon} />
             <Title {...props} />
           </span>
           <Text variant="body" size="sm" color="muted" truncate className="bento-bookmarks__cell">
             {node.type === 'folder' ? plural(count, 'item') : readOnly ? 'Query' : (node.url ?? '')}
           </Text>
-          <Text variant="body" size="sm" color="muted" truncate className="bento-bookmarks__cell">
-            {tags}
-          </Text>
+          <span className="bento-bookmarks__cell bento-bookmarks__cell--tags">
+            <InlineTags tags={tags} />
+          </span>
           <Text
             variant="body"
             size="sm"

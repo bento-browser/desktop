@@ -52,6 +52,7 @@ import { Header } from './Header';
 import { Inspector } from './Inspector';
 import {
   createEntries,
+  moveEntries,
   nodeEntries,
   tabEntries,
   type MenuContext,
@@ -63,6 +64,7 @@ import {
   contentItems,
   displayTitle,
   folderChoices,
+  folderPreview,
   isRootGuid,
   isWithin,
   moveExclusions,
@@ -83,11 +85,12 @@ import {
   type GridPosition,
   type Selection,
 } from './selection';
+import { SelectionBar } from './SelectionBar';
 import { TabsDrawer } from './TabsDrawer';
 import { UndoToasts, type UndoToast } from './UndoToasts';
 import { useBookmarkActions, type ActionUi } from './useBookmarkActions';
-import { useDrawerPresence } from './useDrawerPresence';
 import { useNodeDrag, type DragSource, type DropTarget } from './useNodeDrag';
+import { usePresence } from './usePresence';
 import { useVisibleFavicons } from './useVisibleFavicons';
 import type {
   BookmarksAction,
@@ -184,7 +187,7 @@ function ReadyView({
   const [toasts, setToasts] = useState<UndoToast[]>([]);
   const [contextMenu, setContextMenu] = useState<ContextState | null>(null);
   const nextToastId = useRef(0);
-  const drawer = useDrawerPresence(drawerOpen);
+  const drawer = usePresence(drawerOpen, 'bento-bookmarks-drawer-out');
   const deferredQuery = useDeferredValue(query);
   const searching = query.trim() !== '';
 
@@ -204,10 +207,16 @@ function ReadyView({
   );
   const tag = location.kind === 'tag' ? location.name : null;
   const folderGuid = location.kind === 'folder' ? location.guid : null;
+  // Where turning the tag filter off goes back to.
+  const lastFolder = useRef<Location>({ kind: 'folder', guid: roots.toolbar });
+  if (location.kind === 'folder') lastFolder.current = location;
 
   const items = useMemo(
-    () => (searching ? searchItems(data, roots, deferredQuery) : contentItems(data, location, sort)),
-    [searching, data, roots, deferredQuery, location, sort],
+    () =>
+      searching
+        ? searchItems(data, roots, deferredQuery, tag)
+        : contentItems(data, location, sort),
+    [searching, data, roots, deferredQuery, tag, location, sort],
   );
   const order = useMemo(() => items.map((item) => item.node.guid), [items]);
   const current = useMemo(() => prune(selection, order), [selection, order]);
@@ -221,6 +230,16 @@ function ReadyView({
     return icons;
   }, [openTabs]);
   const rows = useMemo(() => treeRows(data, roots, expanded), [data, roots, expanded]);
+  // Search results are always a list (Content.tsx); only grid tiles preview a folder.
+  const shownLayout = searching ? 'list' : layout;
+  const previews = useMemo(() => {
+    const map = new Map<string, string[]>();
+    if (shownLayout !== 'grid') return map;
+    for (const { node } of items) {
+      if (node.type === 'folder') map.set(node.guid, folderPreview(data, node.guid));
+    }
+    return map;
+  }, [shownLayout, items, data]);
 
   /** Where New puts a bookmark, folder or separator: the shown folder, unless a tag or a search is. */
   const createParent = folderGuid !== null && !searching ? folderGuid : null;
@@ -289,7 +308,12 @@ function ReadyView({
     }
   }, [current.cursor]);
 
-  useVisibleFavicons(contentRef, mirror.favicons, send, order.join());
+  // Re-watched whenever the nodes, the layout or a folder's preview change.
+  const faviconKey = useMemo(
+    () => [shownLayout, order.join(), ...[...previews.values()].map((urls) => urls.join(' '))].join('|'),
+    [shownLayout, order, previews],
+  );
+  useVisibleFavicons(contentRef, mirror.favicons, send, faviconKey);
 
   // ---- Actions ----------------------------------------------------------------------------
 
@@ -345,6 +369,13 @@ function ReadyView({
     setRenaming(null);
     setCreatingIn(null);
     setSelection(selectGuids(select));
+  }, []);
+
+  /** The tag filter goes off: back to the last folder, the search kept. */
+  const clearTag = useCallback(() => {
+    setRawLocation(lastFolder.current);
+    setRenaming(null);
+    setSelection(selectGuids([]));
   }, []);
 
   const goUp = useCallback(() => {
@@ -690,6 +721,11 @@ function ReadyView({
     () => new Set(dragActive?.kind === 'nodes' ? dragActive.guids : []),
     [dragActive],
   );
+  // The selection bar keeps the nodes it showed while it plays its exit.
+  const barOpen = selectedNodes.length > 1;
+  const bar = usePresence<HTMLDivElement>(barOpen, 'bento-bookmarks-bar-out');
+  const barNodes = useRef(selectedNodes);
+  if (barOpen) barNodes.current = selectedNodes;
 
   return (
     <div
@@ -702,6 +738,8 @@ function ReadyView({
       <Header
         crumbs={breadcrumb(data, location)}
         summary={summary}
+        tag={tag}
+        onClearTag={clearTag}
         query={query}
         searchRef={searchRef}
         layout={layout}
@@ -725,6 +763,7 @@ function ReadyView({
         data-drawer={drawer.mounted ? 'open' : 'closed'}
       >
         <FolderTree
+          roots={roots}
           rows={rows}
           tags={mirror.tags}
           location={location}
@@ -746,6 +785,7 @@ function ReadyView({
             layout={layout}
             query={query}
             tag={tag}
+            previews={previews}
             selection={current}
             renaming={renaming}
             dragging={draggingGuids}
@@ -761,7 +801,21 @@ function ReadyView({
             onKeyDown={onContentKeyDown}
             onNewBookmark={() => createParent && actions.create('bookmark', createParent)}
             onShowTabs={() => setDrawerOpen(true)}
+            onClearSearch={() => setQuery('')}
+            onSearchAll={clearTag}
           />
+          {bar.mounted ? (
+            <SelectionBar
+              barRef={bar.ref}
+              nodes={barNodes.current}
+              exiting={bar.exiting}
+              moveEntries={moveEntries(barNodes.current, menuContext, actions)}
+              onOpen={(guids) => actions.open(guids, 'panel')}
+              onTag={actions.editTags}
+              onDelete={actions.remove}
+              onClear={() => setSelection(selectGuids([]))}
+            />
+          ) : null}
         </main>
         <Inspector
           mirror={mirror}

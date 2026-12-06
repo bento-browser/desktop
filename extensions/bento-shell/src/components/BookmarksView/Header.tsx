@@ -1,5 +1,5 @@
-// The header strip: Back to browser, the breadcrumb of the shown place with its item count, the
-// search field, the Grid and List toggle, the Sort and New menus and, in a narrow window, the Info
+// The header strip: Back to browser, the breadcrumb of the shown place with its item count (or,
+// while a tag filter is on, the filter as one removable tag with its result count), the search field, the Grid and List toggle, the Sort and New menus and, in a narrow window, the Info
 // toggle that opens the inspector. Presentational.
 
 import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
@@ -16,12 +16,16 @@ import { BentoIcon } from '../primitives';
 import { EntryMenu } from './EntryMenu';
 import { sortEntries, type MenuEntry } from './menuEntries';
 import type { Crumb } from './model';
+import { TagFilter } from './Tags';
 import type { Location, SortMode, ViewLayout } from './types';
 
 export interface HeaderProps {
   crumbs: readonly Crumb[];
   /** "7 items", "12 results". */
   summary: string;
+  /** The tag filter, if one is on: shown in place of the breadcrumb. */
+  tag: string | null;
+  onClearTag: () => void;
   query: string;
   searchRef: RefObject<HTMLInputElement | null>;
   layout: ViewLayout;
@@ -68,31 +72,43 @@ export function Header(props: HeaderProps) {
         <span className="bento-bookmarks__back-label">Back to browser</span>
       </Button>
       <nav className="bento-bookmarks__crumbs" aria-label="Location">
-        {crumbs.map((crumb, index) => (
-          <span key={`${index}:${crumb.label}`} className="bento-bookmarks__crumb">
-            {index > 0 ? (
-              <Text variant="body" size="sm" color="muted" aria-hidden="true" className="bento-bookmarks__crumb-separator">
-                {'›'}
-              </Text>
-            ) : null}
-            {crumb.location ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                onActivate={() => crumb.location && props.onNavigate(crumb.location)}
-              >
-                {crumb.label}
-              </Button>
-            ) : (
-              <Text as="h1" variant="label" size="md" truncate>
-                {crumb.label}
-              </Text>
-            )}
-          </span>
-        ))}
-        <Text variant="body" size="sm" color="muted" className="bento-bookmarks__summary">
-          {props.summary}
-        </Text>
+        {props.tag !== null ? (
+          <TagFilter name={props.tag} count={props.summary} onRemove={props.onClearTag} />
+        ) : (
+          <>
+            {crumbs.map((crumb, index) => (
+              <span key={`${index}:${crumb.label}`} className="bento-bookmarks__crumb">
+                {index > 0 ? (
+                  <Text
+                    variant="body"
+                    size="sm"
+                    color="muted"
+                    aria-hidden="true"
+                    className="bento-bookmarks__crumb-separator"
+                  >
+                    {'›'}
+                  </Text>
+                ) : null}
+                {crumb.location ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onActivate={() => crumb.location && props.onNavigate(crumb.location)}
+                  >
+                    {crumb.label}
+                  </Button>
+                ) : (
+                  <Text as="h1" variant="label" size="md" truncate>
+                    {crumb.label}
+                  </Text>
+                )}
+              </span>
+            ))}
+            <Text variant="body" size="sm" color="muted" className="bento-bookmarks__summary">
+              {props.summary}
+            </Text>
+          </>
+        )}
       </nav>
       <SearchField
         className="bento-bookmarks__search"

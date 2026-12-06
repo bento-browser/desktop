@@ -1,18 +1,17 @@
 // The inspector's fields. `CommitField` is a text field that changes nothing until it is answered
 // (Enter or leaving the field): Esc puts the old text back, and a value the caller refuses goes
-// back too, marked invalid until the next keystroke. `TagsField` shows a bookmark's tags as
-// tokens, with a field to add one and the most used tags that are still free as suggestions. The
+// back too, marked invalid until the next keystroke. `TagsField` shows a bookmark's tags as a Mux
+// `TagGroup` of removable dot tags (Tags.tsx), with a field to add one and the most used tags that are still free as suggestions. The
 // typed tag is added on Enter or when focus leaves the whole field, not when it moves to a
 // suggestion, so choosing `design` after typing `de` adds `design` alone.
 
 import { useEffect, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, Ref } from 'react';
-import { Button, IconButton, Input, Text, TextField } from '@muxui/react';
-import X from 'lucide-react/dist/esm/icons/x';
+import { Button, Input, TagGroup, Text, TextField } from '@muxui/react';
 import type { PlacesTag } from '@shared/protocol';
 
-import { BentoIcon } from '../primitives';
 import { suggestTags, withTag } from './model';
+import { tagItem } from './Tags';
 
 export interface CommitFieldProps {
   label: string;
@@ -89,7 +88,7 @@ export function CommitField({
 }
 
 /** Whether a blur inside the tag field answers the typed text: only when there is some and focus
- * goes outside `field` (or nowhere). A suggestion or a token's button is inside it. */
+ * goes outside `field` (or nowhere). A suggestion or a tag's remove button is inside it. */
 export const answersOnBlur = (
   draft: string,
   field: Pick<Node, 'contains'>,
@@ -150,21 +149,16 @@ export function TagsField({
         {label}
       </Text>
       <div className="bento-bookmarks__tag-box">
-        {tags.map((tag) => (
-          <span key={tag} className="bento-bookmarks__token">
-            <Text variant="body" size="sm">
-              {tag}
-            </Text>
-            <IconButton
-              variant="ghost"
-              size="sm"
-              aria-label={`Remove tag ${tag}`}
-              onActivate={() => onChange(tags.filter((entry) => entry !== tag))}
-            >
-              <BentoIcon icon={X} size="xs" />
-            </IconButton>
-          </span>
-        ))}
+        {tags.length > 0 ? (
+          <TagGroup
+            aria-label={label}
+            variant="dot"
+            items={tags.map(tagItem)}
+            onRemove={(removed) =>
+              onChange(tags.filter((tag) => !removed.some((item) => item.id === tag)))
+            }
+          />
+        ) : null}
         <Input.Input
           ref={inputRef}
           className="bento-bookmarks__tag-input"

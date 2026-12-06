@@ -8,6 +8,7 @@ import {
   countOf,
   displayTitle,
   folderChoices,
+  folderPreview,
   formatDate,
   isRootGuid,
   moveExclusions,
@@ -153,6 +154,23 @@ describe('search', () => {
     expect(searchItems(mirror, ROOTS, 'bookmarks').every((hit) => !isRootGuid(ROOTS, hit.node.guid))).toBe(
       true,
     );
+  });
+
+  it('searches only the bookmarks with the tag while the tag filter is on', () => {
+    expect(titles(searchItems(mirror, ROOTS, 'r', 'climbing'))).toEqual(['Kilter Board', 'Moon Board']);
+    expect(searchItems(mirror, ROOTS, 'moon', 'design')).toEqual([]);
+  });
+});
+
+describe('a folder tile preview', () => {
+  it('takes the addresses of the first four bookmarks, skipping folders and queries', () => {
+    expect(folderPreview(mirror, byTitle('Bento').guid)).toEqual([
+      'https://bentobrowser.app/',
+      'https://github.com/muxui/muxui',
+      'https://firefox-source-docs.mozilla.org/',
+    ]);
+    expect(folderPreview(mirror, byTitle('Other Bookmarks').guid)).toHaveLength(2);
+    expect(folderPreview(mirror, ROOTS.menu)).toEqual(['https://www.wikipedia.org/']);
   });
 });
 

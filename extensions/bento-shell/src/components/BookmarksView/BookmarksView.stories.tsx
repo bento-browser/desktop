@@ -5,8 +5,11 @@
 // right-click menus (a bookmark, a folder, the background; each opened by a `contextmenu` event on
 // the element, so the view's routing runs). Each story edits a local copy of its fixture through
 // `useFakeBookmarks`, so reordering, moving, deleting (with the undo toast), renaming, tagging and
-// dropping a tab from the drawer all work. Switch Ladle's theme toggle for dark and light. Nothing
-// here reaches the tools port.
+// dropping a tab from the drawer all work. The visual folder and tag states (folder previews with 0,
+// 1, 2 and 6 icons, tags with dots, overflow and long names, the tag filter, the empty states, the
+// roots and the narrow selection bar) use `VISUAL_SNAPSHOT` (storyData.ts), and the window widths
+// show the collapse order. Switch Ladle's theme toggle for dark and light. Nothing here reaches
+// the tools port.
 
 import { useEffect } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
@@ -22,6 +25,7 @@ import {
   useFakeBookmarks,
 } from '../../state/__fixtures__/bookmarks';
 import BookmarksView from './BookmarksView';
+import { MANY_TAGGED_SNAPSHOT, PREVIEWS_GUID, VISUAL_SNAPSHOT } from './storyData';
 
 /** A story has no host to hide it; a close request is counted on <body>. */
 const onClose = () => {
@@ -140,6 +144,81 @@ export const Loading = () => {
   );
 };
 
+// ---- Folders and tags, drawn ------------------------------------------------------------------
+
+const PREVIEWS = { kind: 'folder', guid: PREVIEWS_GUID } as const;
+
+/** Folder tiles preview their first bookmarks' icons: none (the folder glyph), one, two and four of
+ * six. Bookmark tiles below them carry one tag, four (two and "+2") and two long ones. */
+export const FolderPreviews = () => <Story snapshot={VISUAL_SNAPSHOT} initialLocation={PREVIEWS} />;
+
+/** The same folder as a list: the Tags column with dots, "+N" and truncated names. */
+export const FolderPreviewsList = () => (
+  <Story snapshot={{ ...VISUAL_SNAPSHOT, viewMode: 'list' }} initialLocation={PREVIEWS} />
+);
+
+/** A tag filter on: the header shows it as one removable tag with its result count. */
+export const TagFilter = () => (
+  <Story snapshot={VISUAL_SNAPSHOT} initialLocation={{ kind: 'tag', name: 'design' }} />
+);
+
+/** A search inside the tag filter. */
+export const TagFilterSearch = () => (
+  <Story
+    snapshot={VISUAL_SNAPSHOT}
+    initialLocation={{ kind: 'tag', name: 'design' }}
+    initialQuery="mo"
+  />
+);
+
+/** Nothing in the tag matches: clear the search, or search all folders. */
+export const TagFilterNoResults = () => (
+  <Story
+    snapshot={VISUAL_SNAPSHOT}
+    initialLocation={{ kind: 'tag', name: 'design' }}
+    initialQuery="moon"
+  />
+);
+
+/** A root: its own glyph in the tree and the inspector, and no Name field. */
+export const RootFolder = () => (
+  <Story snapshot={VISUAL_SNAPSHOT} initialLocation={folderAt(VISUAL_SNAPSHOT, 'Other Bookmarks')} />
+);
+
+/** Several selected in a narrow window: the selection bar stands in for the closed inspector. */
+export const NarrowSelectionBar = () => (
+  <Story
+    snapshot={VISUAL_SNAPSHOT}
+    width={1000}
+    initialLocation={PREVIEWS}
+    initialSelection={VISUAL_SNAPSHOT.nodes
+      .filter((node) => node.parentGuid === PREVIEWS_GUID && node.type === 'bookmark')
+      .map((node) => node.guid)}
+  />
+);
+
+// ---- Window widths: the collapse order -------------------------------------------------------
+
+export const Width1600Drawer = () => (
+  <Story snapshot={VISUAL_SNAPSHOT} width={1600} initialLocation={PREVIEWS} initialDrawerOpen />
+);
+
+/** The drawer overlays below 1,280px. */
+export const Width1280Drawer = () => (
+  <Story snapshot={VISUAL_SNAPSHOT} width={1280} initialLocation={PREVIEWS} initialDrawerOpen />
+);
+
+export const Width1101 = () => <Story snapshot={VISUAL_SNAPSHOT} width={1101} initialLocation={PREVIEWS} />;
+
+/** The inspector overlays; the list drops Added, then Address, then the tag names. */
+export const Width900List = () => (
+  <Story snapshot={{ ...VISUAL_SNAPSHOT, viewMode: 'list' }} width={900} initialLocation={PREVIEWS} />
+);
+
+export const Width780List = () => (
+  <Story snapshot={{ ...VISUAL_SNAPSHOT, viewMode: 'list' }} width={780} initialLocation={PREVIEWS} />
+);
+
 // ---- Narrow windows -------------------------------------------------------------------------
 
 /** Below 1,100px the inspector hides behind the Info toggle. */
@@ -183,6 +262,11 @@ export const ReadOnlyQuery = () => (
 /** Six hundred bookmarks in one folder: the content scrolls and icons are asked for as they show. */
 export const ManyBookmarks = () => (
   <Story snapshot={MANY_SNAPSHOT} initialLocation={folderAt(MANY_SNAPSHOT, 'Archive')} />
+);
+
+/** The same, every bookmark tagged: one to three inline tags on each tile. */
+export const ManyTagged = () => (
+  <Story snapshot={MANY_TAGGED_SNAPSHOT} initialLocation={folderAt(MANY_TAGGED_SNAPSHOT, 'Archive')} />
 );
 
 export const ManyBookmarksList = () => (

@@ -60,15 +60,15 @@ const action = (
   disabled = false,
 ): MenuEntry => ({ type: 'action', id, label, ...(disabled ? { disabled } : { onAction }) });
 
-/** "Move to…": a submenu with every folder as an indented outline. A folder the nodes already
- * all sit in is disabled. */
-function moveTo(
+/** Every folder the nodes may move into, as an indented outline. A folder they already all sit
+ * in is disabled. */
+export function moveEntries(
   nodes: readonly PlacesNode[],
   { choices }: MenuContext,
-  h: MenuHandlers,
-): MenuEntry {
+  h: Pick<MenuHandlers, 'moveTo'>,
+): MenuEntry[] {
   const guids = nodes.map((node) => node.guid);
-  const entries = choices(nodes).map((choice): MenuEntry => {
+  return choices(nodes).map((choice): MenuEntry => {
     const here = nodes.every((node) => node.parentGuid === choice.guid);
     return {
       type: 'action',
@@ -78,8 +78,15 @@ function moveTo(
       ...(here ? { disabled: true } : { onAction: () => h.moveTo(guids, choice.guid) }),
     };
   });
-  return { type: 'submenu', id: 'move', label: 'Move to…', entries };
 }
+
+/** "Move to…": `moveEntries` as a submenu. */
+const moveTo = (nodes: readonly PlacesNode[], ctx: MenuContext, h: MenuHandlers): MenuEntry => ({
+  type: 'submenu',
+  id: 'move',
+  label: 'Move to…',
+  entries: moveEntries(nodes, ctx, h),
+});
 
 function bookmarkEntries(
   node: PlacesNode,

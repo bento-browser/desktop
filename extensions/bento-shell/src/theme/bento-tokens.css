@@ -281,6 +281,13 @@
     --bento-bookmarks-tag-input-min: 5rem;
     --bento-bookmarks-chevron-size: 0.875rem;
     --bento-bookmarks-readonly-opacity: 0.6;
+    /* The icon slot every grid tile shares (a folder's 2 by 2 preview fills it, a bookmark's icon
+       sits centred in it), the size of a bare tag dot (Mux's TagGroup dot), and the list's column
+       templates once the narrow view drops the Added column, then the Address column too. */
+    --bento-bookmarks-tile-slot-size: 2.5rem;
+    --bento-bookmarks-tag-dot-size: 0.375rem;
+    --bento-bookmarks-list-columns-no-date: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr);
+    --bento-bookmarks-list-columns-name-tags: minmax(0, 3fr) minmax(0, 1fr);
 
     /* Bookmark popup (src/components/BookmarkPopup): the width of the save popover and the widest a
        menu of links grows before its titles truncate. Bookmarks toolbar (BookmarksToolbar): the
