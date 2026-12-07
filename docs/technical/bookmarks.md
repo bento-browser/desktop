@@ -515,9 +515,12 @@ keys are gated by `undoShortcut`. A location that no longer exists
 (a folder deleted elsewhere, a tag nothing carries any more) falls back to the Bookmarks Toolbar
 (`resolveLocation`, which hands back the fallback object itself, even when the mirror lacks the
 toolbar, so the view does not store a new one each render); the shown folder is expanded in the
-tree. A show clears the search, rename,
-form, menu, follow-ups and any drag, and puts the focus in the search field when chrome allows; it
-keeps the location, selection, sort, drawer and inspector. A hide also drops the toasts. The
+tree. A hide clears the search, rename,
+form, menu, follow-ups, toasts and any drag, so a reopen paints the reset view on its first frame
+(chrome shows the view at once, with no fade to cover a late reset). A show repeats those resets
+but the toasts, for a show while the view is already open (an open inline editor is dropped before
+the search field takes the focus, whose blur would commit it), and puts the focus in the search
+field when chrome allows. Both keep the location, selection, sort, drawer and inspector. The
 document stays loaded while hidden, so the location survives until the extension reloads.
 
 ### Show and hide events

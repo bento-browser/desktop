@@ -144,7 +144,7 @@ export interface BookmarksViewProps {
   /** Whether a show may take the focus. Chrome says no when something above the view has it (a
    * prompt, another overlay); default true. Read when `openToken` changes. */
   focusSearchOnOpen?: boolean;
-  /** Changes whenever the view is hidden: an unfinished edit is dropped. */
+  /** Changes whenever the view is hidden: an unfinished edit and the search are dropped. */
   hideToken?: number;
   /** Starting state, for stories. */
   initialLocation?: Location;
@@ -688,6 +688,10 @@ function ReadyView({
 
   // ---- Shown and hidden by chrome ---------------------------------------------------------
 
+  // The hide resets the view, so a reopen paints the reset state on its first frame (chrome shows
+  // the view at once, with no fade to cover a late reset). The show repeats the resets for a show
+  // while the view is already open (the command palette's Open Bookmarks over it): an open inline
+  // editor is dropped there before the search field takes the focus, whose blur would commit it.
   useEffect(() => {
     if (openToken === 0) return;
     cancelDrag();
@@ -708,6 +712,7 @@ function ReadyView({
     if (hideToken === 0) return;
     cancelDrag();
     followupsRef.current = [];
+    setQuery('');
     setRenaming(null);
     setCreatingIn(null);
     setContextMenu(null);

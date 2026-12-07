@@ -2483,15 +2483,12 @@
     // opacity:0 and hidden=true already set by ensureOverlayHost defaults.
   }
 
-  // The Bookmarks view host stays laid out too, invisible (opacity 0) and out of hit-testing, so its
-  // frame is created, laid out and painted while hidden. The view appears at once with the chrome
-  // beneath hidden in the same frame; a frame that is first laid out at the reveal (in a
-  // display:none host) could show nothing there for a frame or more.
+  // The Bookmarks view host stays laid out too, so its frame is created and laid out at the
+  // window's size while the view is closed, and nothing resizes at the reveal: the view appears at
+  // once with the chrome beneath hidden in the same frame. bento-shell-mount.css keeps the closed
+  // host visibility:hidden (out of focus, hit-testing and the accessibility tree).
   const bookmarksHostInit = document.getElementById('bento-bookmarks-host');
-  if (bookmarksHostInit) {
-    bookmarksHostInit.style.display = 'flex';
-    bookmarksHostInit.style.pointerEvents = 'none';
-  }
+  if (bookmarksHostInit) bookmarksHostInit.style.display = 'flex';
 
   const panelNavigatorTooltipHostInit = document.getElementById('bento-panel-navigator-tooltip-host');
   if (panelNavigatorTooltipHostInit) {
@@ -2895,9 +2892,8 @@
       host.style.display = 'flex';
       host.removeAttribute('hidden');
       // The root attribute goes with the opacity, in one style flush, and nothing transitions: the
-      // view and the hidden chrome beneath it land in the same frame.
+      // view (made visible by the attribute) and the hidden chrome beneath it land in one frame.
       host.style.opacity = '1';
-      host.style.pointerEvents = 'auto';
       document.documentElement.setAttribute(BOOKMARKS_VIEW_ATTR, 'true');
       // The show goes out with the reveal, to a document that is listening.
       dispatchBookmarksViewShow(focus);
@@ -2922,9 +2918,9 @@
     root.removeAttribute(BOOKMARKS_VIEW_ATTR);
     const host = document.getElementById('bento-bookmarks-host');
     if (!host) return;
+    // Removing the attribute above made the host visibility:hidden; it stays laid out (see
+    // bookmarksHostInit), like the workspace layers host.
     host.style.opacity = '0';
-    host.style.pointerEvents = 'none';
-    // Laid out while hidden (see bookmarksHostInit), like the workspace layers host.
     hideOverlayHostAfterFade(host, null, true);
     // The document stays loaded, so it is told: an open inline editor or search is dropped now.
     dispatchBookmarksViewHide();

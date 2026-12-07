@@ -40,6 +40,8 @@ test('the Bookmarks view opens and closes at once, and its host keeps only the c
   // no gradient-stop transition on the strip and no slide or fade on the strip's controls: every
   // :root[bento-bookmarks-view] rule switches in one frame. The host rule is not inline (the fade's
   // catch-all is !important), and its twin in the chrome theme's fade layer carries the colours only.
+  // The closed host is visibility:hidden (out of focus, hit-testing and the accessibility tree) and
+  // visible only under the root attribute, which the reveal sets and every close removes.
   const mount = readRepo('src/browser/base/content/bento-shell-mount.js');
   assert.match(mount, /hostId: 'bento-bookmarks-host',\s*zIndex: \d+,\s*inlineFade: false,/);
 
@@ -47,7 +49,10 @@ test('the Bookmarks view opens and closes at once, and its host keeps only the c
   const host = mountRules.filter(({ selector }) => selector.includes('#bento-bookmarks-host'));
   assert.deepEqual(
     host.map(({ selector, body }) => [selector, body.replace(/\s+/g, ' ').trim()]),
-    [['#bento-bookmarks-host', 'transition: none;']],
+    [
+      ['#bento-bookmarks-host', 'transition: none; visibility: hidden;'],
+      [':root[bento-bookmarks-view] #bento-bookmarks-host', 'visibility: visible;'],
+    ],
   );
   const view = mountRules.filter(({ selector }) => selector.includes(':root[bento-bookmarks-view]'));
   assert.ok(view.length >= 3, 'the Bookmarks view rules are in the stylesheet');

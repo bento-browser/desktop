@@ -2243,13 +2243,10 @@ test('the sidebar and the command palette open the Bookmarks view by title, and 
   assert.equal(hasBookmarksAttr(world), false, 'the chrome comes back at once');
   assert.equal(world.isShown('bookmarks'), false, 'the host goes at once, with no fade');
   const host = world.host('bookmarks');
-  assert.notEqual(host.style.display, 'none', 'the host stays laid out, so its page stays painted');
-  // Laid out from window startup too, so the first open shows a painted page.
-  assert.match(
-    MOUNT,
-    /bookmarksHostInit\.style\.display = 'flex';\s*bookmarksHostInit\.style\.pointerEvents = 'none';/,
-  );
-  assert.equal(host.style.pointerEvents, 'none', 'the hidden host takes no clicks');
+  // Laid out while closed (from window startup too), at the window's size, so nothing resizes at the
+  // reveal; the stylesheet keeps it visibility:hidden without the root attribute.
+  assert.notEqual(host.style.display, 'none', 'the host stays laid out');
+  assert.match(MOUNT, /bookmarksHostInit\.style\.display = 'flex';/);
 
   world.titleChanged('bento-palette-frame', 'BENTO_OPEN_BOOKMARKS_1792650000002');
   assert.equal(world.isShown('bookmarks'), true);

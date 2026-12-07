@@ -619,12 +619,21 @@
 #bento-workspace-layers-host[data-bento-layer] {
   transition: none;
 }
-/* The Bookmarks view host appears and goes at once: no opacity transition either way. Not inline:
-   the colour-mode fade's catch-all would override an inline value, and this rule has a generated
-   twin in bento-chrome-theme.css that keeps only the colours through a flip
-   (scripts/fade-twins.mjs). */
+/* The Bookmarks view host appears and goes at once: no transition either way. Not inline: the
+   colour-mode fade's catch-all would override an inline value, and this rule has a generated twin
+   in bento-chrome-theme.css that keeps only the colours through a flip (scripts/fade-twins.mjs).
+   The host stays laid out while the view is closed (the mount script keeps it display:flex at the
+   window's size), and is visibility:hidden then, so its frame is out of the focus order (Tab,
+   Shift+Tab, F6), hit-testing and the accessibility tree. It is visible only while the root
+   carries bento-bookmarks-view, which the reveal sets in the same style flush as the opacity and
+   every close removes: before the first open, while an open waits for its document, after a close
+   and through a dev reload, it is hidden. */
 #bento-bookmarks-host {
   transition: none;
+  visibility: hidden;
+}
+:root[bento-bookmarks-view] #bento-bookmarks-host {
+  visibility: visible;
 }
 /* While the onboarding handoff owns the import host, its opacity changes are instant: the
    dialog and the import card swap at one rectangle (first-run-import.md). Removing the attribute

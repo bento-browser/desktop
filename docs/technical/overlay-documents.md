@@ -386,9 +386,9 @@ here; the document's data is Firefox's bookmarks (Places) through `bento-tools`,
   says nothing),
   dismisses the command palette, merge palette, workspace palette and Settings, and goes
   through `openOverlay` like every other overlay.
-  The reveal (on the document's readiness announcement) shows the host at once (opacity 1,
-  `pointer-events: auto`), sets `bento-bookmarks-view` on `documentElement` in the same style
-  flush, sends `BentoBookmarksViewShow` (a frame script
+  The reveal (on the document's readiness announcement) sets the host's opacity to 1 and
+  `bento-bookmarks-view` on `documentElement` in one style flush (the attribute makes the host
+  visible, so it shows at once), sends `BentoBookmarksViewShow` (a frame script
   that dispatches `bento-bookmarks-show` in the document, as Settings does) and focuses the
   frame. A repeated request while it is open shows it again and keeps the first request's
   focus record.
@@ -421,8 +421,8 @@ here; the document's data is Firefox's bookmarks (Places) through `bento-tools`,
   next tick through `focusOverlayFrame(frame, mayFocus)`, is skipped if an overlay above has
   appeared by then.
 - **Closing.** `BENTO_CLOSE_BOOKMARKS_<ts>` from the bookmarks frame, `Cmd/Ctrl+Shift+O`
-  again, or Esc (below). `hideBookmarksView` removes the attribute and hides the host (opacity
-  0, `pointer-events: none`) in one style flush, so the chrome is back in the frame the view
+  again, or Esc (below). `hideBookmarksView` removes the attribute (the host is
+  `visibility: hidden` again) and sets its opacity to 0 in one style flush, so the chrome is back in the frame the view
   goes; `hideOverlayHostAfterFade(host, null, true)` measures no transition and commits
   `hidden` and the presentation false at once, keeping the host laid out. It sends
   `BentoBookmarksViewHide` (`bento-bookmarks-hide`; not sent before the first show, and a Show
@@ -516,16 +516,22 @@ here; the document's data is Firefox's bookmarks (Places) through `bento-tools`,
   `transition: none`. Its generated twin in `bento-chrome-theme.css`
   (`node scripts/fade-twins.mjs`) carries only the colour-mode fade's colours, so a flip during
   an open or close changes nothing about it. The host is laid out from window startup
-  (`display: flex`, `opacity: 0`, `pointer-events: none`, like the workspace layers host) and
-  stays laid out after a close, so the view's frame is created, laid out and painted while it
-  is invisible. The view appears at once with the chrome beneath hidden in the same frame; a
-  frame first laid out at the reveal, in a `display: none` host, could show nothing there for a
-  frame or more, which a fade used to cover. While hidden the host takes no clicks
-  (`pointer-events: none`). `scripts/mount-fade-css.test.mjs` checks that every
-  `:root[bento-bookmarks-view]` rule has no transition or `transition: none`, that the host rule
-  is `transition: none` and that its twin keeps only the colours. The document still resets its
-  search field on the show (`openToken` in `BookmarksView.tsx`), after the reveal, so a query left
-  in the field can show for a frame on a reopen; the other resets run on the hide.
+  (`display: flex`, like the workspace layers host) and stays laid out after a close, so the
+  view's frame is created and laid out at the window's size while the view is closed and nothing
+  resizes at the reveal. The view appears at once with the chrome beneath hidden in the same
+  frame; a frame first laid out at the reveal, in a `display: none` host, could show nothing
+  there for a frame or more, which a fade used to cover. The closed host is `visibility: hidden`
+  (`#bento-bookmarks-host` in `bento-shell-mount.css`), so its frame is out of the focus order
+  (Tab, Shift+Tab, F6), hit-testing and the accessibility tree; `:root[bento-bookmarks-view]
+  #bento-bookmarks-host` makes it visible. The attribute is the one switch: before the first
+  open, while an open waits for its document, after a normal or an `immediate` close and through
+  a dev reload (`suspend` removes it) the host is hidden, and the reveal makes it visible in the
+  flush that sets its opacity, so `focusOverlayFrame` (next tick) focuses a visible frame.
+  `scripts/mount-fade-css.test.mjs` checks that every `:root[bento-bookmarks-view]` rule has no
+  transition or `transition: none`, the host's two rules (`transition: none` and the visibility
+  pair) and that its twin keeps only the colours. The document resets itself on the hide
+  (`hideToken` in `BookmarksView.tsx`: search, editors, menus, toasts), so a reopen paints the
+  reset view on its first frame.
 - **Address bar.** While the view is open the sidebar is hidden, so `Cmd+L` opens the centered
   address bar (`canAnchorAddrbarToSidebarRow`) instead of anchoring it to an invisible row.
 - **Dev reload.** `overlayEntry`'s `suspend` removes the attribute for `bookmarks`, so the
@@ -549,9 +555,11 @@ Pitfalls:
   (`scripts/mount-fade-css.test.mjs` fails on one other than `none`). A `#nav-bar > *` or
   `:not(.titlebar-buttonbox-container)` rule with `translate` or `opacity` would also select the
   button box, or an ancestor of it, and the traffic lights would leave the window.
-- Keep the host laid out while hidden (`opacity: 0`, `pointer-events: none`, never
-  `display: none`). With no fade to cover it, a frame first laid out at the reveal could show an
-  empty window for a frame or more, since the chrome beneath hides in the same flush.
+- Keep the host laid out while closed (`visibility: hidden`, never `display: none`). With no
+  fade to cover it, a frame first laid out at the reveal could show an empty window for a frame
+  or more, since the chrome beneath hides in the same flush. `opacity: 0` and
+  `pointer-events: none` alone are not enough: the closed frame stays in Tab, Shift+Tab and F6
+  order and in the accessibility tree.
 - Hide with `visibility`, not `display`, except `#PersonalToolbar`. Boxes that keep their size
   fire no resize observer and persist no bogus width; the toolbar row is the one that has to
   go for the strip to be a single row.
@@ -593,10 +601,11 @@ view from the sidebar and from the command palette (the palette closes), and wit
 Bookmarks still opens it). The traffic lights stay visible and in place, and clickable, while
 it is open and after it closes; dragging the empty strip moves the window. Opening and closing
 change in one frame, with no fade, slide or blank frame: the first open after startup, a reopen,
-and a reopen after an inline edit was left open (the page shows its reset state at once). A
-query left in the search field may show for a frame on a reopen (it is cleared on the show). Back, Forward, Reload, the panel navigator and the extension buttons are gone from the
+and a reopen after a search or an inline edit was left open (the page shows its reset state on
+its first frame). Back, Forward, Reload, the panel navigator and the extension buttons are gone from the
 strip at once and back at once; while the view is open no control is focusable (Tab) or
-clickable there, and with the view closed Tab never lands in the hidden view's frame. Repeat
+clickable there, and with the view closed Tab, Shift+Tab and F6 never land in the hidden view's
+frame and VoiceOver does not read it. Repeat
 during a colour-mode flip, and switch workspaces after closing it (the panel navigator still
 fades on the switch). Esc closes it from
 its first screen and leaves an open inline editor first. `Cmd+L`, `Cmd+T` and `Cmd+Alt+P` open
