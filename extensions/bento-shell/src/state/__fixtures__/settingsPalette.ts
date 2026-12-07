@@ -32,7 +32,6 @@ export const FIXTURE_SETTINGS: EditableSettings = {
   panelCornerRadiusPx: 12,
   panelSplitterSizePx: 14,
   bookmarksEnabled: true,
-  showTabsInOtherSpaces: false,
   autoBackupEnabled: true,
   autoBackupIntervalMinutes: 30,
   autoBackupMaxCount: 5,

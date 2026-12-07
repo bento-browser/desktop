@@ -42,7 +42,7 @@ describe('Settings categories', () => {
         }
       }
     }
-    expect(controlRows(REGULAR_MODEL)).toHaveLength(27);
+    expect(controlRows(REGULAR_MODEL)).toHaveLength(26);
     expect(rootRows(REGULAR_MODEL)).toHaveLength(9);
     expect(rootRows(PRIVATE_MODEL)).toHaveLength(7);
   });
@@ -63,7 +63,7 @@ describe('Settings categories', () => {
         ]),
       );
       expect(sizes.get('category:appearance')).toBe(2);
-      expect(sizes.get('category:tabAppearance')).toBe(3);
+      expect(sizes.get('category:tabAppearance')).toBe(2);
       expect(sizes.get('category:performance')).toBe(3);
       expect(sizes.get('category:workspaces')).toBe(model.isPrivate ? 1 : 2);
       expect(sizes.get('category:panels')).toBe(6);

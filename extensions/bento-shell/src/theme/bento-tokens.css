@@ -68,9 +68,6 @@
     /* TabRow's favicon column. The 16px favicon overflows it, so titles start a little later;
        the duplicates view's rows use it too, so their text starts where tab titles do. */
     --bento-tab-row-favicon-column: 0.625rem;
-    /* TabRow copy count: the narrowest count slot, so one-digit counts and the empty slot of a
-       row with only space marks share a right edge and the marks share a column. */
-    --bento-tab-row-count-min-width: 1ch;
     /* A sleeping (discarded) tab's favicon, also shown in grayscale. */
     --bento-tab-row-sleeping-favicon-opacity: 0.3;
     --bento-sidebar-inline-padding: var(--muxui-reference-dimension-space-3xs);

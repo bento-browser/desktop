@@ -4,8 +4,7 @@ import {
   copiesInOtherSpaces,
   duplicateCloseCount,
   duplicateCopies,
-  otherWorkspaceIdsOfTab,
-  sidebarTabIndex,
+  sidebarCopyCounts,
 } from './tabDuplicates';
 
 const tab = (id: number, url: string, extra: Partial<TabSnapshot> = {}): TabSnapshot => ({
@@ -52,24 +51,9 @@ describe('duplicateCopies', () => {
     expect([8, 9, 10, 99].map((id) => duplicateCopies(byId, panels, id))).toEqual([0, 0, 0, 0]);
   });
 
-  it('builds the index once per store state', () => {
-    expect(sidebarTabIndex(byId, panels)).toBe(sidebarTabIndex(byId, panels));
-    expect(sidebarTabIndex({ ...byId }, panels)).not.toBe(sidebarTabIndex(byId, panels));
-  });
-});
-
-describe('otherWorkspaceIdsOfTab', () => {
-  it('lists the other workspaces with a sidebar copy, in workspace order', () => {
-    const order = ['ws-3', 'ws-2', 'ws-1', 'ws-4'];
-
-    expect(otherWorkspaceIdsOfTab(byId, panels, order, 1)).toEqual(['ws-3', 'ws-2']);
-    expect(otherWorkspaceIdsOfTab(byId, panels, order, 5)).toEqual(['ws-3', 'ws-1']);
-    expect(otherWorkspaceIdsOfTab(byId, panels, order, 4)).toEqual([]);
-    expect(otherWorkspaceIdsOfTab(byId, panels, order, 10)).toEqual([]);
-  });
-
-  it('leaves out workspaces missing from the order, such as a private one', () => {
-    expect(otherWorkspaceIdsOfTab(byId, panels, ['ws-1', 'ws-2'], 1)).toEqual(['ws-2']);
+  it('counts once per store state', () => {
+    expect(sidebarCopyCounts(byId, panels)).toBe(sidebarCopyCounts(byId, panels));
+    expect(sidebarCopyCounts({ ...byId }, panels)).not.toBe(sidebarCopyCounts(byId, panels));
   });
 });
 

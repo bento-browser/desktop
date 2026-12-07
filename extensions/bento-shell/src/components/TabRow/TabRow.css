@@ -296,7 +296,7 @@
        actions section), so the button hover fills composite over whatever the
        row shows. */
     padding-left: var(--bento-tab-row-actions-inset);
-    /* Only the buttons take the pointer: the inset reaches over the trailing marks on the
+    /* Only the buttons take the pointer: the inset reaches over the copy count on the
        active row, and a click there falls through to the row. */
     pointer-events: none;
   }
@@ -381,15 +381,13 @@
     );
   }
 
-  /* Trailing marks (TabRowTrailing): other-space marks, then the copy count, in a third column
-     the title truncates before. Indicators only: no part takes a click of its own. Expanded
-     sidebar only: the rail hides them below.
-     - A hovered row that is not the active one drops the whole trailing column and goes back
-       to the two columns and the title mask above: the actions take the place of the marks and
-       count.
-     - The active row keeps them, left of its always-visible Close: the row reserves the
-       button's width at its end (--bento-tab-row-action-count is 1 there) and the title ends
-       in an ellipsis instead of the actions mask. */
+  /* Copy count (TabRowTrailing), in a third column the title truncates before. An indicator
+     only: it takes no click of its own. Expanded sidebar only: the rail hides it below.
+     - A hovered row that is not the active one drops the trailing column and goes back to the
+       two columns and the title mask above: the actions take the place of the count.
+     - The active row keeps it, left of its always-visible Close: the row reserves the button's
+       width at its end (--bento-tab-row-action-count is 1 there) and the title ends in an
+       ellipsis instead of the actions mask. */
   html:not([data-bento-collapsed='true']) .bento-tab-row:has(> .bento-tab-row__trailing) {
     grid-template-columns: var(--bento-tab-row-favicon-column) minmax(0, 1fr) auto;
     padding-inline-end: var(--muxui-reference-dimension-space-2xs);
@@ -419,20 +417,7 @@
   .bento-tab-row__trailing {
     display: flex;
     align-items: center;
-    gap: var(--muxui-reference-dimension-space-4xs);
     justify-self: end;
-  }
-
-  .bento-tab-row__spaces {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--muxui-reference-dimension-space-4xs);
-  }
-
-  .bento-tab-row__count {
-    display: inline-flex;
-    justify-content: flex-end;
-    min-width: var(--bento-tab-row-count-min-width);
   }
 
   /* The folder row's tab count (FolderRow.css), on every row fill but the active one. */

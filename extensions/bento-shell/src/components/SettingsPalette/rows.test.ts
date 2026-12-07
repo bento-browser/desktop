@@ -67,7 +67,7 @@ describe('control rows', () => {
     expect(find(rows, 'privacy:search').value).toBe('DuckDuckGo');
   });
 
-  it('lists the independent tab appearance switches with their saved values, other spaces Off by default', () => {
+  it('lists the independent tab appearance switches with their saved values', () => {
     const rows = controlRows({
       ...REGULAR_MODEL,
       settings: { ...FIXTURE_SETTINGS, tabStateTintsEnabled: false },
@@ -87,13 +87,6 @@ describe('control rows', () => {
         value: 'On',
         switchOn: true,
         intent: { type: 'toggle', key: 'customTabStateIconsEnabled' },
-      }),
-      expect.objectContaining({
-        id: 'setting:showTabsInOtherSpaces',
-        label: 'Show tabs open in other spaces',
-        value: 'Off',
-        switchOn: false,
-        intent: { type: 'toggle', key: 'showTabsInOtherSpaces' },
       }),
     ]);
   });

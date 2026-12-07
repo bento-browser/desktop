@@ -135,11 +135,6 @@ export const BOOLEAN_SPECS: Record<BooleanSettingKey, BooleanSpec> = {
     label: 'Bookmarks manager',
     keywords: ['bookmarks', 'links', 'library', 'cmd shift o', 'ctrl shift o'],
   },
-  showTabsInOtherSpaces: {
-    key: 'showTabsInOtherSpaces',
-    label: 'Show tabs open in other spaces',
-    keywords: ['tabs', 'duplicates', 'workspaces', 'spaces', 'also open'],
-  },
   autoBackupEnabled: {
     key: 'autoBackupEnabled',
     label: 'Automatic backups',

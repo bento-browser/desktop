@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   groupDuplicates,
   isDedupableUrl,
-  otherWorkspaceIds,
   pickSurvivors,
-  workspacesByUrl,
   type DuplicateCandidate,
 } from '@shared/tab-duplicates';
 
@@ -96,24 +94,5 @@ describe('pickSurvivors', () => {
     expect(ids(pickSurvivors([tab(1, 'u'), folder, recent]))).toEqual([2]);
     expect(ids(pickSurvivors([tab(1, 'u', { lastAccessed: 5 }), recent]))).toEqual([3]);
     expect(ids(pickSurvivors([tab(1, 'u'), tab(2, 'u')]))).toEqual([1]);
-  });
-});
-
-describe('other spaces', () => {
-  it('lists the other workspaces with the address, in workspace order', () => {
-    const byUrl = workspacesByUrl([
-      { url: 'https://a.test/', workspaceId: 'ws-3' },
-      { url: 'https://a.test/', workspaceId: 'ws-1' },
-      { url: 'https://a.test/', workspaceId: 'ws-2' },
-      { url: 'https://a.test/', workspaceId: 'ws-private' },
-      { url: 'about:newtab', workspaceId: 'ws-2' },
-      { url: 'https://b.test/', workspaceId: undefined },
-    ]);
-    const order = ['ws-1', 'ws-2', 'ws-3'];
-
-    expect(otherWorkspaceIds(byUrl, 'https://a.test/', 'ws-1', order)).toEqual(['ws-2', 'ws-3']);
-    expect(otherWorkspaceIds(byUrl, 'about:newtab', 'ws-1', order)).toEqual([]);
-    expect(otherWorkspaceIds(byUrl, 'https://b.test/', 'ws-1', order)).toEqual([]);
-    expect(otherWorkspaceIds(byUrl, undefined, 'ws-1', order)).toEqual([]);
   });
 });

@@ -455,14 +455,9 @@ for a close at the 25 limit, tabs closed in the window between the close and Und
 its oldest entries out of Firefox's list. Undo
 covers only the latest close in each window, and it is lost if Bento's tools reload or the
 window closes; a second close or Undo waits for the one before it.
-With Show tabs open in other spaces on (Settings, Tab appearance; Off by default), a
-row whose address is also open in other regular workspaces shows each workspace's emoji
-or initial in its colour at the right, before the copy count: two at most, then "+N".
-The marks only show where the address is open: a click on them acts as a click on the row.
-On a hovered row they give way to the row's buttons, like the count; the current tab keeps them
-beside Close, where pointing at them names every such workspace. Whatever the switch, the tab
-menu's Also open in and the duplicates view's All spaces list the same workspaces and go to
-their copies from any row. Going to a copy
+Tab rows do not show other workspaces holding the same address. The tab menu's Also open in
+and the duplicates view's All spaces list them and go to their copies from any row. Going to
+a copy
 switches the window to that workspace and selects the copy, a copy in this window
 first; when another window shows that workspace, Bento brings that window forward and
 selects the copy there, as Switch to tab does. Bento goes only to a copy that still has the
@@ -1241,9 +1236,7 @@ display look larger or smaller until you use them.
 The Bookmarks manager switch is the one switch that carries a second, always visible line (it
 names the Cmd/Ctrl+Shift+O shortcut, says the star, Cmd/Ctrl+D and the bookmarks toolbar use the
 manager too, and says that Off keeps the saved bookmarks); search results show it on one line. Tab appearance comes after Appearance. Show tab state tints and Use custom tab state icons
-are independent switches, both On by default and saved for the whole profile. Show tabs
-open in other spaces, Off by default, adds the other-space marks to tab rows (see
-Workspaces). Turning
+are independent switches, both On by default and saved for the whole profile. Turning
 tints off removes the status backgrounds; turning custom icons off restores Bento's
 loading indicator, website favicon or empty placeholder. Sleeping-tab styling and
 titles keep following the actual tab state.

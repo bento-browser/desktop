@@ -439,13 +439,9 @@ in a folder, one asleep) and the current tab open twice:
    open" above it; close them: "Closed 25 duplicate tabs", ten copies stay open, and Undo
    brings all 25 back. Unload a copy (tab menu), close and Undo: it comes back unloaded. Close duplicates in a
    private window, close the window before Undo, and check nothing reopens elsewhere.
-5. Turn on Show tabs open in other spaces with the same address in two other workspaces:
-   the marks appear left of the count; hovering a row that is not the current tab shows only
-   its buttons, nothing sliding under the pointer; on the current tab the marks stay, pointing
-   at them names both workspaces, and clicking or dragging them acts on the row as anywhere
-   else on it. Tab never stops on a mark. Also open in lists the same workspaces with the setting off.
-   With that workspace shown in another window, choosing it brings that window forward with
-   the copy selected. Open Also open in, navigate the
-   listed copy to another address in its workspace, then choose the item: nothing happens.
-6. Collapse the sidebar with the view open: it closes and the rail shows no numbers or
-   marks; the numbers and marks fade with the row text during the collapse.
+5. Open the same address in two other workspaces: the row shows no workspace squares, and the
+   tab menu's Also open in lists both workspaces. With that workspace shown in another window,
+   choosing it brings that window forward with the copy selected. Open Also open in, navigate
+   the listed copy to another address in its workspace, then choose the item: nothing happens.
+6. Collapse the sidebar with the view open: it closes and the rail shows no numbers; the
+   numbers fade with the row text during the collapse.

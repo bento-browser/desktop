@@ -42,12 +42,6 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: ['status', 'favicon', 'icon'],
   },
   {
-    id: 'setting:showTabsInOtherSpaces',
-    label: 'Show tabs open in other spaces',
-    group: 'Tab appearance',
-    keywords: ['duplicates', 'workspaces', 'spaces', 'also open'],
-  },
-  {
     id: 'setting:tabSleepEnabled',
     label: 'Sleep idle tabs',
     group: 'Performance',

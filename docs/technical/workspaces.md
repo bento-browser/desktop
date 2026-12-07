@@ -1509,32 +1509,27 @@ both tabs of an activation inside the existing `active` delta). The shell derive
 everything in `extensions/bento-shell/src/state/tabDuplicates.ts`:
 
 - `duplicateCopies` / `useTabDuplicateCopies`: a row's copy count, from one index per tabs and
-  panels state (`sidebarTabIndex`), so a row re-renders only when its number changes.
+  panels state (`sidebarCopyCounts`), so a row re-renders only when its number changes.
 - `duplicateCloseCount` / `useDuplicateCloseCount`: how many tabs closing one sidebar's
   duplicates closes by default. It is the quiet line's N and the gate of the tab menu's Review duplicates; the palette applies the same rule to its
   own tab list (`group.close.length > 0`). An address open only as pinned copies closes
   nothing, so it shows a count on its rows but no line and no entry.
 - `copiesInOtherSpaces`: per address, the tab to go to in each other workspace: a copy in
   this window first (where `tab/activate` switches), then the copy `pickSurvivors` keeps.
-  The menu's Also open in and the view's All spaces rows use it.
-- `useTabOtherWorkspaces` and `useShowTabsInOtherSpaces`: the marks and their setting.
+  The menu's Also open in and the view's All spaces rows use it. Tab rows show no other
+  workspaces.
 
 Renderer:
 
-- `components/TabRow/TabRowTrailing.tsx` renders the row's right edge (marks, "+N" after
-  `MAX_SPACE_MARKS`, the count) as a third grid column the title truncates before. It
-  subscribes to other workspaces only while the setting is on. The marks are indicators on
-  every row: the shared `components/WorkspaceMark` squares inside `.bento-tab-row__spaces`, a
-  `role="group"` whose `aria-label` and native `title` both name every other workspace ("Also
-  open in Work, Personal"); "+N" is hidden from assistive technology, since the label names
-  them all. Nothing in the trailing column is a button, a tab stop or a handler: a click,
-  middle-click or drag there acts on the row. Going to a copy is the tab menu's Also open in
-  or the duplicates view. TabRow.css: a hovered row that is not the active one drops the whole
-  trailing column (`display: none`) and keeps the title mask, so the actions take the marks'
-  place; the active row, whose Close is always shown and never moves, keeps marks and count
-  left of it and reserves the button's width at its end; `.bento-tab-row__actions` takes no
-  pointer events itself (only its buttons do), since its inset reaches over the active row's
-  marks.
+- `components/TabRow/TabRowTrailing.tsx` renders the row's copy count, when it has one, as a
+  third grid column the title truncates before: the bare number, hidden from assistive
+  technology, with a visually hidden "N copies open in this space". It is not a button, a tab
+  stop or a handler: a click, middle-click or drag there acts on the row. TabRow.css: a
+  hovered row that is not the active one drops the whole trailing column (`display: none`)
+  and keeps the title mask, so the actions take the count's place; the active row, whose Close
+  is always shown and never moves, keeps the count left of it and reserves the button's width
+  at its end; `.bento-tab-row__actions` takes no pointer events itself (only its buttons do),
+  since its inset reaches over the active row's count.
 - `components/DuplicatesView/` holds the view (`DuplicatesView.tsx`, the pure model in
   `reviewModel.ts`), the quiet line (`DuplicatesLine.tsx`, drawn by `TabListPane` one row slot
   after the last row, inside the virtualizer's `paddingEnd`) and the notice
@@ -1665,8 +1660,6 @@ Bridge:
 - Going to a tab (`goToTab`, behind `tab/activate` and `tab/goToCopy`): the window switches to
   the tab's workspace and selects it; when another window shows that workspace, that window is
   raised and the tab selected there.
-- The setting `showTabsInOtherSpaces` is an ordinary `BentoSettings` boolean (Settings row,
-  palette index), persisted by tools with the other settings.
 
 Limits: exact URL match only (no normalisation); blank and new-tab pages never count; a tab
 kept by a leave-page prompt is not closed and not counted; once Firefox holds a copy behind a
@@ -2693,19 +2686,14 @@ Manual verification: [manual-regression-areas.md](manual-regression-areas.md#tab
   wait on `startupRestored` until `bootReady` has hydrated the tabs, dropped the
   parked lists and restored the panels; keep the release after the global
   workspace's panel restore.
-- Do not keep a duplicate row's trailing marks visible beside the hover actions on a row that
-  is not the active one. They did (2026-12-07), sliding 44px left as the row reserved the
-  buttons' width on hover, so a click aimed at a mark's resting place landed on Convert to
-  panel and turned the tab into a panel. On such rows the whole trailing column gives way with
+- Do not keep a duplicate row's trailing column visible beside the hover actions on a row that
+  is not the active one. It was (2026-12-07), sliding 44px left as the row reserved the
+  buttons' width on hover, so a click aimed at its resting place landed on Convert to panel
+  and turned the tab into a panel. On such rows the whole trailing column gives way with
   `display: none`, so nothing moves under the pointer and no hidden part takes a click meant
   for an action. Only the active row, whose Close is always shown and never moves, keeps its
-  marks. Do not give `.bento-tab-row__actions` pointer events of its own: its padding inset
-  reaches over the active row's marks, so only the buttons inside take the pointer.
-- Do not make the trailing marks clickable on any row. They were buttons on the active row
-  that went to the other copy (2026-12-07), while on other rows Convert to panel appears where
-  a mark was drawn, so a click learned on the active row turned a tab into a panel elsewhere.
-  They are a labelled group with no handler; Also open in and the duplicates view go to a
-  copy.
+  count. Do not give `.bento-tab-row__actions` pointer events of its own: its padding inset
+  reaches over the active row's count, so only the buttons inside take the pointer.
 - Do not close a duplicate that undo cannot recreate (`file:` and other non-web pages) in the
   same `tabs.remove` call as web copies, nor more than 25 of them in one close. The first
   version closed 35 `file:` copies in one call: Firefox kept the newest 25 entries, `tabs.create`

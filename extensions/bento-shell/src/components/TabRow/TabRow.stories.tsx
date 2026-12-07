@@ -414,70 +414,44 @@ StatesTintsOff.storyName = 'Tab states (tints Off)';
 export const StatesIconsOff = () => <TabStates icons={false} />;
 StatesIconsOff.storyName = 'Tab states (custom icons Off)';
 
-// Duplicate marks: copies of an address in this space (the count) and in other spaces (the marks,
-// with the "Show tabs open in other spaces" setting On). Hover a row: marks and count give way to
-// the actions. The active row keeps both left of Close. The marks are indicators only.
-const DUP_SPACES = [
-  makeWorkspace({ id: 'w-design', name: 'Design', themeId: 'standard-harbour', createdAt: 1 }),
-  makeWorkspace({ id: 'w-work', name: 'Work', themeId: 'standard-amber-grove', createdAt: 2 }),
-  makeWorkspace({ id: 'w-personal', name: 'Personal', themeId: 'standard-wildflower', createdAt: 3 }),
-  makeWorkspace({ id: 'w-research', name: 'Research', themeId: 'standard-fern', createdAt: 4 }),
-  makeWorkspace({ id: 'w-travel', name: 'Travel', themeId: 'standard-lagoon', createdAt: 5 }),
-];
+// Duplicate count: copies of an address in this space. Hover a row: the count gives way to the
+// actions. The active row keeps it left of Close. The count is an indicator only.
+const DUP_SPACE = makeWorkspace({
+  id: 'w-design',
+  name: 'Design',
+  themeId: 'standard-harbour',
+  createdAt: 1,
+});
 
 const FIGMA = 'https://www.figma.com/design/sidebar-tabs';
 const PULL = 'https://github.com/acme/app/pull/482';
 const MDN = 'https://developer.mozilla.org/en-US/docs/Web/CSS/mask-image';
 const CALENDAR = 'https://calendar.google.com/calendar/week';
-const NEWS = 'https://news.ycombinator.com/';
 
-const dupTab = (
-  id: number,
-  url: string,
-  workspaceId: string,
-  title: string,
-  fill: string,
-  letter: string,
-) => makeTab({ id, url, workspaceId, title, favIconUrl: letterFavicon(fill, letter) });
+const dupTab = (id: number, url: string, title: string, fill: string, letter: string) =>
+  makeTab({ id, url, workspaceId: DUP_SPACE.id, title, favIconUrl: letterFavicon(fill, letter) });
 
 const DUP_TABS: TabSnapshot[] = [
-  // This space (Design): Figma twice, the pull request twice, MDN three times.
-  dupTab(40, FIGMA, 'w-design', 'Sidebar tabs – Figma', '#e4572e', 'F'),
-  dupTab(41, FIGMA, 'w-design', 'Sidebar tabs – Figma', '#e4572e', 'F'),
-  dupTab(42, PULL, 'w-design', 'Flush tab rows · Pull Request #482 · acme/app', '#57606a', 'G'),
-  dupTab(43, PULL, 'w-design', 'Flush tab rows · Pull Request #482 · acme/app', '#57606a', 'G'),
-  dupTab(44, MDN, 'w-design', 'mask-image - CSS: Cascading Style Sheets | MDN', '#1f6feb', 'M'),
-  dupTab(45, MDN, 'w-design', 'mask-image - CSS: Cascading Style Sheets | MDN', '#1f6feb', 'M'),
-  dupTab(46, MDN, 'w-design', 'mask-image - CSS: Cascading Style Sheets | MDN', '#1f6feb', 'M'),
-  dupTab(47, CALENDAR, 'w-design', 'Google Calendar - Week of 7 December 2026', '#1a7f37', 'C'),
-  dupTab(48, NEWS, 'w-design', 'Hacker News', '#ff6600', 'Y'),
-  // Other spaces.
-  dupTab(50, MDN, 'w-research', 'mask-image', '#1f6feb', 'M'),
-  dupTab(51, CALENDAR, 'w-work', 'Calendar', '#1a7f37', 'C'),
-  dupTab(52, CALENDAR, 'w-personal', 'Calendar', '#1a7f37', 'C'),
-  dupTab(53, NEWS, 'w-work', 'Hacker News', '#ff6600', 'Y'),
-  dupTab(54, NEWS, 'w-personal', 'Hacker News', '#ff6600', 'Y'),
-  dupTab(55, NEWS, 'w-research', 'Hacker News', '#ff6600', 'Y'),
-  dupTab(56, NEWS, 'w-travel', 'Hacker News', '#ff6600', 'Y'),
+  // Figma twice, the pull request twice, MDN three times, the calendar once.
+  dupTab(40, FIGMA, 'Sidebar tabs – Figma', '#e4572e', 'F'),
+  dupTab(41, FIGMA, 'Sidebar tabs – Figma', '#e4572e', 'F'),
+  dupTab(42, PULL, 'Flush tab rows · Pull Request #482 · acme/app', '#57606a', 'G'),
+  dupTab(43, PULL, 'Flush tab rows · Pull Request #482 · acme/app', '#57606a', 'G'),
+  dupTab(44, MDN, 'mask-image - CSS: Cascading Style Sheets | MDN', '#1f6feb', 'M'),
+  dupTab(45, MDN, 'mask-image - CSS: Cascading Style Sheets | MDN', '#1f6feb', 'M'),
+  dupTab(46, MDN, 'mask-image - CSS: Cascading Style Sheets | MDN', '#1f6feb', 'M'),
+  dupTab(47, CALENDAR, 'Google Calendar - Week of 7 December 2026', '#1a7f37', 'C'),
 ];
 
-function DuplicateRows({
-  rows,
-  otherSpaces = true,
-}: {
-  rows: { id: number; active?: boolean }[];
-  otherSpaces?: boolean;
-}) {
+function DuplicateRows({ rows }: { rows: { id: number; active?: boolean }[] }) {
   useEffect(() => {
-    seedWorkspaces(DUP_SPACES, 'w-design', { 1: 'w-design' });
-    seedPanelsHydrated(DUP_SPACES.map(({ id }) => id));
+    seedWorkspaces([DUP_SPACE], DUP_SPACE.id, { 1: DUP_SPACE.id });
+    seedPanelsHydrated([DUP_SPACE.id]);
     useTabsStore.getState().applySnapshot(DUP_TABS);
-    useSettingsStore.getState().apply({ ...DEFAULT_FIXTURE, showTabsInOtherSpaces: otherSpaces });
     return () => {
-      seedDefault();
       seedDefaultWorkspaces();
     };
-  }, [otherSpaces]);
+  }, []);
   return (
     <SidebarFrame>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -497,35 +471,15 @@ function DuplicateRows({
   );
 }
 
-export const DuplicateCount = () => (
-  <DuplicateRows otherSpaces={false} rows={[{ id: 40 }, { id: 44 }, { id: 47 }]} />
-);
+export const DuplicateCount = () => <DuplicateRows rows={[{ id: 40 }, { id: 44 }, { id: 47 }]} />;
 DuplicateCount.storyName = 'Duplicates: copy count';
 
 export const DuplicateCountActive = () => (
-  <DuplicateRows otherSpaces={false} rows={[{ id: 42, active: true }, { id: 40 }]} />
+  <DuplicateRows rows={[{ id: 42, active: true }, { id: 40 }]} />
 );
 DuplicateCountActive.storyName = 'Duplicates: count on the active row';
 
-export const DuplicateSpaceMarks = () => <DuplicateRows rows={[{ id: 47 }, { id: 40 }]} />;
-DuplicateSpaceMarks.storyName = 'Duplicates: other-space marks';
-
-export const DuplicateMarksWithCount = () => (
-  <DuplicateRows rows={[{ id: 44 }, { id: 45, active: true }, { id: 40 }, { id: 47 }]} />
+export const DuplicateCountLongTitles = () => (
+  <DuplicateRows rows={[{ id: 44 }, { id: 46, active: true }, { id: 47 }, { id: 42 }]} />
 );
-DuplicateMarksWithCount.storyName = 'Duplicates: marks with count';
-
-export const DuplicateMarksOverflow = () => (
-  <DuplicateRows rows={[{ id: 48 }, { id: 47 }, { id: 44 }, { id: 40 }]} />
-);
-DuplicateMarksOverflow.storyName = 'Duplicates: more than two spaces (+N)';
-
-export const DuplicateMarksActiveRow = () => (
-  <DuplicateRows rows={[{ id: 48, active: true }, { id: 47 }, { id: 45 }]} />
-);
-DuplicateMarksActiveRow.storyName = 'Duplicates: marks on the active row';
-
-export const DuplicateLongTitleMarks = () => (
-  <DuplicateRows rows={[{ id: 44 }, { id: 46, active: true }, { id: 48 }, { id: 42 }]} />
-);
-DuplicateLongTitleMarks.storyName = 'Duplicates: long titles with marks';
+DuplicateCountLongTitles.storyName = 'Duplicates: long titles with a count';

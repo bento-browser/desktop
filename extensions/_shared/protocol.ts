@@ -280,9 +280,6 @@ export interface BentoSettings {
    * command palette hides "Open Bookmarks". Nothing stored is deleted: tools keeps serving the
    * bookmarks, so turning it back on brings everything back. */
   bookmarksEnabled: boolean;
-  /** Mark sidebar rows whose address is also open in another workspace. Off by default; the
-   * "also open in" list stays available on demand either way. */
-  showTabsInOtherSpaces: boolean;
   /** Automatic periodic backup of workspace state to storage.local. */
   autoBackupEnabled: boolean;
   /** Minutes between automatic backups. */

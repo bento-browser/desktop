@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { BentoSettings, TabSnapshot, Workspace } from '@shared/protocol';
+import type { BentoSettings, TabSnapshot } from '@shared/protocol';
 import { DEFAULT_FIXTURE } from '../../state/__fixtures__/settings';
 import { TabRow } from './TabRow';
 
@@ -8,15 +8,11 @@ const state = vi.hoisted(() => ({
   tab: undefined as TabSnapshot | undefined,
   settings: null as BentoSettings | null,
   copies: 0,
-  showSpaces: false,
-  spaces: [] as Workspace[],
 }));
 vi.mock('../../bridge/useToolsPort', () => ({ dispatch: vi.fn() }));
 vi.mock('../../state/tabs', () => ({ useTab: () => state.tab }));
 vi.mock('../../state/tabDuplicates', () => ({
   useTabDuplicateCopies: () => state.copies,
-  useShowTabsInOtherSpaces: () => state.showSpaces,
-  useTabOtherWorkspaces: () => state.spaces,
 }));
 vi.mock('../../state/settings', () => ({
   useSettingsStore: (selector: (value: { current: BentoSettings | null }) => unknown) =>
@@ -42,8 +38,6 @@ const stateIcon = (markup: string) => markup.match(/<img[^>]*bento-tab-row__stat
 beforeEach(() => {
   state.settings = { ...DEFAULT_FIXTURE };
   state.copies = 0;
-  state.showSpaces = false;
-  state.spaces = [];
   state.tab = {
     id: 1,
     windowId: 1,
@@ -169,72 +163,24 @@ describe('tab appearance preferences', () => {
   });
 });
 
-describe('duplicate marks', () => {
-  const space = (id: string, name: string): Workspace => ({ id, name, createdAt: 0 });
+describe('copy count', () => {
   // The right edge alone: everything before the row's hover actions.
   const trailing = (markup: string) =>
     markup.match(
       /<span class="bento-tab-row__trailing".*?(?=<div class="bento-tab-row__actions")/,
     )?.[0];
-  const group = (markup: string) => markup.match(/<span class="bento-tab-row__spaces"[^>]*>/)?.[0];
-  const glyphs = (markup: string) =>
-    [...markup.matchAll(/class="bento-workspace-mark"[^>]*>([^<]*)</g)].map((match) => match[1]);
 
   it('shows nothing at the right edge of a tab with no copies', () => {
-    state.spaces = [space('w-work', 'Work')];
     expect(trailing(render())).toBeUndefined();
   });
 
-  it('shows the copy count, on the active row too', () => {
+  it('shows the copy count as an indicator only, on the active row too', () => {
     state.copies = 3;
     for (const active of [false, true]) {
-      const markup = trailing(render(active));
+      const markup = trailing(render(active))!;
       expect(markup).toContain('>3</span>');
       expect(markup).toContain('3 copies open in this space');
+      expect(markup).not.toMatch(/<button|role="button"|tabindex|draggable|aria-label=/);
     }
-  });
-
-  it('shows other-space marks only with the setting on, at most two then +N', () => {
-    state.copies = 2;
-    state.spaces = ['Work', 'Personal', 'Research', 'Travel'].map((name) =>
-      space(`w-${name}`, name),
-    );
-    expect(group(render())).toBeUndefined();
-    state.showSpaces = true;
-    const markup = render();
-    expect(glyphs(markup)).toEqual(['W', 'P']);
-    expect(markup).toContain('>+2</span>');
-    expect(markup).toContain('>2</span>');
-  });
-
-  it('labels the marks as one group naming every space, on every row', () => {
-    state.showSpaces = true;
-    state.spaces = ['Work', 'Personal', 'Research'].map((name) => space(`w-${name}`, name));
-    for (const active of [false, true]) {
-      const tag = group(render(active))!;
-      expect(tag).toContain('role="group"');
-      expect(tag).toContain('aria-label="Also open in Work, Personal, Research"');
-      expect(tag).toContain('title="Also open in Work, Personal, Research"');
-    }
-  });
-
-  it('makes the marks and count indicators only, on the active row too', () => {
-    state.copies = 2;
-    state.showSpaces = true;
-    state.spaces = ['Work', 'Personal', 'Research'].map((name) => space(`w-${name}`, name));
-    for (const active of [false, true]) {
-      const markup = trailing(render(active))!;
-      expect(markup).toContain('bento-tab-row__count');
-      expect(markup).not.toMatch(/<button|role="button"|tabindex|draggable/);
-      expect(markup.match(/aria-label="/g)).toHaveLength(1);
-    }
-  });
-
-  it('keeps an empty count slot on a row with marks and no copies', () => {
-    state.showSpaces = true;
-    state.spaces = [space('w-work', 'Work')];
-    const markup = trailing(render());
-    expect(glyphs(markup!)).toEqual(['W']);
-    expect(markup).toContain('<span class="bento-tab-row__count"></span>');
   });
 });
