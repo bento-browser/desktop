@@ -1000,8 +1000,8 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
    opens. Press `Cmd+Shift+B`: Firefox's own bookmarks toolbar shows; press it again to hide it.
 3. **Bento window**: open Settings from the command palette (Open Settings), go to Workspaces and
    turn "Bookmarks manager" On. Close Settings.
-4. **Bento window**: press `Cmd+Shift+O`. The view opens over the window, the toolbar strip stays
-   and the controls slide out of it. The tree lists Bookmarks Toolbar (selected), Bookmarks Menu
+4. **Bento window**: press `Cmd+Shift+O`. The view opens over the window at once, with no fade; the
+   toolbar strip stays and its controls are gone from it. The tree lists Bookmarks Toolbar (selected), Bookmarks Menu
    and Other Bookmarks, and no Mobile Bookmarks. The command palette now has "Open Bookmarks".
 5. **Bento window**: press Esc to close the view, then open Firefox's Library from the app menu
    (Bookmarks, Manage Bookmarks). Leave the Library open.

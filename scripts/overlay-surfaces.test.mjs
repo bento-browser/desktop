@@ -503,7 +503,8 @@ const HOST_Z_INDEX = (() => {
 /**
  * `windowId` is what chrome's window tracker answers: a number, or null when the lookup fails.
  * `fadeMs` is the opacity transition the stylesheet gives every overlay host (the Mux modal
- * role); 0 stands for reduced motion. An inline `transition: none` wins, as in CSS.
+ * role) but the Bookmarks view's, which has none; 0 stands for reduced motion. An inline
+ * `transition: none` wins, as in CSS.
  */
 function makeWorld({
   windowId = 7,
@@ -524,7 +525,8 @@ function makeWorld({
   registry.ownerDocument = {
     defaultView: {
       getComputedStyle(el) {
-        const none = el.style.transition === 'none' || currentFadeMs === 0;
+        const none =
+          el.style.transition === 'none' || currentFadeMs === 0 || el.id === 'bento-bookmarks-host';
         return {
           transitionProperty: none ? 'none' : 'opacity',
           transitionDuration: none ? '0s' : `${currentFadeMs / 1000}s`,
@@ -2238,9 +2240,16 @@ test('the sidebar and the command palette open the Bookmarks view by title, and 
   assert.equal(hasBookmarksAttr(world), true);
 
   world.titleChanged('bento-bookmarks-frame', 'BENTO_CLOSE_BOOKMARKS_1792650000001');
-  assert.equal(hasBookmarksAttr(world), false, 'the chrome comes back at once, under the fade');
-  world.advance(1000);
-  assert.equal(world.isShown('bookmarks'), false);
+  assert.equal(hasBookmarksAttr(world), false, 'the chrome comes back at once');
+  assert.equal(world.isShown('bookmarks'), false, 'the host goes at once, with no fade');
+  const host = world.host('bookmarks');
+  assert.notEqual(host.style.display, 'none', 'the host stays laid out, so its page stays painted');
+  // Laid out from window startup too, so the first open shows a painted page.
+  assert.match(
+    MOUNT,
+    /bookmarksHostInit\.style\.display = 'flex';\s*bookmarksHostInit\.style\.pointerEvents = 'none';/,
+  );
+  assert.equal(host.style.pointerEvents, 'none', 'the hidden host takes no clicks');
 
   world.titleChanged('bento-palette-frame', 'BENTO_OPEN_BOOKMARKS_1792650000002');
   assert.equal(world.isShown('bookmarks'), true);
@@ -2397,7 +2406,7 @@ test('a second request while the view is open keeps the focus recorded by the fi
   assert.equal(sidebar.focusCount, 1);
 });
 
-test('a reopen during the fade-out records the focus afresh', () => {
+test('a reopen right after a close records the focus afresh', () => {
   const world = bookmarksWorld();
   const sidebar = world.registry.get('bento-shell-frame');
   world.setNativeFocus(sidebar);
@@ -3692,7 +3701,7 @@ test('a dialog outside the page area, or with no view open, leaves things alone'
   assert.equal(world.events.errors.length, 0);
 });
 
-test('the Bookmarks view host takes no inline fade; the other created hosts keep theirs', () => {
+test('the Bookmarks view host takes no inline transition; the other created hosts keep their fade', () => {
   const made = [];
   const parent = { appendChild: (host) => made.push(host) };
   const ensure = vm.runInNewContext(
@@ -3709,7 +3718,7 @@ test('the Bookmarks view host takes no inline fade; the other created hosts keep
   ensure({ hostId: 'bento-bookmarks-host', zIndex: 99000, inlineFade: false });
   ensure({ hostId: 'bento-settings-palette-host', zIndex: 99997 });
   const [bookmarks, settings] = made.map((host) => host.style.cssText);
-  assert.doesNotMatch(bookmarks, /transition/, 'the stylesheet owns the fade (modal in, modal-dismiss out)');
+  assert.doesNotMatch(bookmarks, /transition/, 'the stylesheet gives it no transition');
   assert.match(settings, /transition: opacity var\(--muxui-semantic-motion-modal-transition\)/);
   assert.match(MOUNT, /hostId: 'bento-bookmarks-host',\s*zIndex: 99000,\s*inlineFade: false,/);
 });
@@ -4257,7 +4266,7 @@ test('turning the Bookmarks manager off closes an open view like any close, and 
   assert.equal(hasBookmarksAttr(world), true);
 
   world.applyChromeBookmarksEnabled(false);
-  assert.equal(hasBookmarksAttr(world), false, 'the chrome comes back under the fade-out');
+  assert.equal(hasBookmarksAttr(world), false, 'the chrome comes back at once');
   assert.equal(world.bookmarksHides().length, 1, 'the document drops an open editor or search');
   assert.equal(sidebar.focusCount, 1, 'the focus returns to where it was');
   assert.equal(world.host('bookmarks').style.opacity, '0');
@@ -4399,11 +4408,6 @@ test('the stylesheet never hides, fades or transforms the toolbox, the nav bar o
   assert.deepEqual(bookmarksViewRuleProblems(css), []);
   // The strip keeps only the button box: every other nav-bar child is hidden, that one is not.
   assert.match(css, /#nav-bar > :not\(\.titlebar-buttonbox-container\)/);
-  // The top-bar slide and fade is on the controls, a sibling of the button box.
-  assert.match(
-    css,
-    /:root\[bento-bookmarks-view\] #nav-bar-customization-target > \* \{\s*translate:[^;]+;\s*opacity: 0;/,
-  );
 });
 
 test('the guard fails a rule that would move or fade the toolbox, the nav bar or the button box', () => {

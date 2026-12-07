@@ -1324,7 +1324,7 @@ export const MEMBERS = [
       'getPanelNavigatorToolbarTarget',
       'src/browser/base/content/bento-shell-mount.css#bento-bookmarks-view',
     ],
-    use: 'Native navigation toolbar; Bento aligns its controls with the Bento sidebar. While the Bookmarks view is open it stays laid out, visible and effect-free as the strip that carries the window controls, and every child but the button box is hidden with visibility (the controls inside #nav-bar-customization-target slide up and fade first).',
+    use: 'Native navigation toolbar; Bento aligns its controls with the Bento sidebar. While the Bookmarks view is open it stays laid out, visible and effect-free as the strip that carries the window controls, and every child but the button box is hidden with visibility, at once (no transition).',
     at: [FF.navigatorToolbox, '<toolbar id="nav-bar"', 109],
   },
   {
@@ -1344,9 +1344,8 @@ export const MEMBERS = [
     sites: [
       'attachToolbarNavigationAlignment',
       'getPanelNavigatorToolbarTarget',
-      'src/browser/base/content/bento-shell-mount.css#nav-bar-customization-target > *',
     ],
-    use: 'Toolbar item container observed for placement changes. Its direct children are the strip controls that slide up and fade when the Bookmarks view opens (translate and opacity, staggered, hidden with visibility after); it is a sibling of the window button box, never an ancestor, so the traffic lights are unaffected.',
+    use: 'Toolbar item container observed for placement changes.',
     at: [FF.navigatorToolbox, '<hbox id="nav-bar-customization-target"', 127],
   },
   {
@@ -1372,11 +1371,8 @@ export const MEMBERS = [
     kind: 'source',
     how: 'queries',
     probe: 'E',
-    sites: [
-      'attachToolbarNavigationAlignment',
-      'src/browser/base/content/bento-shell-mount.css#nav-bar-customization-target > *',
-    ],
-    use: 'Native toolbar button positioned with the back/forward cluster; user-customizable, so no runtime probe. It is the third control of the Bookmarks view top-bar slide, named by id so the stagger order does not depend on the toolbar layout.',
+    sites: ['attachToolbarNavigationAlignment'],
+    use: 'Native toolbar button positioned with the back/forward cluster; user-customizable, so no runtime probe.',
     at: [FF.navigatorToolbox, '<toolbaritem id="stop-reload-button"', 142],
   },
   {
@@ -1384,11 +1380,8 @@ export const MEMBERS = [
     kind: 'source',
     how: 'queries',
     probe: 'E',
-    sites: [
-      'attachToolbarNavigationAlignment',
-      'src/browser/base/content/bento-shell-mount.css#nav-bar-customization-target > *',
-    ],
-    use: 'Native back button aligned with the Bento sidebar edge; user-customizable, so no runtime probe. It is the first control of the Bookmarks view top-bar slide (named by id, so the stagger order does not depend on the toolbar layout).',
+    sites: ['attachToolbarNavigationAlignment'],
+    use: 'Native back button aligned with the Bento sidebar edge; user-customizable, so no runtime probe.',
     at: [FF.navigatorToolbox, '<toolbarbutton id="back-button"', 128],
   },
   {
@@ -1396,11 +1389,8 @@ export const MEMBERS = [
     kind: 'source',
     how: 'queries',
     probe: 'E',
-    sites: [
-      'attachToolbarNavigationAlignment',
-      'src/browser/base/content/bento-shell-mount.css#nav-bar-customization-target > *',
-    ],
-    use: 'Native forward button aligned with the Bento sidebar edge; user-customizable, so no runtime probe. It is the second control of the Bookmarks view top-bar slide (named by id, so the stagger order does not depend on the toolbar layout).',
+    sites: ['attachToolbarNavigationAlignment'],
+    use: 'Native forward button aligned with the Bento sidebar edge; user-customizable, so no runtime probe.',
     at: [FF.navigatorToolbox, '<toolbarbutton id="forward-button"', 135],
   },
   {

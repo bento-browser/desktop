@@ -852,9 +852,9 @@ to the Library and closes the view if it is open; bookmarks are untouched either
 live in Firefox. The switch is not shown in private windows, where the view is never available: the
 command is hidden there and the shortcut opens Firefox's Library.
 
-The view fills the window while the toolbar strip stays in place. Back, Forward, Reload, the panel
-navigator and the extension buttons slide up out of the toolbar and fade as the view opens, and slide
-back when it closes; with reduced motion they change at once. "Back to browser" at the top left, Esc
+The view fills the window while the toolbar strip stays in place. It opens and closes at once, with no
+fade: Back, Forward, Reload, the panel navigator and the extension buttons leave the toolbar as the view
+opens and are back the moment it closes. "Back to browser" at the top left, Esc
 (after any active menu, dialog or inline edit has handled it; from a nonempty search field the first
 Esc clears the search) or the shortcut again return to the browser with focus back where it was. The
 view does not open over a page prompt or dialog, and closes when one appears.

@@ -2285,8 +2285,8 @@
   // factory.
   //
   // The host fades on an inline modal transition unless `inlineFade` is false: the Bookmarks view
-  // host takes its enter and exit roles from bento-shell-mount.css, where the colour-mode fade
-  // can twin them (an inline transition loses to the fade's catch-all).
+  // host takes its (lack of) motion from bento-shell-mount.css, where the colour-mode fade can twin
+  // it (an inline transition loses to the fade's catch-all).
   function ensureOverlayHost(opts) {
     const { hostId, zIndex, parentId = 'browser', inlineFade = true } = opts;
     if (document.getElementById(hostId)) return;
@@ -2398,8 +2398,8 @@
   // The Bookmarks view: a full-window view, not a modal. Its host is the lowest overlay of the
   // stack on purpose, so the palettes, the menu, the address bar, confirm and the tooltip still
   // open above it. It fills #browser; the toolbar strip above it stays Firefox's own (the window
-  // controls), see the :root[bento-bookmarks-view] block in bento-shell-mount.css. Its fade is in
-  // that stylesheet too (modal in, modal-dismiss out), so no inline transition.
+  // controls), see the :root[bento-bookmarks-view] block in bento-shell-mount.css. It appears and
+  // goes at once, with no transition (also set in that stylesheet, so none inline).
   ensureOverlayHost({
     hostId: 'bento-bookmarks-host',
     zIndex: 99000,
@@ -2481,6 +2481,16 @@
     workspaceLayersHostInit.style.display = 'flex';
     workspaceLayersHostInit.style.pointerEvents = 'none';
     // opacity:0 and hidden=true already set by ensureOverlayHost defaults.
+  }
+
+  // The Bookmarks view host stays laid out too, invisible (opacity 0) and out of hit-testing, so its
+  // frame is created, laid out and painted while hidden. The view appears at once with the chrome
+  // beneath hidden in the same frame; a frame that is first laid out at the reveal (in a
+  // display:none host) could show nothing there for a frame or more.
+  const bookmarksHostInit = document.getElementById('bento-bookmarks-host');
+  if (bookmarksHostInit) {
+    bookmarksHostInit.style.display = 'flex';
+    bookmarksHostInit.style.pointerEvents = 'none';
   }
 
   const panelNavigatorTooltipHostInit = document.getElementById('bento-panel-navigator-tooltip-host');
@@ -2776,8 +2786,7 @@
   // closes, and the Library key is Firefox's again (applyChromeBookmarksEnabled).
 
   // Open from the moment its reveal sets the root attribute until its hide removes it, and while an
-  // open waits for the document. (The host stays visible through the fade-out, so a reopen or a
-  // toggle during it must not count it as open.)
+  // open waits for the document. (The host stays laid out while hidden, so its layout says nothing.)
   function isBookmarksViewOpen() {
     return (
       document.documentElement.hasAttribute(BOOKMARKS_VIEW_ATTR) ||
@@ -2885,11 +2894,10 @@
       cancelMotion(host, 'hide');
       host.style.display = 'flex';
       host.removeAttribute('hidden');
-      void host.getBoundingClientRect();
-      // The root attribute goes with the opacity, in one style flush: the stylesheet gives the
-      // fade-in the modal role while the attribute is set and the fade-out modal-dismiss when it is
-      // not, and the chrome beneath hides when the fade-in ends (a visibility transition there).
+      // The root attribute goes with the opacity, in one style flush, and nothing transitions: the
+      // view and the hidden chrome beneath it land in the same frame.
       host.style.opacity = '1';
+      host.style.pointerEvents = 'auto';
       document.documentElement.setAttribute(BOOKMARKS_VIEW_ATTR, 'true');
       // The show goes out with the reveal, to a document that is listening.
       dispatchBookmarksViewShow(focus);
@@ -2903,8 +2911,9 @@
     });
   }
 
-  // `immediate` is for a dialog about to open in the page area under the view: the host goes at
-  // once, with no fade and no focus move (the dialog takes the focus).
+  // Every close is at once: the host has no transition, so hideOverlayHostAfterFade commits the
+  // hidden state now. `immediate` is for a dialog about to open in the page area under the view:
+  // no focus move (the dialog takes the focus).
   function hideBookmarksView({ immediate = false } = {}) {
     overlays.cancel('bookmarks');
     const root = document.documentElement;
@@ -2914,9 +2923,9 @@
     const host = document.getElementById('bento-bookmarks-host');
     if (!host) return;
     host.style.opacity = '0';
-    // No display, no transition: hideOverlayHostAfterFade hides a host that is already gone now.
-    if (immediate) host.style.display = 'none';
-    hideOverlayHostAfterFade(host);
+    host.style.pointerEvents = 'none';
+    // Laid out while hidden (see bookmarksHostInit), like the workspace layers host.
+    hideOverlayHostAfterFade(host, null, true);
     // The document stays loaded, so it is told: an open inline editor or search is dropped now.
     dispatchBookmarksViewHide();
     restoreBookmarksViewFocus(wasShown && !immediate);
@@ -3051,7 +3060,7 @@
   }
 
   // The Bookmarks manager turned on or off in Settings (BENTO_PANELS, handlePanelsTitle). Off closes
-  // a view that is open or waiting for its document, with the usual fade, and gives the Library its
+  // a view that is open or waiting for its document, as a usual close does, and gives the Library its
   // key back; showBookmarksView refuses from then on. On points the key at the view again. Stored
   // bookmarks are not touched: bento-tools keeps serving them.
   function applyChromeBookmarksEnabled(enabled) {
