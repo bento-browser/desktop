@@ -286,7 +286,7 @@ private-window check; `FaviconCache.ts` and `urls.ts` are small helpers.
 | --- | --- |
 | `create` | A bookmark (with tags and keyword), folder or separator at `index` or appended; `root________` and the tags root hold nothing. |
 | `update` | Title and URL in one `edit` step. Roots and separators are refused, and a folder has no URL. |
-| `move` | Prunes nodes that sit inside another listed folder (Places moves each listed GUID in turn, so it would pull them out of their folder), then `bentoPlaces.move`, `index: null` mapped to `-1`. Roots are refused. |
+| `move` | Prunes nodes that sit inside another listed folder (Places moves each listed GUID in turn, so it would pull them out of their folder), then `bentoPlaces.move`, `index: null` mapped to `-1`. Roots are refused. The prune sees only one action's GUIDs, and the shell splits a selection over `BOOKMARK_LIMITS.guids` (5,000) into several actions, so in such a selection a folder and its descendant can land in different actions and the descendant is still moved out of its folder. |
 | `remove` | Prunes nodes that sit inside another listed folder, then one `bentoPlaces.remove`. Roots are refused. |
 | `setTags` | One step; refused for a URL without a bookmark. |
 | `tag`, `untag` | Several URLs in one step; `tag` is refused when any URL has no bookmark. |
@@ -784,8 +784,8 @@ tree's current row when it was asked from the tree; else the content listbox. On
   tabs" closes it too: the duplicates view opens in the sidebar the Bookmarks view covers, so
   `closeForDuplicatesReview` (`src/bookmarks/`) hears the same `ui/reviewDuplicates` bus action as
   the sidebar and, while the view is shown, sends `BENTO_CLOSE_BOOKMARKS` (chrome hears that close
-  only from the view's frame). Before this, the review opened unseen under the view and a collapsed
-  or hidden sidebar was saved as expanded.
+  only from the view's frame). Before this, the review opened unseen under the view, and a
+  collapsed or hidden sidebar was expanded without the user seeing it.
 - **No Library hand-off.** The view used to leave for Firefox's Library for import, export and
   backups (`BENTO_OPEN_LIBRARY`, `openLibraryFromBookmarksView`). Those run in the view now
   ([Clipboard and files](#clipboard-and-files)), so the title, its chrome handler and the

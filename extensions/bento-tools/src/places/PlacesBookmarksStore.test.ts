@@ -160,6 +160,25 @@ describe('init and snapshot', () => {
     // The other windows learn of the recovery too.
     expect(events).toEqual([{ type: 'bookmarks/snapshot', snapshot }]);
   });
+
+  it('announces a failed first read only when the read was announced', async () => {
+    const fake = installFakePlaces();
+    fake.bentoPlaces.getTree.mockRejectedValue(new Error('database locked'));
+    const quiet = new PlacesBookmarksStore({ savedPanelsFolderGuid: () => null });
+    const announced = new PlacesBookmarksStore({ savedPanelsFolderGuid: () => null });
+    const quietEvents: BookmarksEvent[] = [];
+    const announcedEvents: BookmarksEvent[] = [];
+    quiet.onEvent((event) => quietEvents.push(event));
+    announced.onEvent((event) => announcedEvents.push(event));
+
+    await quiet.init();
+    await announced.init({ announce: true });
+
+    expect(quietEvents).toEqual([]);
+    expect(announcedEvents).toEqual([
+      { type: 'bookmarks/snapshot', snapshot: expect.objectContaining({ status: 'loadFailed' }) },
+    ]);
+  });
 });
 
 describe('live structure events', () => {

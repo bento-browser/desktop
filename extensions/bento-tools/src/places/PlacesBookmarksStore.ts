@@ -1065,8 +1065,13 @@ export class PlacesBookmarksStore {
       if (epoch !== this.#epoch) return;
       console.error('[bento-tools] PlacesBookmarksStore: reading the bookmarks failed:', err);
       // A failed re-read keeps the last tree; a failed first read leaves nothing to show.
-      if (loaded) this.#needsRead = true;
-      else this.#status = 'loadFailed';
+      if (loaded) {
+        this.#needsRead = true;
+      } else {
+        this.#status = 'loadFailed';
+        // Documents that did not ask for a snapshot (tools reconnected under them) learn of it here.
+        if (announce) this.#emit({ type: 'bookmarks/snapshot', snapshot: this.snapshot() });
+      }
     }
   }
 

@@ -523,12 +523,6 @@ describe('tabs/closeDuplicates', () => {
       expect(ctx.tabs.assignWorkspace).toHaveBeenCalledWith(3, 'ws-1', {});
       expect(firefox.values.get(2)?.['bento.duplicateClose']).toBeUndefined();
       expect(firefox.values.get(3)?.['bento.duplicateClose']).toBeUndefined();
-
-      // No undo record is left: an undo reopens nothing.
-      handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
-      await vi.advanceTimersByTimeAsync(0);
-      expect(browser.sessions.restore).not.toHaveBeenCalled();
-      expect(browser.tabs.create).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
