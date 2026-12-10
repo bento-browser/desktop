@@ -181,6 +181,9 @@ const restoreFileToken: Guard<string> = (v): v is string =>
 const ids = list(nat, MAX_TAB_IDS);
 const idStrings = list(id, MAX_ID_LIST);
 const bypassCache = optional(bool);
+/** A client-chosen id (`crypto.randomUUID()`): lowercase RFC 9562 UUID, versions 1 to 8. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const uuid: Guard<string> = (v): v is string => typeof v === 'string' && UUID.test(v);
 /** A reviewed duplicates close: any tab URL (about: and file: included), and no more tab ids in
  * all than one tab list holds. */
 const duplicateCloseGroup = shape<DuplicateCloseGroup>({
