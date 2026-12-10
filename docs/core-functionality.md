@@ -409,14 +409,13 @@ row; clearing the name restores the page's title. An inactive tab can also be
 converted into a side panel from the menu. Hovering a row shows Convert to panel
 (not on the current tab) and Close tab buttons, and middle-clicking a row closes
 it.
-A tab whose exact address (query and fragment included) is open more than once in the
-same workspace and window shows how many copies are open as a muted number at the right
-of its row, like a folder's tab count. Blank and new-tab pages never count. On a hovered
-row the number gives way to the row's buttons; the current tab keeps it beside Close.
+A duplicate is a tab whose exact address (query and fragment included) is open more than
+once in the same workspace and window; blank and new-tab pages never count. Tab rows carry
+no duplicate mark, the current tab included: the line below is the sign.
 While closing duplicates would close at least one tab, a quiet "N duplicates" line with
 Review follows the last tab in the expanded sidebar. N is how many tabs Close would
 close: every copy but one, and never a pinned copy, so an address open only as pinned
-tabs is counted on its rows but adds nothing to the line.
+tabs adds nothing to the line.
 Review, the tab menu's Review duplicates and the command palette's Review duplicate tabs
 open the duplicates view in place of the tab list (opened from the rail, it expands the
 sidebar first). Its header has Back and a This space / All spaces switch. Each

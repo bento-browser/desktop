@@ -1508,12 +1508,13 @@ duplicates is persisted. Tools stamps `lastAccessed` (Firefox's value at registr
 both tabs of an activation inside the existing `active` delta). The shell derives
 everything in `extensions/bento-shell/src/state/tabDuplicates.ts`:
 
-- `duplicateCopies` / `useTabDuplicateCopies`: a row's copy count, from one index per tabs and
-  panels state (`sidebarCopyCounts`), so a row re-renders only when its number changes.
+- `duplicateCopies`: how many sidebar copies of its workspace and window a tab's address has
+  (0 without a duplicate). `TabList` reads it once when a review request names a tab, to open
+  the view at that address. Tab rows show no copy count.
 - `duplicateCloseCount` / `useDuplicateCloseCount`: how many tabs closing one sidebar's
   duplicates closes by default. It is the quiet line's N and the gate of the tab menu's Review duplicates; the palette applies the same rule to its
   own tab list (`group.close.length > 0`). An address open only as pinned copies closes
-  nothing, so it shows a count on its rows but no line and no entry.
+  nothing, so it shows no line and no entry.
 - `copiesInOtherSpaces`: per address, the tab to go to in each other workspace: a copy in
   this window first (where `tab/activate` switches), then the copy `pickSurvivors` keeps.
   The menu's Also open in and the view's All spaces rows use it. Tab rows show no other
@@ -1521,15 +1522,7 @@ everything in `extensions/bento-shell/src/state/tabDuplicates.ts`:
 
 Renderer:
 
-- `components/TabRow/TabRowTrailing.tsx` renders the row's copy count, when it has one, as a
-  third grid column the title truncates before: the bare number, hidden from assistive
-  technology, with a visually hidden "N copies open in this space". It is not a button, a tab
-  stop or a handler: a click, middle-click or drag there acts on the row. TabRow.css: a
-  hovered row that is not the active one drops the whole trailing column (`display: none`)
-  and keeps the title mask, so the actions take the count's place; the active row, whose Close
-  is always shown and never moves, keeps the count left of it and reserves the button's width
-  at its end; `.bento-tab-row__actions` takes no pointer events itself (only its buttons do),
-  since its inset reaches over the active row's count.
+- Tab rows carry no duplicate mark; the quiet line is the sidebar's only sign of duplicates.
 - `components/DuplicatesView/` holds the view (`DuplicatesView.tsx`, the pure model in
   `reviewModel.ts`), the quiet line (`DuplicatesLine.tsx`, drawn by `TabListPane` one row slot
   after the last row, inside the virtualizer's `paddingEnd`) and the notice
@@ -2686,14 +2679,6 @@ Manual verification: [manual-regression-areas.md](manual-regression-areas.md#tab
   wait on `startupRestored` until `bootReady` has hydrated the tabs, dropped the
   parked lists and restored the panels; keep the release after the global
   workspace's panel restore.
-- Do not keep a duplicate row's trailing column visible beside the hover actions on a row that
-  is not the active one. It was (2026-12-07), sliding 44px left as the row reserved the
-  buttons' width on hover, so a click aimed at its resting place landed on Convert to panel
-  and turned the tab into a panel. On such rows the whole trailing column gives way with
-  `display: none`, so nothing moves under the pointer and no hidden part takes a click meant
-  for an action. Only the active row, whose Close is always shown and never moves, keeps its
-  count. Do not give `.bento-tab-row__actions` pointer events of its own: its padding inset
-  reaches over the active row's count, so only the buttons inside take the pointer.
 - Do not close a duplicate that undo cannot recreate (`file:` and other non-web pages) in the
   same `tabs.remove` call as web copies, nor more than 25 of them in one close. The first
   version closed 35 `file:` copies in one call: Firefox kept the newest 25 entries, `tabs.create`
@@ -2725,9 +2710,8 @@ Manual verification: [manual-regression-areas.md](manual-regression-areas.md#tab
   record and the tabs' bindings. The window's queue runs them in turn.
 - Do not offer Undo before tools answers: the notice waits for `tabs/duplicatesClosed`, and
   tools sends it only once the record is stored.
-- Do not count copies with the review's grouping on every tab change in a row. Rows read
-  `useTabDuplicateCopies`, which looks up one cached index per tabs and panels state; the
-  close count is a number selector, so neither re-renders unless its value changes.
+- Do not regroup duplicates for the quiet line on every render. The close count is a number
+  selector (`useDuplicateCloseCount`), so the line re-renders only when its value changes.
 - Do not treat a stale `bento.folderId` as authoritative in the renderer. If
   the folder metadata is absent from the current workspace, render the tab as a
   regular tab.

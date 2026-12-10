@@ -415,14 +415,13 @@ preserving input focus when changing the package.
 
 ## Tab duplicates
 
-Mechanism: [workspaces.md](workspaces.md#duplicate-tabs). Ladle: "Tab Row / Duplicates *",
-"Duplicates View / *" and "Tab List / With duplicates". In a running browser, with one
+Mechanism: [workspaces.md](workspaces.md#duplicate-tabs). Ladle: "Duplicates View / *" and
+"Tab List / With duplicates". In a running browser, with one
 workspace holding a pinned copy and a loose copy of one address, three copies of another (one
 in a folder, one asleep) and the current tab open twice:
 
-1. The rows show 2, 3 and 2; hover a counted row and see the number give way to its buttons;
-   the current tab keeps its number beside Close. Click, Cmd-click, middle-click and drag a row
-   on its number: each acts on the row. A blank tab opened twice shows no number.
+1. No tab row shows a number or other duplicate mark, the current tab included. A blank tab
+   opened twice adds nothing to the line below.
 2. The line after the last tab reads "4 duplicates"; Review opens the view with Close 4
    duplicates. Scroll the list first and check Back returns to the same place.
 3. Right-click a duplicated tab: Review duplicates opens the view at that address. Run Review

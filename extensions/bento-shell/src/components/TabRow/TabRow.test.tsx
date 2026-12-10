@@ -7,13 +7,9 @@ import { TabRow } from './TabRow';
 const state = vi.hoisted(() => ({
   tab: undefined as TabSnapshot | undefined,
   settings: null as BentoSettings | null,
-  copies: 0,
 }));
 vi.mock('../../bridge/useToolsPort', () => ({ dispatch: vi.fn() }));
 vi.mock('../../state/tabs', () => ({ useTab: () => state.tab }));
-vi.mock('../../state/tabDuplicates', () => ({
-  useTabDuplicateCopies: () => state.copies,
-}));
 vi.mock('../../state/settings', () => ({
   useSettingsStore: (selector: (value: { current: BentoSettings | null }) => unknown) =>
     selector({ current: state.settings }),
@@ -22,11 +18,11 @@ vi.mock('../../state/settings', () => ({
 const failedUrl = 'https://example.org/';
 const blockedIcon = 'chrome://global/skin/icons/blocked.svg';
 const favicon = 'https://example.org/favicon.svg';
-const render = (active = false) =>
+const render = () =>
   renderToStaticMarkup(
     <TabRow
       id={1}
-      active={active}
+      active={false}
       onActivate={() => {}}
       onClose={() => {}}
       onOpenInSidePanel={() => {}}
@@ -37,7 +33,6 @@ const stateIcon = (markup: string) => markup.match(/<img[^>]*bento-tab-row__stat
 
 beforeEach(() => {
   state.settings = { ...DEFAULT_FIXTURE };
-  state.copies = 0;
   state.tab = {
     id: 1,
     windowId: 1,
@@ -160,27 +155,5 @@ describe('tab appearance preferences', () => {
     expect(sleeping).toContain('bento-tab-row--discarded');
     state.tab.favIconUrl = undefined;
     expect(render()).toContain('bento-tab-row__favicon--placeholder');
-  });
-});
-
-describe('copy count', () => {
-  // The right edge alone: everything before the row's hover actions.
-  const trailing = (markup: string) =>
-    markup.match(
-      /<span class="bento-tab-row__trailing".*?(?=<div class="bento-tab-row__actions")/,
-    )?.[0];
-
-  it('shows nothing at the right edge of a tab with no copies', () => {
-    expect(trailing(render())).toBeUndefined();
-  });
-
-  it('shows the copy count as an indicator only, on the active row too', () => {
-    state.copies = 3;
-    for (const active of [false, true]) {
-      const markup = trailing(render(active))!;
-      expect(markup).toContain('>3</span>');
-      expect(markup).toContain('3 copies open in this space');
-      expect(markup).not.toMatch(/<button|role="button"|tabindex|draggable|aria-label=/);
-    }
   });
 });

@@ -217,7 +217,6 @@
         .bento-tab-list__new-action-label,
         .bento-tab-row__actions,
         .bento-tab-row__audio-control,
-        .bento-tab-row__trailing,
         .bento-sidebar-cards
       ),
     & :is(.bento-tab-row, .bento-folder-row) > .muxui-text,
@@ -323,7 +322,6 @@
         .bento-workspace-switcher__chevron,
         .bento-tab-row__actions,
         .bento-tab-row__audio-control,
-        .bento-tab-row__trailing,
         .bento-sidebar-cards
       ) {
       animation-duration: var(--muxui-semantic-motion-dismiss-transition-duration);

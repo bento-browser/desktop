@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TabSnapshot } from '@shared/protocol';
-import {
-  copiesInOtherSpaces,
-  duplicateCloseCount,
-  duplicateCopies,
-  sidebarCopyCounts,
-} from './tabDuplicates';
+import { copiesInOtherSpaces, duplicateCloseCount, duplicateCopies } from './tabDuplicates';
 
 const tab = (id: number, url: string, extra: Partial<TabSnapshot> = {}): TabSnapshot => ({
   id,
@@ -49,11 +44,6 @@ describe('duplicateCopies', () => {
 
   it('is 0 for blank pages, unique addresses and unknown tabs', () => {
     expect([8, 9, 10, 99].map((id) => duplicateCopies(byId, panels, id))).toEqual([0, 0, 0, 0]);
-  });
-
-  it('counts once per store state', () => {
-    expect(sidebarCopyCounts(byId, panels)).toBe(sidebarCopyCounts(byId, panels));
-    expect(sidebarCopyCounts({ ...byId }, panels)).not.toBe(sidebarCopyCounts(byId, panels));
   });
 });
 

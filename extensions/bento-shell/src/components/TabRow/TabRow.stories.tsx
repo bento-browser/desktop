@@ -5,13 +5,7 @@ import { useEffect } from 'react';
 import type { TabSnapshot } from '@shared/protocol';
 import { TabRow } from './TabRow';
 import { DEFAULT_FIXTURE, seedDefault } from '../../state/__fixtures__/settings';
-import { seedPanelsHydrated } from '../../state/__fixtures__/panels';
-import { letterFavicon, makeTab, seedSingle } from '../../state/__fixtures__/tabs';
-import {
-  makeWorkspace,
-  seedDefault as seedDefaultWorkspaces,
-  seedWorkspaces,
-} from '../../state/__fixtures__/workspaces';
+import { makeTab, seedSingle } from '../../state/__fixtures__/tabs';
 import { useSettingsStore } from '../../state/settings';
 import { useTabsStore } from '../../state/tabs';
 
@@ -413,73 +407,3 @@ StatesTintsOff.storyName = 'Tab states (tints Off)';
 
 export const StatesIconsOff = () => <TabStates icons={false} />;
 StatesIconsOff.storyName = 'Tab states (custom icons Off)';
-
-// Duplicate count: copies of an address in this space. Hover a row: the count gives way to the
-// actions. The active row keeps it left of Close. The count is an indicator only.
-const DUP_SPACE = makeWorkspace({
-  id: 'w-design',
-  name: 'Design',
-  themeId: 'standard-harbour',
-  createdAt: 1,
-});
-
-const FIGMA = 'https://www.figma.com/design/sidebar-tabs';
-const PULL = 'https://github.com/acme/app/pull/482';
-const MDN = 'https://developer.mozilla.org/en-US/docs/Web/CSS/mask-image';
-const CALENDAR = 'https://calendar.google.com/calendar/week';
-
-const dupTab = (id: number, url: string, title: string, fill: string, letter: string) =>
-  makeTab({ id, url, workspaceId: DUP_SPACE.id, title, favIconUrl: letterFavicon(fill, letter) });
-
-const DUP_TABS: TabSnapshot[] = [
-  // Figma twice, the pull request twice, MDN three times, the calendar once.
-  dupTab(40, FIGMA, 'Sidebar tabs – Figma', '#e4572e', 'F'),
-  dupTab(41, FIGMA, 'Sidebar tabs – Figma', '#e4572e', 'F'),
-  dupTab(42, PULL, 'Flush tab rows · Pull Request #482 · acme/app', '#57606a', 'G'),
-  dupTab(43, PULL, 'Flush tab rows · Pull Request #482 · acme/app', '#57606a', 'G'),
-  dupTab(44, MDN, 'mask-image - CSS: Cascading Style Sheets | MDN', '#1f6feb', 'M'),
-  dupTab(45, MDN, 'mask-image - CSS: Cascading Style Sheets | MDN', '#1f6feb', 'M'),
-  dupTab(46, MDN, 'mask-image - CSS: Cascading Style Sheets | MDN', '#1f6feb', 'M'),
-  dupTab(47, CALENDAR, 'Google Calendar - Week of 7 December 2026', '#1a7f37', 'C'),
-];
-
-function DuplicateRows({ rows }: { rows: { id: number; active?: boolean }[] }) {
-  useEffect(() => {
-    seedWorkspaces([DUP_SPACE], DUP_SPACE.id, { 1: DUP_SPACE.id });
-    seedPanelsHydrated([DUP_SPACE.id]);
-    useTabsStore.getState().applySnapshot(DUP_TABS);
-    return () => {
-      seedDefaultWorkspaces();
-    };
-  }, []);
-  return (
-    <SidebarFrame>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        {rows.map(({ id, active = false }) => (
-          <div key={id} style={{ height: 'var(--bento-tab-row-height)' }}>
-            <TabRow
-              id={id}
-              active={active}
-              onActivate={noop}
-              onClose={noop}
-              onOpenInSidePanel={noop}
-            />
-          </div>
-        ))}
-      </div>
-    </SidebarFrame>
-  );
-}
-
-export const DuplicateCount = () => <DuplicateRows rows={[{ id: 40 }, { id: 44 }, { id: 47 }]} />;
-DuplicateCount.storyName = 'Duplicates: copy count';
-
-export const DuplicateCountActive = () => (
-  <DuplicateRows rows={[{ id: 42, active: true }, { id: 40 }]} />
-);
-DuplicateCountActive.storyName = 'Duplicates: count on the active row';
-
-export const DuplicateCountLongTitles = () => (
-  <DuplicateRows rows={[{ id: 44 }, { id: 46, active: true }, { id: 47 }, { id: 42 }]} />
-);
-DuplicateCountLongTitles.storyName = 'Duplicates: long titles with a count';

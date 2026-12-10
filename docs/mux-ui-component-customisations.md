@@ -200,18 +200,6 @@ is a `color-mix` of one Mux color token (`--muxui-semantic-color-neutral-60`,
 and 14% in dark. It keeps one-class specificity so the active and selected fills that
 follow it win. State icons are `<img>` files, not Mux parts.
 
-The duplicate copy count on a tab row (`TabRowTrailing`) is a third grid column (`auto`) the
-title truncates before, not an overlay: the row gains it only while there is a count
-(`:has(> .bento-tab-row__trailing)`), and the favicon column is
-`--bento-tab-row-favicon-column` in every variant. The count is muted `Text` `xs` in the
-folder count's colour (`--muxui-semantic-color-neutral-50`, the active row's
-`color-60-fg`). It gives way on hover with `display: none`, never opacity, so a hidden part
-takes no click: a hovered row that is not the active one drops the whole column, so nothing
-moves under the pointer. The active row keeps it left of its always-shown Close, reserves the
-button's width at its end (`action-count x action-size` plus `space-4xs`) and drops the title
-mask for a plain ellipsis. The count is an indicator, not a control: no button, handler or
-tab stop, so a click on it reaches the row.
-
 `components/WorkspaceMark` is the one workspace square (search results and the
 duplicates view): the workspace's icon or initial in `--muxui-semantic-color-neutral-5` on
 its theme's `brand60`, passed inline as `--bento-workspace-mark-color` over a declared

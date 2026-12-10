@@ -2,9 +2,7 @@
 // mirrors. The rules live in `@shared/tab-duplicates`, which tools applies when it closes.
 //
 // A sidebar tab is a tab with a workspace that is not one of that workspace's panels: the set
-// `useWorkspaceTabIds` lists. The row hook reads one count index built in a single pass over the
-// tabs store and cached per store state, so each row costs a lookup and re-renders only when its
-// own count changes.
+// `useWorkspaceTabIds` lists.
 
 import { useMemo } from 'react';
 import type { TabSnapshot } from '@shared/protocol';
@@ -23,12 +21,6 @@ import { useTabsStore, useWorkspaceTabIds } from './tabs';
 type TabsById = Readonly<Record<number, TabSnapshot>>;
 type PanelsByWorkspace = ReadonlyMap<string, ReadonlySet<number>>;
 
-const countsCache = new WeakMap<TabsById, WeakMap<PanelsByWorkspace, Map<string, number>>>();
-
-function copyKey(workspaceId: string, windowId: number, url: string): string {
-  return `${workspaceId}\u0000${windowId}\u0000${url}`;
-}
-
 function isSidebarTab(
   tab: TabSnapshot,
   panels: PanelsByWorkspace,
@@ -38,33 +30,21 @@ function isSidebarTab(
   return tab.workspaceId !== undefined && !panels.get(tab.workspaceId)?.has(tab.id);
 }
 
-/** Sidebar tabs per workspace, window and URL (`copyKey`), counted once per tabs and panels
- * state. */
-export function sidebarCopyCounts(byId: TabsById, panels: PanelsByWorkspace): Map<string, number> {
-  let byPanels = countsCache.get(byId);
-  const cached = byPanels?.get(panels);
-  if (cached) return cached;
-  const copies = new Map<string, number>();
-  for (const tab of Object.values(byId)) {
-    if (!isSidebarTab(tab, panels) || !isDedupableUrl(tab.url)) continue;
-    const key = copyKey(tab.workspaceId, tab.windowId, tab.url);
-    copies.set(key, (copies.get(key) ?? 0) + 1);
-  }
-  if (!byPanels) {
-    byPanels = new WeakMap();
-    countsCache.set(byId, byPanels);
-  }
-  byPanels.set(panels, copies);
-  return copies;
-}
-
 /** How many sidebar tabs of its workspace and window show this tab's URL, itself included; 0
  * when it has no duplicate (or is a panel, a blank page or unknown). */
 export function duplicateCopies(byId: TabsById, panels: PanelsByWorkspace, tabId: number): number {
   const tab = byId[tabId];
   if (!tab || !isSidebarTab(tab, panels) || !isDedupableUrl(tab.url)) return 0;
-  const copies =
-    sidebarCopyCounts(byId, panels).get(copyKey(tab.workspaceId, tab.windowId, tab.url)) ?? 0;
+  let copies = 0;
+  for (const other of Object.values(byId)) {
+    if (
+      other.url === tab.url &&
+      other.workspaceId === tab.workspaceId &&
+      other.windowId === tab.windowId &&
+      isSidebarTab(other, panels)
+    )
+      copies++;
+  }
   return copies > 1 ? copies : 0;
 }
 
@@ -156,10 +136,4 @@ export function useDuplicateCloseCount(
 ): number {
   const panels = usePanelsStore((s) => s.byWorkspace);
   return useTabsStore((s) => duplicateCloseCount(s.byId, panels, workspaceId, windowId));
-}
-
-/** Row hook: `duplicateCopies` for one tab. */
-export function useTabDuplicateCopies(tabId: number): number {
-  const panels = usePanelsStore((s) => s.byWorkspace);
-  return useTabsStore((s) => duplicateCopies(s.byId, panels, tabId));
 }
