@@ -18,6 +18,13 @@ export function useBookmarkManagerOn(): boolean {
   return !isPrivate && enabled;
 }
 
+/** Whether a document asks tools for the snapshot: once the bus has answered (`ready`) and only
+ * while the manager is on (`on`), since tools reads nothing while it is off. Both requesting hooks
+ * run it again when either changes, so turning the manager on asks once more. */
+export function shouldRequestBookmarksSnapshot(ready: boolean, on: boolean): boolean {
+  return ready && on;
+}
+
 /** A document that mounts after boot asks tools for the snapshot once the bus has answered and
  * the manager is on, and again when the manager is turned on; one that joins a booting tools is
  * sent it. A private window, or the manager off, never asks: tools reads nothing while it is off. */
@@ -25,7 +32,7 @@ export function useRequestBookmarksSnapshot(): void {
   const ready = useToolsReady();
   const on = useBookmarkManagerOn();
   useEffect(() => {
-    if (ready && on) dispatch({ type: 'bookmarks/requestSnapshot' });
+    if (shouldRequestBookmarksSnapshot(ready, on)) dispatch({ type: 'bookmarks/requestSnapshot' });
   }, [ready, on]);
 }
 

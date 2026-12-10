@@ -27,7 +27,7 @@ import { useBookmarksStore } from '../state/bookmarks';
 import { usePrivateWindow } from '../state/privateWindow';
 import { useActiveWorkspaceIdForWindow } from '../state/workspaces';
 import { closeBookmarksView } from './titles';
-import { useBookmarkManagerOn } from './useBookmarkManager';
+import { shouldRequestBookmarksSnapshot, useBookmarkManagerOn } from './useBookmarkManager';
 import { useOpenTabs } from './useOpenTabs';
 import { useVisibilityTokens } from './visibility';
 
@@ -57,7 +57,7 @@ function BookmarksApp() {
   // Tools sends the snapshot to a document that connects while it is booting; one that joins a
   // running tools asks for it once the bus has answered, and again when the manager is turned on.
   useEffect(() => {
-    if (ready && on) requestSnapshot();
+    if (shouldRequestBookmarksSnapshot(ready, on)) requestSnapshot();
   }, [ready, on]);
 
   // After the effects that subscribe: chrome reveals the view, and sends its show, on this.

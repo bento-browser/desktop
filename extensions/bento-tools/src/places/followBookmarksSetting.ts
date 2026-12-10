@@ -10,22 +10,27 @@ interface SettingsSource {
 }
 
 /**
- * Starts the store when the stored setting is on, and follows later changes: on starts it and
- * sends the snapshot to the open documents, off stops it. The listener runs for every settings
- * change; `init` and `stop` are no-ops when nothing changed. Resolves when the boot start settles.
+ * Starts the store when the stored setting is on, and follows later changes of it: on starts it
+ * and sends the snapshot to the open documents, off stops it. Other settings changes do nothing,
+ * so a failed load is retried only by `bookmarks/requestSnapshot`. Resolves when the boot start
+ * settles.
  */
 export function followBookmarksSetting(
   settings: SettingsSource,
   bookmarks: Pick<PlacesBookmarksStore, 'init' | 'stop'>,
 ): Promise<void> {
+  let on = settings.snapshot().bookmarksEnabled === true;
   settings.onChange((next) => {
+    const nextOn = next.bookmarksEnabled === true;
+    if (nextOn === on) return;
+    on = nextOn;
     // Inside the settings broadcast: a throw would keep later listeners from the change.
     try {
-      if (next.bookmarksEnabled === true) void bookmarks.init({ announce: true });
+      if (on) void bookmarks.init({ announce: true });
       else bookmarks.stop();
     } catch (err) {
       console.error('[bento-tools] following the Bookmarks manager setting failed:', err);
     }
   });
-  return settings.snapshot().bookmarksEnabled === true ? bookmarks.init() : Promise.resolve();
+  return on ? bookmarks.init() : Promise.resolve();
 }

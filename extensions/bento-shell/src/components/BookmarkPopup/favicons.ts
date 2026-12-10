@@ -5,7 +5,7 @@
 import { useEffect } from 'react';
 import { BOOKMARK_LIMITS } from '@shared/protocol';
 
-import { useBookmarksStore } from '../../state/bookmarks';
+import { requestedFavicons, useBookmarksStore } from '../../state/bookmarks';
 import type { SendBookmarks } from './types';
 
 /** A page that has an icon to ask for: `place:` queries are not pages. */
@@ -26,20 +26,17 @@ export function faviconBatches(
   return batches;
 }
 
-/** Pages already asked for by this document. A reply of null is an answer too: it is not asked
- * for again. */
-const requested = new Set<string>();
-
-/** Asks tools for the favicons of `urls` that this document has neither asked for nor received. */
+/** Asks tools for the favicons of `urls` that this document has neither asked for nor received
+ * since the mirror last reset. A reply of null is an answer too: it is not asked for again. */
 export function useRequestFavicons(urls: readonly string[], send: SendBookmarks): void {
   const signature = urls.join('\n');
   useEffect(() => {
     const known = useBookmarksStore.getState().favicons;
     for (const batch of faviconBatches(
       signature ? signature.split('\n') : [],
-      (url) => requested.has(url) || known.has(url),
+      (url) => requestedFavicons.has(url) || known.has(url),
     )) {
-      for (const url of batch) requested.add(url);
+      for (const url of batch) requestedFavicons.add(url);
       send({ type: 'bookmarks/favicons/request', urls: batch });
     }
   }, [signature, send]);

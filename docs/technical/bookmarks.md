@@ -237,7 +237,9 @@ private-window check; `FaviconCache.ts` and `urls.ts` are small helpers.
   `background.ts` starts it (`init()`, through `places/followBookmarksSetting.ts`) only after
   `settings.init()` has resolved and only when `bookmarksEnabled` is on, and starts and stops it as
   the setting changes ([Turning the manager on](#turning-the-manager-on)). A start is `loading`
-  until it settles. `init()` starts listening first, then reads
+  until it settles; while it is, the connect snapshot is not sent (`snapshot()` would say
+  `loadFailed`) and `requestSnapshot` waits for the read, also one a stop and a start began during
+  its own refreshes. `init()` starts listening first, then reads
   `getTree()`, `fetchTags()`, `getVisits(null)` and `getUndoState()` together and the view mode and
   sort from storage, and settles as `ready` or `loadFailed`. It never rejects; a failed visits or
   undo read is logged and leaves them empty, only the tree and tags fail the load. Events that
@@ -872,8 +874,9 @@ The three fallbacks (`useBookmarkManager.ts`, `CommandPalette.tsx`, the mount sc
 ### Turning the manager off
 
 Off means Bento does no bookmark-manager work. The follower in `background.ts` calls the store's
-`stop()` synchronously inside the settings broadcast, before the per-port listeners send
-`settings/changed`. `stop()`:
+`stop()` synchronously inside the same settings broadcast that sends `settings/changed`, so nothing
+from the store follows the Off. The follower acts only when `bookmarksEnabled` changes value; other
+settings changes leave the store alone. `stop()`:
 
 - removes the four `browser.bookmarks` listeners and `bentoPlaces.onChanged`; the last listener
   gone runs the experiment's `stopWatching`, so the Places observers (page visits included), the
@@ -881,7 +884,10 @@ Off means Bento does no bookmark-manager work. The follower in `background.ts` c
 - clears the quiet and flush timers and the held events, and empties the mirror, tags, visits,
   favicons, remembered undo steps, `created`, the undo state and the clipboard state;
 - sets the status `off` and counts a new epoch and load, so a read, favicon, visit or URL lookup
-  that was under way finishes without touching the store or sending anything.
+  that was under way finishes without touching the store or sending anything. An action with
+  several steps that began before the stop (`saveTabs` after reading the tabs, `openAll` and
+  `prepareOpen` after reading Firefox's warning count, `setDefaultFolder` before keeping the new
+  folder) checks the epoch after its await and is refused with the Off notice.
 
 While off, `placesActions.ts` refuses every `bookmarks/*` action before it reaches the store (the
 store's `active` is the gate): a file action answers `bookmarks/fileResult` with `failed`;
@@ -1552,14 +1558,25 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
   probed the clipboard at every start, and the sidebar of every window asked for a snapshot, even
   with the manager off. Never start `PlacesBookmarksStore` before `settings.init()` has resolved or
   while the setting is off (start it only through `followBookmarksSetting`), never send
-  `bookmarks/snapshot` while `bookmarks.active` is false, and never request one from a shell
-  document without `useBookmarkManagerOn`.
+  `bookmarks/snapshot` while `bookmarks.active` is false or `bookmarks.loading` is true, and never
+  request one from a shell document without `useBookmarkManagerOn`
+  (`shouldRequestBookmarksSnapshot`). With the manager on, the boot Places read therefore starts
+  after the settings read resolves, not beside it; the added time has not been measured against
+  the cold-start target. Whether Firefox loads the `bento-places` experiment's parent script while
+  the setting is off has not been confirmed in a running build; the code makes no
+  `browser.bentoPlaces` access while off.
 - A stop can land while a read is under way, and a start right after it. `stop()` drops `#reading`
   and bumps the epoch; `#readTree` checks the epoch after every await before it writes anything, the
   `finally` clears `#reading` only when it is still its own, and waiters loop on `#reading`
   (`#settled`), so a stale read never sets `ready`, emits or re-adds listeners. Timers and callbacks
   check `#active` or the epoch for the same reason.
 - `followBookmarksSetting` runs inside `SettingsStore`'s broadcast: it catches its own errors, since a
-  throw would keep the later listeners (the `settings/changed` senders) from the change.
+  throw would keep the later listeners from the change. It acts only when `bookmarksEnabled` changes
+  value: acting on every settings change made each unrelated change re-read Places while the store
+  was `loadFailed`. A failed load is retried only by `bookmarks/requestSnapshot`.
+- The shell's `requestedFavicons` (pages a document has asked favicons for) lives beside the
+  mirror in `state/bookmarks.ts` and `reset()` empties it. As a module-level set in
+  `BookmarkPopup/favicons.ts` it outlived the reset at Off, so after Off and On the toolbar menus in
+  the still-loaded popup document never asked again for icons they had asked for before.
 - A document that mirrors the `bookmarks` family must also mirror `settings`: `useToolsPort` drops
   bookmarks events while its settings say off.

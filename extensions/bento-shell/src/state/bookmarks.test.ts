@@ -10,6 +10,7 @@ import {
   createdGuids,
   newPlacesGuid,
   pathOf,
+  requestedFavicons,
   urlKey,
   useBookmarksStore,
 } from './bookmarks';
@@ -335,6 +336,17 @@ describe('bookmarks mirror: reset', () => {
       pasteInvalid: null,
     });
     expect([state().nodes.size, state().byUrl.size, state().favicons.size]).toEqual([0, 0, 0]);
+  });
+
+  it('forgets which favicons the document asked for, even with nothing mirrored yet', () => {
+    requestedFavicons.add('https://aeon.co/');
+    state().reset();
+    expect(requestedFavicons.size).toBe(0);
+
+    state().apply(SAMPLE_SNAPSHOT);
+    requestedFavicons.add('https://aeon.co/');
+    state().reset();
+    expect(requestedFavicons.size).toBe(0);
   });
 
   it('leaves an empty mirror as it is', () => {

@@ -276,9 +276,17 @@ const isInitial = (state: BookmarksState) =>
   state.notice === null &&
   state.pasteInvalid === null;
 
+/** Pages whose favicons this document has asked tools for (`BookmarkPopup/favicons.ts`), so it
+ * asks once per page. Nothing draws it, so it is not store state, but it goes with the mirror:
+ * `reset` empties it, or a document left loaded across Off and On would never ask again. */
+export const requestedFavicons = new Set<string>();
+
 export const useBookmarksStore = create<BookmarksState>((set) => ({
   ...initialData(),
-  reset: () => set((state) => (isInitial(state) ? state : initialData())),
+  reset: () => {
+    requestedFavicons.clear();
+    set((state) => (isInitial(state) ? state : initialData()));
+  },
   apply: (snapshot) =>
     set({
       snapshot,

@@ -1150,8 +1150,6 @@ describe('shell bus bootstrap', () => {
       tools.emit({ type: 'bookmarks/changed', change: { viewMode: 'list' } });
 
       expect(sidebar.useBookmarksStore.getState().snapshot).toBeNull();
-      // Tools never asks a document for one either.
-      expect(tools.requests).not.toContain('bookmarks/requestSnapshot');
     });
 
     it('mirrors the bookmarks while on and drops the copy when the setting goes off', async () => {

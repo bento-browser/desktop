@@ -2495,7 +2495,9 @@ browser.runtime.onConnectExternal.addListener((port) => {
     sendAudience('regular', { type: 'pinnedPanels/snapshot', entries: pinnedPanels.entries() });
     sendAudience('regular', { type: 'tabFolders/snapshot', folders: tabFolders.snapshot() });
     send({ type: 'savedPanels/snapshot', items: savedPanels.list() });
-    if (bookmarks.active) {
+    // Not while a runtime start is reading: the snapshot would say loadFailed, and the start's
+    // announce (or the document's own request) follows.
+    if (bookmarks.active && !bookmarks.loading) {
       sendAudience('regular', { type: 'bookmarks/snapshot', snapshot: bookmarks.snapshot() });
     }
     // Replay panels for EVERY workspace so a freshly mounted shell can

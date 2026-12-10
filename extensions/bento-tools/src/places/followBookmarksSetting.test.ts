@@ -144,6 +144,24 @@ describe('followBookmarksSetting', () => {
     expect(listening()).toEqual([0, 0, 0, 0, 0]);
   });
 
+  it('acts only when the switch changes: another setting does not retry a failed load', async () => {
+    const { store, bentoPlaces } = setup();
+    bentoPlaces.getTree.mockRejectedValueOnce(new Error('database locked'));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const settings = fakeSettings(true);
+    await followBookmarksSetting(settings, store);
+    expect(store.snapshot().status).toBe('loadFailed');
+
+    // Another setting changed: the switch is still on.
+    settings.set(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(bentoPlaces.getTree).toHaveBeenCalledTimes(1);
+
+    // A snapshot request still retries.
+    expect((await store.requestSnapshot())?.status).toBe('ready');
+    expect(bentoPlaces.getTree).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps a failure inside the settings broadcast', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const settings = fakeSettings(true);

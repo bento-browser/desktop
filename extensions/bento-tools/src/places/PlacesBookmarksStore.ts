@@ -40,7 +40,8 @@
 // Off: the store starts `off` and does nothing until `init()`, which the background calls only
 // while the Bookmarks manager setting is on. `stop()` (the setting turned off) removes every
 // listener, so the experiment stops observing Places, drops the mirror and refuses every action
-// with 'the Bookmarks manager is off'. A read, timer or callback that outlives a stop does nothing.
+// with 'the Bookmarks manager is off'. A read, timer or callback that outlives a stop does nothing,
+// and an action that began before it is refused at its next step.
 //
 // Loading: `init()` reads the tree once; when that fails the store is `loadFailed`, every action
 // is refused (logged, nothing written) and `requestSnapshot` tries again. Writes run one at a time
@@ -278,6 +279,12 @@ export class PlacesBookmarksStore {
     return this.#active;
   }
 
+  /** Whether a start is still reading: the snapshot is not worth sending yet. A start announces
+   * its result, and `requestSnapshot` waits for it. */
+  get loading(): boolean {
+    return this.#status === 'loading';
+  }
+
   /** Stops following Places and forgets everything read from it; every action is refused until
    * the next `init()`. A read under way finishes without effect. The view mode, sort and columns
    * stay (the next start reads them again). A no-op while stopped. */
@@ -308,8 +315,8 @@ export class PlacesBookmarksStore {
     this.#showMobileRoot = false;
   }
 
-  /** The current state. While the store has not loaded it is `loadFailed` with no data; nothing
-   * observes that before the load settles. */
+  /** The current state. While the store has not loaded it is `loadFailed` with no data, so it is
+   * not sent while `loading`: the connect send skips it and `requestSnapshot` waits. */
   snapshot(): BookmarksSnapshot {
     const ready = this.#status === 'ready';
     return {
@@ -339,16 +346,19 @@ export class PlacesBookmarksStore {
 
   /** For `bookmarks/requestSnapshot`: retries a failed load, then answers with the state. The
    * default folder is read again, since Firefox's own star panel changes it without an event.
-   * Null, with nothing read, while the store is off or once it was stopped meanwhile. */
+   * Null, with nothing read, while the store is off or once it was stopped meanwhile. A stop and a
+   * start during the refreshes leave a newer read, which it waits for as well. */
   async requestSnapshot(): Promise<BookmarksSnapshot | null> {
-    if (this.#reading) await this.#settled();
-    else if (this.#active && (this.#status !== 'ready' || this.#needsRead)) {
-      await this.#read(this.#status === 'loadFailed');
-    }
-    if (this.#status === 'ready') {
-      await this.#refreshDefaultFolder();
-      await this.#refreshClipboard();
-    }
+    do {
+      if (this.#reading) await this.#settled();
+      else if (this.#active && (this.#status !== 'ready' || this.#needsRead)) {
+        await this.#read(this.#status === 'loadFailed');
+      }
+      if (this.#status === 'ready') {
+        await this.#refreshDefaultFolder();
+        await this.#refreshClipboard();
+      }
+    } while (this.#status === 'loading' && this.#reading);
     return this.#active ? this.snapshot() : null;
   }
 
@@ -502,8 +512,11 @@ export class PlacesBookmarksStore {
 
   setDefaultFolder({ guid }: Fields<'bookmarks/setDefaultFolder'>): Promise<ActionNotice> {
     return this.#write('setDefaultFolder', async () => {
+      const epoch = this.#epoch;
       await browser.bentoPlaces.setDefaultFolder(guid);
-      this.#defaultFolderGuid = await browser.bentoPlaces.getDefaultFolder();
+      const defaultFolderGuid = await browser.bentoPlaces.getDefaultFolder();
+      this.#refuseIfStopped('setDefaultFolder', epoch);
+      this.#defaultFolderGuid = defaultFolderGuid;
       this.#sendDefaultFolder = true;
       this.#scheduleFlush();
     });
@@ -550,10 +563,12 @@ export class PlacesBookmarksStore {
   }: Fields<'bookmarks/saveTabs'>): Promise<ActionNotice> {
     let answered = false;
     const run = this.#write('saveTabs', async () => {
+      const epoch = this.#epoch;
       const unique = [...new Set(tabIds)];
       const tabs = await Promise.all(
         unique.map((tabId) => browser.tabs.get(tabId).catch(() => null)),
       );
+      this.#refuseIfStopped('saveTabs', epoch);
       const saved = new Map<number, { title: string; url: string }>();
       for (const [at, tab] of tabs.entries()) {
         if (!tab || tab.incognito || !isPageUrl(tab.url)) continue;
@@ -613,11 +628,13 @@ export class PlacesBookmarksStore {
    * (the view, the toolbar's menus) asks through `bookmarks/prepareOpen` first. */
   openAll(source: OpenSource, sink: UrlSink, confirmed = false): Promise<ActionNotice> {
     return this.#whenReady('openAll', async () => {
+      const epoch = this.#epoch;
       const urls = this.#urlsOf(source);
       if (!urls.length) return;
       if (!confirmed && asksBeforeOpening(urls.length, await this.#warnAt())) {
         return this.#refuse('openAll', 'Firefox would ask before opening this many');
       }
+      this.#refuseIfStopped('openAll', epoch);
       await sink(urls);
     });
   }
@@ -629,12 +646,15 @@ export class PlacesBookmarksStore {
     reply: (prepared: BookmarksOpenPrepared) => void,
   ): Promise<ActionNotice> {
     return this.#whenReady('prepareOpen', async () => {
+      const epoch = this.#epoch;
       const openable = this.#openableUrlsOf(source).length;
+      const warnAt = await this.#warnAt();
+      this.#refuseIfStopped('prepareOpen', epoch);
       reply({
         requestId,
         count: Math.min(openable, BOOKMARK_LIMITS.openAll),
         capped: openable > BOOKMARK_LIMITS.openAll,
-        warnAt: await this.#warnAt(),
+        warnAt,
       });
     });
   }
@@ -911,6 +931,12 @@ export class PlacesBookmarksStore {
   #refuse(label: string, why: string): never {
     console.warn(`[bento-tools] bookmarks/${label} refused: ${why}`);
     throw new Refusal(why);
+  }
+
+  /** For an action with several steps: refuses it when the store was stopped since `epoch`, the
+   * epoch it began in, so nothing it does after an await outlives the Off. */
+  #refuseIfStopped(label: string, epoch: number): void {
+    if (epoch !== this.#epoch) this.#refuse(label, 'the Bookmarks manager is off');
   }
 
   #rememberStep(requestId: string, undoId: number): void {

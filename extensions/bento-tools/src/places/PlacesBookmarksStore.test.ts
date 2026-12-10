@@ -1125,6 +1125,71 @@ describe('the manager off', () => {
     expect(await deltas()).toEqual([]);
   });
 
+  it('is loading during a runtime start, and a request made then answers the newer read', async () => {
+    const fake = await setup();
+    const { store, bentoPlaces } = fake;
+    let finishFolder = () => {};
+    bentoPlaces.getDefaultFolder.mockImplementationOnce(
+      () => new Promise<string>((resolve) => (finishFolder = () => resolve(toolbar))),
+    );
+    const requested = store.requestSnapshot();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.loading).toBe(false);
+
+    // Off and on again while the request reads the default folder.
+    store.stop();
+    const release = pendingTree(fake);
+    const start = store.init({ announce: true });
+    expect(store.loading).toBe(true);
+    finishFolder();
+    await vi.advanceTimersByTimeAsync(0);
+    release();
+    await start;
+
+    expect(store.loading).toBe(false);
+    expect((await requested)?.status).toBe('ready');
+  });
+
+  it('refuses a saveTabs whose tabs were read across a stop, and creates nothing', async () => {
+    const { store, state, bentoPlaces } = await setup();
+    state.tabs.set(1, { id: 1, url: 'https://one.test/', title: 'One' });
+    let finishTab = () => {};
+    vi.mocked(browser.tabs.get).mockImplementationOnce(
+      () =>
+        new Promise(
+          (resolve) => (finishTab = () => resolve(state.tabs.get(1) as browser.tabs.Tab)),
+        ),
+    );
+    const save = store.saveTabs({ parentGuid: toolbar, index: null, tabIds: [1] });
+    await vi.advanceTimersByTimeAsync(0);
+
+    store.stop();
+    finishTab();
+
+    expect(await save).toEqual(OFF);
+    expect(bentoPlaces.createBookmarks).not.toHaveBeenCalled();
+  });
+
+  it('refuses an openAll that read the warning count across a stop, and opens nothing', async () => {
+    const { store, bentoPlaces } = await setup();
+    let finishOptions = () => {};
+    bentoPlaces.getOpenOptions.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishOptions = () => resolve({ warnOnOpen: true, maxOpenBeforeWarn: 15 });
+        }),
+    );
+    const sink = vi.fn();
+    const open = store.openAll({ parentGuid: DESIGN }, sink);
+    await vi.advanceTimersByTimeAsync(0);
+
+    store.stop();
+    finishOptions();
+
+    expect(await open).toEqual(OFF);
+    expect(sink).not.toHaveBeenCalled();
+  });
+
   it('does not read again when a quiet timer armed before the stop fires', async () => {
     const { store, bentoPlaces, placesChanged, events } = await setup();
     placesChanged.fire({ kind: 'restore', phase: 'begin' });
