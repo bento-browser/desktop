@@ -1,6 +1,7 @@
 // Shell bus entry to the sidebar's duplicates view. Entries from other documents (the command
 // palette) and from the native tab menu arrive as a `ui/reviewDuplicates` action;
-// `subscribeToDuplicatesReview` hands the sidebar the ones addressed to its window.
+// `subscribeToDuplicatesReview` hands the sidebar the ones addressed to its window (the Bookmarks
+// document hears them too, and closes the view that covers the sidebar).
 //
 // Kept apart from state/duplicatesView.ts so a document that only asks for the review does not
 // load the view's store, which only the sidebar mirrors (the `duplicates` tools family).
@@ -27,8 +28,8 @@ export function requestDuplicatesReview(tabId: number | null = null): void {
   channel.close();
 }
 
-/** Sidebar: calls `handler` for each review request addressed to this window, with the tab it was
- * asked from (null when none). */
+/** Sidebar (and the Bookmarks document): calls `handler` for each review request addressed to this
+ * window, with the tab it was asked from (null when none). */
 export function subscribeToDuplicatesReview(handler: (tabId: number | null) => void): () => void {
   if (typeof BroadcastChannel === 'undefined') return () => {};
   const channel = new BroadcastChannel(BUS_CHANNEL_NAME);
