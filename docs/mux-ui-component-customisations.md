@@ -848,7 +848,8 @@ uses Mux `Button`, `IconButton`, `Text`, `SearchField`, `TextField`, `TagGroup`,
   columns (Most recent visit, Visit count, Added, Modified, a search's Folder) to nothing and at
   `56rem` its Address column; at `50rem` inline tags keep their dots and drop their names. The tree keeps its width. The grid's
   `auto-fill` of `--bento-bookmarks-tile-min-width` tiles gives 5 columns at 1,600 px (4 with the
-  drawer), 3 at 1,280, 2 at 1,101 and 3 at 900, where the inspector overlays.
+  drawer), 3 at 1,280, 2 at 1,101 and 3 at 900, where the inspector overlays. Tiles have no height
+  token: a row is as tall as its tallest tile and the others stretch to it, content at the top.
 - **The list's columns are track variables.** Which columns show is the user's (listColumns.ts), so
   the head and each row get an inline `grid-template-columns` of one `var(--bm-track-<column>)` per
   shown column, and `.bento-bookmarks__content` defines each track from a
@@ -991,7 +992,7 @@ uses Mux `Button`, `IconButton`, `Text`, `SearchField`, `TextField`, `TagGroup`,
   should be left outside that list.
 - **Tokens.** Dimensions come from `--bento-bookmarks-*` tokens in `bento-tokens.css`, shared by the
   view, the popover and the toolbar: `-tree-width`, `-inspector-width`, `-drawer-width`, `-bar-height`,
-  `-search-width`, `-toast-width`, `-tile-min-width`, `-tile-min-height`, `-tile-icon-size`,
+  `-search-width`, `-toast-width`, `-tile-min-width`, `-tile-icon-size`,
   `-tile-slot-size`, the list's column tracks `-col-{name,address,tags,date,count,folder}`,
   `-favicon-size`, `-row-min-height`, `-tag-input-min`, `-tag-dot-size`, `-tag-rest-min`,
   `-tag-more-room`, `-picker-width`, `-picker-tree-height`, `-chevron-size`, `-readonly-opacity` and

@@ -262,7 +262,7 @@
     /* Bookmarks view (src/components/BookmarksView), the save popover and the toolbar, all on
        Firefox's bookmarks. Widths: the folder tree column, the inspector, the open tabs drawer, the
        search field and a deleted-items toast. The header strip height, a grid tile's least width and
-       height and its icon, the list's column template, the 16px favicon, a row's least height, the
+       its icon, the list's column template, the 16px favicon, a row's least height, the
        room a tag is typed in, a tree row's chevron box, how far a read-only query bookmark dims,
        and the opacity of the item being dragged. */
     --bento-bookmarks-drawer-width: 15.5rem;
@@ -276,7 +276,6 @@
     --bento-bookmarks-inspector-width: 18rem;
     --bento-bookmarks-bar-height: 3rem;
     --bento-bookmarks-tile-min-width: 12rem;
-    --bento-bookmarks-tile-min-height: 5.25rem;
     --bento-bookmarks-tile-icon-size: 2rem;
     --bento-bookmarks-tag-input-min: 5rem;
     --bento-bookmarks-chevron-size: 0.875rem;

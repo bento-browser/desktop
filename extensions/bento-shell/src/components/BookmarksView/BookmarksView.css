@@ -474,12 +474,13 @@ html[data-bento-document='bookmarks'] #root {
     user-select: none;
   }
 
+  /* A tile is as tall as its content; the grid stretches every tile in a row to the tallest one,
+     and the content stays at the top so titles and icons in a row line up. */
   .bento-bookmarks__node[data-layout='grid'] {
     display: flex;
     box-sizing: border-box;
     align-items: flex-start;
     gap: var(--muxui-semantic-layout-control-content-gap);
-    min-height: var(--bento-bookmarks-tile-min-height);
     padding: var(--muxui-semantic-layout-inset-small) var(--muxui-semantic-layout-inset-medium);
   }
 
@@ -705,7 +706,6 @@ html[data-bento-document='bookmarks'] #root {
 
   .bento-bookmarks__nodes[data-layout='grid'] > .bento-bookmarks__node[data-kind='separator'] {
     grid-column: 1 / -1;
-    min-height: 0;
   }
 
   .bento-bookmarks__separator {

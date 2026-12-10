@@ -281,7 +281,9 @@ export function useNodeDrag(config: NodeDragConfig) {
       for (const name of GHOST_STRIP) ghost.removeAttribute(name);
       ghost.classList.add('bento-bookmarks__ghost');
       ghost.setAttribute('aria-hidden', 'true');
+      // A grid tile is stretched to its row; pinning both sides keeps the clone that size.
       ghost.style.width = `${box.width}px`;
+      ghost.style.height = `${box.height}px`;
       if (session.source.kind === 'nodes' && session.source.guids.length > 1) {
         ghost.dataset.bmCount = String(session.source.guids.length);
       }
