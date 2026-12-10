@@ -286,7 +286,7 @@ private-window check; `FaviconCache.ts` and `urls.ts` are small helpers.
 | --- | --- |
 | `create` | A bookmark (with tags and keyword), folder or separator at `index` or appended; `root________` and the tags root hold nothing. |
 | `update` | Title and URL in one `edit` step. Roots and separators are refused, and a folder has no URL. |
-| `move` | `bentoPlaces.move`, `index: null` mapped to `-1`. Roots are refused. |
+| `move` | Prunes nodes that sit inside another listed folder (Places moves each listed GUID in turn, so it would pull them out of their folder), then `bentoPlaces.move`, `index: null` mapped to `-1`. Roots are refused. |
 | `remove` | Prunes nodes that sit inside another listed folder, then one `bentoPlaces.remove`. Roots are refused. |
 | `setTags` | One step; refused for a URL without a bookmark. |
 | `tag`, `untag` | Several URLs in one step; `tag` is refused when any URL has no bookmark. |
@@ -296,7 +296,7 @@ private-window check; `FaviconCache.ts` and `urls.ts` are small helpers.
 | `undo`, `redo` | The top step of the shared stack. `undo` with a `requestId` the store does not know is refused. |
 | `setDefaultFolder` | Writes the pref, re-reads it, sends it in the next delta. |
 | `setViewMode`, `setSort` | Updates the value, sends it in the next delta and writes both to `storage.local`. |
-| `saveTabs` | Resolves tab ids with `browser.tabs.get`; closed tabs, private tabs and URLs that are not http, https, file or about are skipped, and a repeated tab id counts once. One `createBookmarks` places the saved tabs from `index` on. |
+| `saveTabs` | Resolves tab ids with `browser.tabs.get`; closed tabs, private tabs and URLs that are not http, https, file or about are skipped, and a repeated tab id counts once. A title is cut to `BOOKMARK_LIMITS.title` (Firefox does not cap a page title, and one over the limit would fail the batch). One `createBookmarks` places the saved tabs from `index` on. |
 | `open`, `openAll` | Only `openable` bookmarks open. An `openAll` Firefox would ask about (`asksBeforeOpening` in `protocol.ts`: at `warnAt` or above, the one rule every sender uses) is refused unless it carries `confirmed: true`. `openAll` takes either a `parentGuid` (its direct bookmark children) or a `guids` list (exactly one of the two, checked by `parseWireAction`), at most 500, in that order. `where` is `panel` (one after another, so the panels keep their order), `tab` (the first active), `window` or `privateWindow` (all in one new window through `browser.windows.create`; the window gets its workspace when its shell says hello). Bento has no container UI, so there is no container target. |
 | `prepareOpen` | Answers the window that asked with `bookmarks/openPrepared`: how many `openAll` would open, whether the 500 cap cut them (`capped`), and `warnAt` (`browser.tabs.maxOpenBeforeWarn` while `browser.tabs.warnOnOpen` is on, else `null`). The view and the toolbar's folder menu send it before every multiple open and ask at `warnAt` or above, as Firefox's `confirmOpenInTabs` does ([State](#state)). |
 | `favicons/request` | [Favicons](#favicons). |
@@ -620,7 +620,9 @@ load", a Retry button and Back to browser. Tools refuses every change in that st
 view would look like it saves and not. Retry sends `bookmarks/requestSnapshot`; the button reads
 "Retrying" until the next snapshot, which either replaces the notice or is a new failed one. Esc
 still closes the view and the page's own right-click menu stays out. A `null` snapshot (tools has not
-answered yet) renders an empty busy container.
+answered yet, at boot with the manager on or just after turning it on) renders `BusyView`: a busy
+container with only Back to browser in the header. Esc closes the view there too; without them the
+view was a blank window only the shortcut could close.
 
 ## Drag and drop and keyboard
 
@@ -849,10 +851,10 @@ toolbar strip, [below](#saving-pages-and-the-bookmarks-toolbar)).
    on, an import applies it with the rest of the settings, and Reset Bento returns it to off. When
    it changes, `background.ts` re-sends `panels/sync` for every shown workspace, like the other
    chrome-bound settings. The store follows it (`places/followBookmarksSetting.ts`, registered once
-   the settings have loaded): on at boot starts it before the shell snapshots go out; turning it on
-   at runtime starts it with `init({ announce: true })`, which reads Places and sends one
-   `bookmarks/snapshot` to the regular documents, and the documents ask for one as well once their
-   settings say on. No restart is needed.
+   the settings have loaded): on at boot and turning it on at runtime both start it with
+   `init({ announce: true })`, which reads Places and sends one `bookmarks/snapshot` to the regular
+   documents, and the documents ask for one as well once their settings say on. Boot does not wait
+   for that read. No restart is needed.
 2. **Shell.** `useSettingsStore` mirrors it. `forwardPanelsToChrome` (`bridge/useToolsPort.ts`) adds
    `bookmarksEnabled` to the `BENTO_PANELS` payload. The command palette reads the store and
    leaves `nav:bookmarks` out unless it is `true`; a missing snapshot counts as off
@@ -1560,11 +1562,16 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
   while the setting is off (start it only through `followBookmarksSetting`), never send
   `bookmarks/snapshot` while `bookmarks.active` is false or `bookmarks.loading` is true, and never
   request one from a shell document without `useBookmarkManagerOn`
-  (`shouldRequestBookmarksSnapshot`). With the manager on, the boot Places read therefore starts
-  after the settings read resolves, not beside it; the added time has not been measured against
-  the cold-start target. Whether Firefox loads the `bento-places` experiment's parent script while
-  the setting is off has not been confirmed in a running build; the code makes no
+  (`shouldRequestBookmarksSnapshot`). Whether Firefox loads the `bento-places` experiment's parent
+  script while the setting is off has not been confirmed in a running build; the code makes no
   `browser.bentoPlaces` access while off.
+- With the manager on, the boot Places read starts after the settings read resolves, and
+  `storesReady` must not await it. It reads the whole tree, the tags and the visit counts, so
+  awaiting it held `bootReady` and every first shell snapshot (tabs, workspaces, panels) until
+  Places had been read. The boot start announces its snapshot instead: the connect-time send skips
+  a store that is still `loading`, and the announce reaches every regular document. Until the
+  snapshot arrives the Bookmarks view shows its busy state, which still closes on Esc and has the
+  Back to browser control.
 - A stop can land while a read is under way, and a start right after it. `stop()` drops `#reading`
   and bumps the epoch; `#readTree` checks the epoch after every await before it writes anything, the
   `finally` clears `#reading` only when it is still its own, and waiters loop on `#reading`

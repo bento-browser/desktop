@@ -54,7 +54,7 @@ import {
 } from './contextMenuModel';
 import { Content } from './Content';
 import { dropMoves, indexForSlot, isMoveNoop } from './drop';
-import { FailedView } from './FailedView';
+import { BusyView, FailedView } from './FailedView';
 import { actionNotice } from './actionNotice';
 import { fileNotice } from './fileNotice';
 import { settleFollowups, type Followup } from './followups';
@@ -1270,7 +1270,7 @@ function ReadyView({
 
 export default function BookmarksView(props: BookmarksViewProps) {
   const { snapshot } = props.mirror;
-  if (!snapshot) return <div className="bento-bookmarks" aria-busy="true" />;
+  if (!snapshot) return <BusyView onClose={props.onClose} />;
   if (snapshot.status === 'loadFailed') {
     return (
       <FailedView

@@ -176,7 +176,7 @@ export const NewBookmark = () => (
 /** Tools could not read Firefox's bookmarks: a notice instead of an editable view. */
 export const LoadFailed = () => <Story snapshot={LOAD_FAILED_SNAPSHOT} />;
 
-/** Before tools has sent the first snapshot. */
+/** Before tools has sent the first snapshot: only Back to browser, and Esc closes the view. */
 export const Loading = () => {
   const mirror = useBookmarksStore();
   return (

@@ -933,12 +933,15 @@ const storesReady = Promise.all([
   tabs.init().catch((err) => console.error('[bento-tools] TabRegistry init failed:', err)),
   workspaces.init().catch((err) => console.error('[bento-tools] WorkspaceStore init failed:', err)),
   // The Bookmarks manager's store starts only once the setting is known, and only when it is on.
-  // Its start never rejects: a failed read leaves the store `loadFailed` and
-  // `bookmarks/requestSnapshot` retries it.
+  // Boot does not wait for its Places read: the start announces its snapshot when done. Its start
+  // never rejects: a failed read leaves the store `loadFailed` and `bookmarks/requestSnapshot`
+  // retries it.
   settings
     .init()
     .catch((err) => console.error('[bento-tools] SettingsStore init failed:', err))
-    .then(() => followBookmarksSetting(settings, bookmarks)),
+    .then(() => {
+      void followBookmarksSetting(settings, bookmarks);
+    }),
   panels.init().catch((err) => console.error('[bento-tools] PanelStore init failed:', err)),
   pinnedPanels
     .init()

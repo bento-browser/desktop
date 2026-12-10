@@ -73,16 +73,17 @@ describe('followBookmarksSetting', () => {
     expect(events).toEqual([]);
   });
 
-  it('on at startup: reads once before resolving and sends nothing itself', async () => {
-    const { store, bentoPlaces, listening, events } = setup();
+  it('on at startup: reads once before resolving and announces one snapshot', async () => {
+    const { store, bentoPlaces, listening, snapshots } = setup();
 
     await followBookmarksSetting(fakeSettings(true), store);
 
     expect(store.snapshot().status).toBe('ready');
     expect(bentoPlaces.getTree).toHaveBeenCalledTimes(1);
     expect(listening()).toEqual([1, 1, 1, 1, 1]);
-    // The background sends the connect snapshot.
-    expect(events).toEqual([]);
+    // Boot does not wait for the read, so a document that connected while it ran gets this.
+    expect(snapshots()).toHaveLength(1);
+    expect(snapshots()[0]).toMatchObject({ snapshot: { status: 'ready' } });
   });
 
   it('off to on at runtime starts the store and announces one snapshot', async () => {
@@ -102,6 +103,7 @@ describe('followBookmarksSetting', () => {
     const { store, listening, events } = setup();
     const settings = fakeSettings(true);
     await followBookmarksSetting(settings, store);
+    events.length = 0;
 
     settings.set(false);
 

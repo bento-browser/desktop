@@ -53,6 +53,16 @@ export interface HeaderProps {
 const sortIcon = (sort: BookmarksSort) =>
   sort.key === 'manual' ? ArrowUpDown : sort.direction === 'ascending' ? ArrowUp : ArrowDown;
 
+/** Closes the view. Also the only control of the busy view before the first snapshot. */
+export function BackButton({ onBack }: { onBack: () => void }) {
+  return (
+    <Button variant="ghost" size="sm" className="bento-bookmarks__back" title="Back to browser" aria-label="Back to browser" onActivate={onBack}>
+      <BentoIcon icon={ChevronLeft} size="sm" />
+      <span className="bento-bookmarks__back-label">Back to browser</span>
+    </Button>
+  );
+}
+
 export function Header(props: HeaderProps) {
   const { crumbs, query, layout, sort, inspectorOpen } = props;
 
@@ -71,10 +81,7 @@ export function Header(props: HeaderProps) {
 
   return (
     <header className="bento-bookmarks__header">
-      <Button variant="ghost" size="sm" className="bento-bookmarks__back" title="Back to browser" aria-label="Back to browser" onActivate={props.onBack}>
-        <BentoIcon icon={ChevronLeft} size="sm" />
-        <span className="bento-bookmarks__back-label">Back to browser</span>
-      </Button>
+      <BackButton onBack={props.onBack} />
       <nav className="bento-bookmarks__crumbs" aria-label="Location">
         {props.tag !== null ? (
           <TagFilter name={props.tag} count={props.summary} onRemove={props.onClearTag} />

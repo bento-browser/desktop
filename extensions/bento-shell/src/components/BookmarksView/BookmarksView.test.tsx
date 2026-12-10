@@ -133,7 +133,7 @@ describe('other states', () => {
     expect(markup).not.toContain('role="listbox"');
   });
 
-  it('shows nothing but the busy page before the first snapshot', () => {
+  it('shows only the busy page with Back to browser before the first snapshot', () => {
     const markup = renderToStaticMarkup(
       <BookmarksView
         mirror={{ ...useBookmarksStore.getState(), snapshot: null }}
@@ -143,7 +143,9 @@ describe('other states', () => {
       />,
     );
     expect(markup).toContain('aria-busy="true"');
+    expect(markup).toContain('aria-label="Back to browser"');
     expect(markup).not.toContain('role="listbox"');
+    expect(markup).not.toContain('aria-label="Search bookmarks"');
   });
 });
 

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BOOKMARK_LIMITS } from '@shared/protocol';
 import type {
   BookmarkFavicon,
   BookmarksChange,
@@ -763,6 +764,18 @@ describe('writes', () => {
     ]);
   });
 
+  it('moves a folder listed with its child as the folder alone, so the child stays inside', async () => {
+    const { store, bentoPlaces } = await setup();
+
+    await store.move({ guids: [DESIGN, ALPHA], parentGuid: menu, index: null });
+    await store.move({ guids: [BETA, DESIGN], parentGuid: unfiled, index: 0 });
+
+    expect(bentoPlaces.move.mock.calls).toEqual([
+      [[DESIGN], menu, -1],
+      [[DESIGN], unfiled, 0],
+    ]);
+  });
+
   it('removes only the top of a listed subtree, and refuses a root', async () => {
     const { store, bentoPlaces } = await setup();
 
@@ -1383,6 +1396,25 @@ describe('saveTabs', () => {
           null,
         ],
       },
+    ]);
+  });
+
+  it('cuts a title over the limit instead of failing the batch', async () => {
+    const { store, state, bentoPlaces } = await setup();
+    state.tabs.set(1, { id: 1, url: 'https://long.test/', title: 'x'.repeat(5000) });
+    state.tabs.set(2, { id: 2, url: 'https://two.test/', title: 'Two' });
+
+    await store.saveTabs({ parentGuid: DESIGN, index: null, tabIds: [1, 2] });
+
+    expect(bentoPlaces.createBookmarks.mock.calls).toEqual([
+      [
+        DESIGN,
+        -1,
+        [
+          { title: 'x'.repeat(BOOKMARK_LIMITS.title), url: 'https://long.test/' },
+          { title: 'Two', url: 'https://two.test/' },
+        ],
+      ],
     ]);
   });
 

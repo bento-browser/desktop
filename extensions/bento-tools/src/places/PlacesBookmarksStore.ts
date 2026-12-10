@@ -413,11 +413,14 @@ export class PlacesBookmarksStore {
     });
   }
 
+  /** Moves nodes as one step. Nodes inside another listed folder are left out of the call and
+   * stay in that folder: Places moves each listed GUID in turn, so it would pull them out. */
   move({ guids, parentGuid, index }: Fields<'bookmarks/move'>): Promise<ActionNotice> {
     return this.#write('move', async () => {
       if (guids.some(isRootGuid)) return this.#refuse('move', 'a root cannot move');
-      if (!guids.length) return;
-      await browser.bentoPlaces.move([...new Set(guids)], parentGuid, index ?? -1);
+      const listed = new Set(guids);
+      const top = [...listed].filter((guid) => !this.#mirror.hasAncestorIn(guid, listed));
+      if (top.length) await browser.bentoPlaces.move(top, parentGuid, index ?? -1);
     });
   }
 
@@ -572,7 +575,9 @@ export class PlacesBookmarksStore {
       const saved = new Map<number, { title: string; url: string }>();
       for (const [at, tab] of tabs.entries()) {
         if (!tab || tab.incognito || !isPageUrl(tab.url)) continue;
-        saved.set(unique[at]!, { title: tab.title?.trim() || tab.url, url: tab.url });
+        // Firefox does not cap a page title; the experiment refuses one over the limit.
+        const title = (tab.title?.trim() || tab.url).slice(0, BOOKMARK_LIMITS.title);
+        saved.set(unique[at]!, { title, url: tab.url });
       }
       const guids = saved.size
         ? await browser.bentoPlaces.createBookmarks(parentGuid, index ?? -1, [...saved.values()])
