@@ -1,6 +1,6 @@
 // A workspace icon is one emoji, the only thing the icon picker writes. Every way into the store
-// (stored workspaces, a profile import's Zen spaces, create and update) passes through
-// `emojiIcon`, so any other value, such as a Zen icon path, is dropped and the workspace shows
+// (stored workspaces, a profile import's spaces, create and update) passes through
+// `emojiIcon`, so any other value, such as an icon file path, is dropped and the workspace shows
 // its initial instead.
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });

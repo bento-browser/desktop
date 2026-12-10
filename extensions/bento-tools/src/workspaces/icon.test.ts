@@ -25,7 +25,7 @@ describe('emojiIcon', () => {
 
   it('drops anything else', () => {
     for (const icon of [
-      'chrome://browser/skin/zen-icons/selectable/airplane.svg',
+      'chrome://browser/skin/icons/airplane.svg',
       'R',
       'R️',
       '1️', // digit and U+FE0F without the keycap

@@ -499,7 +499,7 @@ browser's files. Nothing is fetched and no page loads.
   waking the tab sets the empty icon first.
 - Not covered: Safari is not a merge source, and the startup Firefox/Zen profile
   import restores tabs through SessionStore (Firefox keeps its own `image`; the
-  Zen conversion in `patches/core-ui/09` does not copy it).
+  profile-import conversion in `patches/core-ui/09` does not copy it).
 - Pitfall: experiment scripts run in the shared ext-*.js sandbox, created with
   `wantGlobalProperties: ["ChromeUtils"]` only. `TextDecoder` and `btoa` exist
   there only after bento-privacy's `Cu.importGlobalProperties` has run (load

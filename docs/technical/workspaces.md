@@ -87,7 +87,7 @@ Zen set, `create`, `update`) through `emojiIcon` (`workspaces/icon.ts`). It
 keeps the trimmed value only when it is exactly one grapheme (`Intl.Segmenter`)
 and that grapheme is an emoji: flags, keycaps, ZWJ sequences and skin tones
 count, and a text-default symbol such as the copyright or trade mark sign
-counts only with U+FE0F. Any other value, such as a Zen icon path or text with
+counts only with U+FE0F. Any other value, such as an icon file path or text with
 an emoji in it, is dropped, so the workspace shows its initial. The picker trigger shows the stored emoji in the emoji square, and the
 overlaid clear button or a new pick replaces it. The emoji search field uses
 `slot={null}`, and the popover contains Escape so the first Escape closes only

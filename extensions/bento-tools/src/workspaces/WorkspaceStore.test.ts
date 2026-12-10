@@ -49,7 +49,7 @@ describe('WorkspaceStore active workspace persistence', () => {
         version: 1,
         workspaces: [
           { id: 'ws-emoji', name: 'Emoji', icon: '🚀', createdAt: 1 },
-          { id: 'ws-path', name: 'Path', icon: 'chrome://zen/airplane.svg', createdAt: 2 },
+          { id: 'ws-path', name: 'Path', icon: 'chrome://example/airplane.svg', createdAt: 2 },
         ],
         activeId: 'ws-emoji',
       },
@@ -185,8 +185,8 @@ describe('WorkspaceStore active workspace persistence', () => {
       {
         id: '{zen-space-2}',
         name: 'Personal',
-        // A Zen icon that is not an emoji is dropped: the workspace shows its initial.
-        icon: 'chrome://browser/skin/zen-icons/selectable/airplane.svg',
+        // An icon that is not an emoji is dropped: the workspace shows its initial.
+        icon: 'chrome://browser/skin/icons/airplane.svg',
         createdAt: 101,
       },
     ]);
