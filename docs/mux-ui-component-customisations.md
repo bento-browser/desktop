@@ -967,7 +967,9 @@ uses Mux `Button`, `IconButton`, `Text`, `SearchField`, `TextField`, `TagGroup`,
   (`.bento-bookmarks__tag-input.muxui-input`, which drops Mux's own box so the tag box draws the
   field). Suggestions are small `ghost` `Button`s with a dashed outline: not a tag yet. The rename
   editor (`InlineEditor`) is a bare input styled like the sidebar's rename field
-  (`.bento-bookmarks__field`).
+  (`.bento-bookmarks__field`). In a grid tile the editor is one title line tall (the Mux `label`
+  font size times its line height) and the field, which keeps its frame, is centred on that line
+  and overflows it evenly, so the tile keeps its height and the text its baseline.
 - **Neutral fills on a surface are colour-mix tints; the base and floating surfaces stay opaque.**
   This holds for the view, the save popover's form and the toolbar. A tile, row, tree row, "..."
   trigger, button state, menu highlight, drop target, field and selected toggle paints a translucent

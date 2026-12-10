@@ -754,6 +754,25 @@ html[data-bento-document='bookmarks'] #root {
     gap: var(--muxui-semantic-layout-dense-gap);
   }
 
+  /* In a grid tile the editor takes exactly the block size of the title line it replaces (a Mux
+     'label' 'sm' Text), so a rename never resizes the tile or its grid row. The field keeps its
+     own size and frame and is centred on that line, overflowing it evenly above and below, which
+     keeps its text on the title's baseline. Neither may shrink: the field's min-block-size is 0.
+     The editor sits above the address line its frame overlaps, so a press anywhere in the frame
+     reaches the field (the later address line would take it, blurring and committing). */
+  .bento-bookmarks__node[data-layout='grid'] .bento-bookmarks__editor {
+    z-index: 1;
+    flex: none;
+    block-size: calc(
+      var(--muxui-semantic-typography-label-s-font-size) * var(--muxui-semantic-typography-label-line-height)
+    );
+    justify-content: center;
+  }
+
+  .bento-bookmarks__node[data-layout='grid'] .bento-bookmarks__editor > .bento-bookmarks__field {
+    flex: none;
+  }
+
   /* ---- Inspector ----------------------------------------------------------------------- */
 
   .bento-bookmarks__inspector {

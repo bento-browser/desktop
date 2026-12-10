@@ -462,7 +462,8 @@ bind `send` to the fake in `state/__fixtures__/bookmarks.ts` (`useFakeBookmarks`
   "+N") or rows (Name, then the shown columns of `snapshot.listColumns`, then Folder for a search).
   Nodes in `snapshot.clipboard.cut` are dimmed (`data-cut`, `--bento-bookmarks-cut-opacity`).
   A tile has no fixed height: each grid row is as tall as its tallest tile, the other tiles stretch
-  to it, and every tile's content stays at the top, so a row's icons and titles line up.
+  to it, and every tile's content stays at the top, so a row's icons and titles line up. A rename
+  in a tile does not change its height: the editor takes the title line's block size.
   A folder tile's icon is a 2 by 2 mosaic of its first four bookmarks' favicons (`folderPreview`;
   queries left out), or the folder glyph when it holds none. Tags show as a hue dot and a name
   (`tagHue`). A separator is a hairline. A `place:` bookmark is dimmed and read-only. An empty
@@ -1427,6 +1428,9 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
 - The drag clone pins the pressed element's height as well as its width. A grid tile is stretched
   to its row's tallest tile, and an absolute clone sized to its own content came out shorter than
   the tile, with a press low on the tile left below the clone.
+- In a grid tile the rename editor is exactly one title line tall and its taller field is centred on
+  it (`BookmarksView.css`); an editor sized by its field grew an untagged row from 61.66 to 71.38 px
+  while it was open, since tiles have no minimum height.
 - The effect that resets a gone location must be declared after the follow-ups effect, or a tag
   rename falls back to the toolbar: the renamed tag's follow-up moves the view to the new name, and
   an earlier reset effect sees the old name gone first and sends the view to the toolbar.
