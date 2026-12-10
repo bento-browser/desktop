@@ -856,8 +856,9 @@ The view fills the window while the toolbar strip stays in place. It opens and c
 fade: Back, Forward, Reload, the panel navigator and the extension buttons leave the toolbar as the view
 opens and are back the moment it closes. "Back to browser" at the top left, Esc
 (after any active menu, dialog or inline edit has handled it; from a nonempty search field the first
-Esc clears the search) or the shortcut again return to the browser with focus back where it was. The
-view does not open over a page prompt or dialog, and closes when one appears.
+Esc clears the search) or the shortcut again return to the browser with focus back where it was. Each
+open puts the cursor in the search field, unless a palette or menu opened above the view has the focus.
+The view does not open over a page prompt or dialog, and closes when one appears.
 
 The view has three regions:
 

@@ -77,6 +77,7 @@ const FF = {
   browserJs: 'browser/base/content/browser.js',
   promptParent: 'browser/actors/PromptParent.sys.mjs',
   subDialog: 'toolkit/modules/SubDialog.sys.mjs',
+  subDocumentFrame: 'layout/generic/nsSubDocumentFrame.cpp',
   browserInit: 'browser/base/content/browser-init.js',
   fullScreen: 'browser/base/content/browser-fullScreenAndPointerLock.js',
   browserBox: 'browser/base/content/browser-box.inc.xhtml',
@@ -760,6 +761,15 @@ export const MEMBERS = [
     sites: ['attachBookmarksViewDialogListener', 'closeBookmarksViewForDialog'],
     use: "Bubbling event SubDialog dispatches on a dialog's overlay once it is sized and shown, after TabDialogBox set tabDialogShowing. Every tab dialog fires it, also those that fire no DOMWillOpenModalDialog (print preview, share, screenshots), so the Bookmarks view closes for any dialog whose overlay sits in the .browserSidebarContainer of a browser the window shows. A window-level dialog (gDialogBox) is outside that container and leaves the view open, and so does a dialog of a background tab.",
     at: [FF.subDialog, 'new CustomEvent\\("dialogopen"', 539],
+  },
+  {
+    id: 'nsSubDocumentFrame.PropagateIsUnderHiddenEmbedderElement',
+    kind: 'source',
+    how: 'reads',
+    probe: 'E',
+    sites: ['showBookmarksView'],
+    use: "A frame whose embedder has no layout box (display:none) has BrowsingContext.isUnderHiddenEmbedderElement set, and nsIFrame::IsVisibleConsideringAncestors makes its elements unfocusable; nsSubDocumentFrame::Init clears it when the embedder is laid out again. The Bookmarks view's reveal reads the host's layout (getBoundingClientRect) before it sends the show, so the cleared state reaches the view's process ahead of the show and its search field can take the focus. If the clearing moves out of frame construction, the field can stay blank on open.",
+    at: [FF.subDocumentFrame, 'PropagateIsUnderHiddenEmbedderElement\\(\\s*PresShell\\(\\)->IsUnderHiddenEmbedderElement\\(\\) \\|\\|\\s*!StyleVisibility\\(\\)->IsVisible\\(\\)\\)', 183],
   },
   {
     id: 'tabDialogShowing',

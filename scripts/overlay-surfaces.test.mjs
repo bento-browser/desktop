@@ -2228,6 +2228,21 @@ test('a cold Bookmarks view open waits for its document, then reveals, hides the
   assert.equal(world.frame('bookmarks').focusCount, 1, 'the document gets the focus');
 });
 
+test('the reveal lays the Bookmarks view host out before it sends the show', () => {
+  // The closed host is display:none, and the frame's document cannot take the focus until Gecko
+  // has told it that its embedder is laid out again; a layout flush before the show sends that first.
+  const world = bookmarksWorld();
+  const host = world.host('bookmarks');
+  const showsAtLayout = [];
+  host.getBoundingClientRect = () => {
+    showsAtLayout.push(world.bookmarksShows().length);
+    return { left: 0, top: 0, width: 100, height: 100 };
+  };
+  world.showBookmarksView();
+  assert.equal(world.bookmarksShows().length, 1);
+  assert.deepEqual(showsAtLayout, [0], 'laid out once, before the show');
+});
+
 test('the Bookmarks view host is the lowest overlay, so the others open above it', () => {
   assert.match(MOUNT, /ensureOverlayHost\(\{\s*hostId: 'bento-bookmarks-host',\s*zIndex: 99000,/);
 });

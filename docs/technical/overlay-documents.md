@@ -386,11 +386,12 @@ here; the document's data is Firefox's bookmarks (Places) through `bento-tools`,
   says nothing),
   dismisses the command palette, merge palette, workspace palette and Settings, and goes
   through `openOverlay` like every other overlay.
-  The reveal (on the document's readiness announcement) sets the host's opacity to 1 and
-  `bento-bookmarks-view` on `documentElement` in one style flush (the attribute makes the host
-  visible, so it shows at once), sends `BentoBookmarksViewShow` (a frame script
-  that dispatches `bento-bookmarks-show` in the document, as Settings does) and focuses the
-  frame. A repeated request while it is open shows it again and keeps the first request's
+  The reveal (on the document's readiness announcement) removes the host's `hidden`, sets its
+  `display: flex`, its opacity to 1 and `bento-bookmarks-view` on `documentElement` in one style
+  flush (the attribute makes the host visible, so it shows at once), lays the host out
+  (`getBoundingClientRect`, see Pitfalls), sends `BentoBookmarksViewShow` (a frame script that
+  dispatches `bento-bookmarks-show` in the document, as Settings does) and focuses the frame on
+  the next tick. A repeated request while it is open shows it again and keeps the first request's
   focus record.
 - **Refused under a prompt.** `showBookmarksView` returns, before it dismisses or records
   anything, while `isTabDialogShowing`: a browser the window shows (`gBrowser.selectedBrowsers`,
@@ -555,6 +556,16 @@ Pitfalls:
   (`scripts/mount-fade-css.test.mjs` fails on one other than `none`). A `#nav-bar > *` or
   `:not(.titlebar-buttonbox-container)` rule with `translate` or `opacity` would also select the
   button box, or an ancestor of it, and the traffic lights would leave the window.
+- Lay the host out before the show goes out. While the host is `display: none`, Gecko marks the
+  frame's browsing context as under a hidden embedder (`isUnderHiddenEmbedderElement`), and no
+  element of its document is focusable until the frame is laid out again and that change reaches
+  the document's process (`nsSubDocumentFrame::Init`, `nsIFrame::IsVisibleConsideringAncestors`).
+  Without the flush the show could arrive first: the search field's `focus()` did nothing, the
+  frame then took the chrome focus with `body` active, and the field stayed blank. It showed
+  after a tab change since the previous open (2026-12-10 runtime run: blank on 5 of 5 opens after
+  a tab change, on none of 3 without), where the document handled the show before chrome focused
+  the frame. The flush sends the change ahead of the show on the same channel.
+  14a06db9 removed an earlier `getBoundingClientRect` there with the fade.
 - Keep the host laid out while closed (`visibility: hidden`, never `display: none`). With no
   fade to cover it, a frame first laid out at the reveal could show an empty window for a frame
   or more, since the chrome beneath hides in the same flush. `opacity: 0` and

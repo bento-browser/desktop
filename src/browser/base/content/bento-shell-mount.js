@@ -2895,6 +2895,12 @@
       // view (made visible by the attribute) and the hidden chrome beneath it land in one frame.
       host.style.opacity = '1';
       document.documentElement.setAttribute(BOOKMARKS_VIEW_ATTR, 'true');
+      // Lay the host out before the show goes. The closed host is display:none, and Gecko tells the
+      // frame's document that its embedder is hidden; that document's elements cannot take the
+      // focus until the frame is laid out again and the change reaches its process. Laying out
+      // now sends that change ahead of the show, so the search field can take the focus the show
+      // gives it. Without it the show arrives first after a tab change, and the field stays blank.
+      void host.getBoundingClientRect();
       // The show goes out with the reveal, to a document that is listening.
       dispatchBookmarksViewShow(focus);
       // The focus lands on the next tick; an overlay that opened in between keeps it.

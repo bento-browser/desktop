@@ -533,7 +533,10 @@ something above the view (a prompt, another overlay) holds the focus. `showMayFo
 event with no usable detail, as a story or a test sends, may focus), `useVisibilityTokens` returns
 it as `focusOnOpen` together with the show and hide counters, and `BookmarksView` takes it as
 `focusSearchOnOpen`: the show still resets the view, but the search field takes the focus only when
-it is true.
+it is true. The field's `focus()` runs when the show arrives, usually before chrome has focused the
+frame, so it works only because chrome lays the closed host out before it sends the show (the
+document's elements are not focusable while its embedder is `display: none`; see the pitfalls in
+[overlay-documents.md](overlay-documents.md#bookmarks-view)).
 
 ### Esc order
 
