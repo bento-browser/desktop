@@ -750,7 +750,7 @@ export const MEMBERS = [
     how: 'listens',
     probe: 'E',
     sites: ['attachBookmarksViewDialogListener', 'closeBookmarksViewForDialog'],
-    use: "Chrome-only bubbling event that PromptParent fires on the prompting <browser> (on its Window for a prompt in this process) just before a prompt opens, the Leave page prompt of a tab or window close included. Tab-modal prompts are drawn inside the page's .browserSidebarContainer, which the Bookmarks view hides, so the window listens in the capture phase and, for a browser the window shows, closes the view at once (no fade, no focus move) and cancels a pending open; the event comes before the dialog exists. A prompt of a background tab is left alone and looked at again after the event: tabbrowser's own capture listener for it (Tabbrowser.sys.mjs) selects the tab of a Leave page prompt right after Bento's, firing TabSelect before TabDialogBox sets tabDialogShowing, so by the second look that tab is shown and has the attribute.",
+    use: "Chrome-only bubbling event that PromptParent fires on the prompting <browser> (on its Window for a prompt in this process) just before a prompt opens, the Leave page prompt of a tab or window close included. Tab-modal prompts are drawn inside the page's .browserSidebarContainer, which the Bookmarks view hides, so the window listens in the capture phase and, for a browser the window shows, closes the view at once (no fade) and cancels a pending open; the event comes before the dialog exists, so a focus still in the view goes back to the opener before the dialog records the focused element (SubDialogManager._topLevelPrevActiveElement). A prompt of a background tab is left alone and looked at again after the event: tabbrowser's own capture listener for it (Tabbrowser.sys.mjs) selects the tab of a Leave page prompt right after Bento's, firing TabSelect before TabDialogBox sets tabDialogShowing, so by the second look that tab is shown and has the attribute.",
     at: [FF.promptParent, 'lazy\\.PromptUtils\\.fireDialogEvent\\(\\s*win,\\s*"DOMWillOpenModalDialog"', 207],
   },
   {
@@ -761,6 +761,15 @@ export const MEMBERS = [
     sites: ['attachBookmarksViewDialogListener', 'closeBookmarksViewForDialog'],
     use: "Bubbling event SubDialog dispatches on a dialog's overlay once it is sized and shown, after TabDialogBox set tabDialogShowing. Every tab dialog fires it, also those that fire no DOMWillOpenModalDialog (print preview, share, screenshots), so the Bookmarks view closes for any dialog whose overlay sits in the .browserSidebarContainer of a browser the window shows. A window-level dialog (gDialogBox) is outside that container and leaves the view open, and so does a dialog of a background tab.",
     at: [FF.subDialog, 'new CustomEvent\\("dialogopen"', 539],
+  },
+  {
+    id: 'SubDialogManager._topLevelPrevActiveElement',
+    kind: 'source',
+    how: 'reads',
+    probe: 'E',
+    sites: ['hideBookmarksView', 'closeBookmarksViewForDialog'],
+    use: "SubDialogManager.open records document.activeElement when its first dialog opens and focuses it again when the last one closes. The Bookmarks view closes for DOMWillOpenModalDialog before that record, and gives a focus still in its frame back to the opener first: the frame is display:none by then, and a record of it would leave the focus on nothing once the prompt is answered. If Firefox records the element later or elsewhere, check that answering an alert() that closed the view leaves the focus on the page.",
+    at: [FF.subDialog, 'this\\._topLevelPrevActiveElement = doc\\.activeElement;', 1074],
   },
   {
     id: 'nsSubDocumentFrame.PropagateIsUnderHiddenEmbedderElement',

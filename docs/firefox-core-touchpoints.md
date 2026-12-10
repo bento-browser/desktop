@@ -1703,7 +1703,8 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   - `scripts/firefox-compat-registry.mjs` (new entries `manBookmarkKb`,
     `titlebar-buttonbox-container`, `DOMWillOpenModalDialog`, `dialogopen`,
     `TabDialogBox._containerFor`, `tabDialogShowing` and `TabSplitViewActivate`, and on
-    2026-12-10 `nsSubDocumentFrame.PropagateIsUnderHiddenEmbedderElement`;
+    2026-12-10 `SubDialogManager._topLevelPrevActiveElement` and
+    `nsSubDocumentFrame.PropagateIsUnderHiddenEmbedderElement`;
     `gBrowser.selectedBrowsers` and `TabSelect` gain a site; the top-bar motion site that
     `nav-bar-customization-target`, `back-button`, `forward-button` and `stop-reload-button`
     gained was removed on 2026-12-07 with that motion), the regenerated table below. `PlacesCommandHook.showPlacesOrganizer` and
@@ -1775,6 +1776,14 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     fires no dialog event for it, so the selection is the only signal.
     Firefox reads the attribute for the selected browser itself (`shouldSuppressPopupNotifications`
     in `browser.js`, `_adjustFocusAfterTabSwitch` in `Tabbrowser.sys.mjs`).
+  - The focus a tab dialog gives back (`SubDialogManager.open` and `_onDialogClose` in
+    `toolkit/modules/SubDialog.sys.mjs`): the manager records `document.activeElement` when its
+    first dialog opens and focuses it when the last one closes. When the view closes for
+    `DOMWillOpenModalDialog` (before that record) with the focus still on `bento-bookmarks-frame`,
+    the mount gives the focus back first (the opener or the selected tab), since the hidden frame
+    cannot take it back and the focus would end on nothing. `dialogopen` comes after the record,
+    so a dialog without the first event (print preview) still returns the focus to the hidden
+    frame when it closes.
   - The closed host's `hidden` attribute (`:where([hidden]) { display: none !important }` in
     `toolkit/themes/shared/global-shared.css`) and the hidden-embedder state of the frame's
     browsing context (`BrowsingContext.isUnderHiddenEmbedderElement`, set while the frame has no
@@ -1820,8 +1829,9 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   `beforeunload` handler closes it and shows the Leave/Stay prompt. With the
   command palette open over the view, `Cmd+Shift+O` closes the view and the palette keeps the
   focus. Open the view, switch to another tab (or open a new one), and open it again: the cursor is
-  in its search field each time. Choose the view's Library item: the view closes at once and the
-  Library window opens on
+  in its search field each time. With the view open, let the page `alert()` (from a timer) and press
+  Enter: the alert closes and the focus is on the page (Tab moves through the page). Choose the
+  view's Library item: the view closes at once and the Library window opens on
   All Bookmarks; with a Library window already open on another item it comes forward and selects
   All Bookmarks; with the manager turned off meanwhile it still opens. Open and close the view and watch the strip: Back, Forward, Reload, the panel navigator
   and the extension buttons are gone at once and back at once, with no fade or slide; the
@@ -1831,7 +1841,8 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   shortcut opens the view; with the view open, turning it off closes the view. Run
   `pnpm run firefox:compat:engine` and confirm `manBookmarkKb`,
   `titlebar-buttonbox-container`, `DOMWillOpenModalDialog`, `dialogopen`,
-  `TabDialogBox._containerFor`, `tabDialogShowing`, `TabSplitViewActivate` and
+  `TabDialogBox._containerFor`, `tabDialogShowing`, `TabSplitViewActivate`,
+  `SubDialogManager._topLevelPrevActiveElement` and
   `nsSubDocumentFrame.PropagateIsUnderHiddenEmbedderElement` are found.
 - Rollback or migration notes: removing the surface is deleting the `bookmarks` overlay
   entry, host, handlers and the stylesheet block; `retargetLibraryKeyToBookmarksView` and
@@ -4957,8 +4968,9 @@ below is generated; edit the registry, then run
 | `BrowserElementParent DOMWindowClose` | source (engine only) | A tab's window.close() reaches the chrome window as a DOMWindowClose that bubbles from the browser element and is not cancelable. Bento acts only on one targeted at the window; notePageClose records the tab that asked, which is not handed over when the tabbrowser then closes the window for it (the window's only tab). | `notePageClose`, `handOverTabsBeforeClose` | `toolkit/actors/BrowserElementParent.sys.mjs:25` |
 | `window.onclose WindowIsClosing` | source (engine only) | The OS close button dispatches a cancelable close event, answered by window.onclose = WindowIsClosing (closing-tabs warning, beforeunload prompts). Bento adds its own listener after that handler and acts only when the event is not already cancelled. | `attachWindowCloseHandover`, `handOverTabsBeforeClose` | `browser/base/content/browser-main.js:44` |
 | `remote <browser> key events reach the parent first` | source (engine only) | The chrome process sees a key event for a remote <browser> before that browser's document does: EventStateManager dispatches it in the parent, with the <browser> element as event.target, and only then forwards it to the child with SendRealKeyEvent. The capture-phase Esc listener relies on this to skip an Esc aimed at the Settings or command palette frame (event.target.id) and leave it to that document; if the order changed, it would either miss the frame or consume Esc for every stage. | `attachPaletteEscListener` | `dom/events/EventStateManager.cpp:2314` |
-| `DOMWillOpenModalDialog` | source (engine only) | Chrome-only bubbling event that PromptParent fires on the prompting <browser> (on its Window for a prompt in this process) just before a prompt opens, the Leave page prompt of a tab or window close included. Tab-modal prompts are drawn inside the page's .browserSidebarContainer, which the Bookmarks view hides, so the window listens in the capture phase and, for a browser the window shows, closes the view at once (no fade, no focus move) and cancels a pending open; the event comes before the dialog exists. A prompt of a background tab is left alone and looked at again after the event: tabbrowser's own capture listener for it (Tabbrowser.sys.mjs) selects the tab of a Leave page prompt right after Bento's, firing TabSelect before TabDialogBox sets tabDialogShowing, so by the second look that tab is shown and has the attribute. | `attachBookmarksViewDialogListener`, `closeBookmarksViewForDialog` | `browser/actors/PromptParent.sys.mjs:207` |
+| `DOMWillOpenModalDialog` | source (engine only) | Chrome-only bubbling event that PromptParent fires on the prompting <browser> (on its Window for a prompt in this process) just before a prompt opens, the Leave page prompt of a tab or window close included. Tab-modal prompts are drawn inside the page's .browserSidebarContainer, which the Bookmarks view hides, so the window listens in the capture phase and, for a browser the window shows, closes the view at once (no fade) and cancels a pending open; the event comes before the dialog exists, so a focus still in the view goes back to the opener before the dialog records the focused element (SubDialogManager._topLevelPrevActiveElement). A prompt of a background tab is left alone and looked at again after the event: tabbrowser's own capture listener for it (Tabbrowser.sys.mjs) selects the tab of a Leave page prompt right after Bento's, firing TabSelect before TabDialogBox sets tabDialogShowing, so by the second look that tab is shown and has the attribute. | `attachBookmarksViewDialogListener`, `closeBookmarksViewForDialog` | `browser/actors/PromptParent.sys.mjs:207` |
 | `dialogopen` | source (engine only) | Bubbling event SubDialog dispatches on a dialog's overlay once it is sized and shown, after TabDialogBox set tabDialogShowing. Every tab dialog fires it, also those that fire no DOMWillOpenModalDialog (print preview, share, screenshots), so the Bookmarks view closes for any dialog whose overlay sits in the .browserSidebarContainer of a browser the window shows. A window-level dialog (gDialogBox) is outside that container and leaves the view open, and so does a dialog of a background tab. | `attachBookmarksViewDialogListener`, `closeBookmarksViewForDialog` | `toolkit/modules/SubDialog.sys.mjs:539` |
+| `SubDialogManager._topLevelPrevActiveElement` | source (engine only) | SubDialogManager.open records document.activeElement when its first dialog opens and focuses it again when the last one closes. The Bookmarks view closes for DOMWillOpenModalDialog before that record, and gives a focus still in its frame back to the opener first: the frame is display:none by then, and a record of it would leave the focus on nothing once the prompt is answered. If Firefox records the element later or elsewhere, check that answering an alert() that closed the view leaves the focus on the page. | `hideBookmarksView`, `closeBookmarksViewForDialog` | `toolkit/modules/SubDialog.sys.mjs:1074` |
 | `nsSubDocumentFrame.PropagateIsUnderHiddenEmbedderElement` | source (engine only) | A frame whose embedder has no layout box (display:none) has BrowsingContext.isUnderHiddenEmbedderElement set, and nsIFrame::IsVisibleConsideringAncestors makes its elements unfocusable; nsSubDocumentFrame::Init clears it when the embedder is laid out again. The Bookmarks view's reveal reads the host's layout (getBoundingClientRect) before it sends the show, so the cleared state reaches the view's process ahead of the show and its search field can take the focus. If the clearing moves out of frame construction, the field can stay blank on open. | `showBookmarksView` | `layout/generic/nsSubDocumentFrame.cpp:183` |
 | `tabDialogShowing` | source (engine only) | Attribute on a <browser> while its TabDialogBox has a dialog open, tab-modal prompts and content prompts included: _onFirstDialogOpen sets it when the first dialog opens and _onLastDialogClose removes it with the last. Firefox reads it for the selected browser the same way (popup notification suppression, tab-switch focus). The Bookmarks view refuses to open while a browser the window shows has it, cancels a pending open at its reveal, and closes when a tab that has it is selected (TabSelect) or joins the split view, because the prompt is drawn in the .browserSidebarContainer that the view hides. Firefox focuses an existing dialog on selection and fires no dialog event for it. | `isTabDialogShowing` | `browser/base/content/browser.js:4607` |
 | `TabDialogBox._containerFor` | source (engine only) | Where a tab dialog is drawn: appended to browser.closest('.browserSidebarContainer, .webextension-popup-stack, .sidebar-browser-stack'). The Bookmarks view hides every .browserSidebarContainer under its host, so a dialog there is invisible; closeBookmarksViewForDialog tells that container from a window-level dialog by the same selector, and isPageContainerShown compares it with the container of each browser the window shows. If Firefox draws page prompts elsewhere, the view would stay open over them or close for dialogs it does not hide. | `closeBookmarksViewForDialog`, `isPageContainerShown` | `browser/base/content/browser.js:4475` |

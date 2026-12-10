@@ -3594,7 +3594,7 @@ test('the Bento toolbar is a floating rounded strip whose room the strip contain
 
 // ─── Tab dialogs under the view ─────────────────────────────────────────────
 
-test('a before-unload prompt closes the view at once, with no fade and no focus move', () => {
+test('a before-unload prompt closes the view at once, and the focus leaves the view before the prompt opens', () => {
   const world = bookmarksWorld();
   const sidebar = world.registry.get('bento-shell-frame');
   world.setNativeFocus(sidebar);
@@ -3615,7 +3615,9 @@ test('a before-unload prompt closes the view at once, with no fade and no focus 
   assert.equal(world.host('bookmarks').style.opacity, '0');
   assert.equal(world.host('bookmarks').hasAttribute('hidden'), true);
   assert.equal(world.bookmarksHides().length, 1, 'the document drops an open editor or search');
-  assert.deepEqual(world.focusLog(), log, 'the prompt takes the focus; the view does not move it');
+  // The prompt records the focused element to give the focus back to when it closes; the hidden
+  // frame could not take it, so the focus goes back first, as a usual close gives it.
+  assert.deepEqual(world.focusLog(), [...log, 'bento-shell-frame'], 'the opener gets the focus back');
   assert.deepEqual(
     world.events.presentation.map(({ frameId, presented }) => [frameId, presented]),
     [['bento-bookmarks-frame', false]],
@@ -3628,6 +3630,19 @@ test('a before-unload prompt closes the view at once, with no fade and no focus 
   assert.equal(world.isShown('bookmarks'), true);
   assert.equal(world.host('bookmarks').style.opacity, '1');
   assert.equal(hasBookmarksAttr(world), true);
+});
+
+test('a dialog that already has the focus keeps it when the view closes for it', () => {
+  const world = bookmarksWorld();
+  world.setNativeFocus(world.registry.get('bento-shell-frame'));
+  world.showBookmarksView();
+  world.advance(1);
+  // The dialog of the tab the window shows took the focus before the view saw it.
+  world.setNativeFocus(world.makeElement(false));
+  const log = world.focusLog();
+  world.dialogEvent('dialogopen', { target: world.dialogOverlayOf(world.selectedBrowser) });
+  assert.equal(world.isShown('bookmarks'), false);
+  assert.deepEqual(world.focusLog(), log, 'the view moves no focus');
 });
 
 test('the view stays closed whether the Leave/Stay prompt is answered Leave or Stay', () => {

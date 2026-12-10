@@ -465,7 +465,17 @@ here; the document's data is Firefox's bookmarks (Places) through `bento-tools`,
     (`tabForEvent.attention`) leaves the view open; selecting that tab runs `TabSelect`.
   Closing is `hideBookmarksView({ immediate: true })`: the usual close (a pending open is
   cancelled, the root attribute and the host go at once, the document is told it is no longer
-  presented and gets its hide), except that no focus moves (the dialog takes it).
+  presented and gets its hide), except that no focus moves (the dialog takes it). For
+  `DOMWillOpenModalDialog` and `dialogopen` (`closeBookmarksViewForDialog`, `dialogOpening:
+  true`) one exception: if the focus is still on `bento-bookmarks-frame`, it goes back as a usual
+  close gives it (the opener, or the selected tab). `SubDialogManager.open` records
+  `document.activeElement` when the first dialog opens and focuses it again when the last one
+  closes. `DOMWillOpenModalDialog`, which every page prompt fires, comes before that record, so
+  the prompt gives the focus back to that element. `dialogopen` comes after it: a dialog that
+  opens without the first event (print preview, share, screenshots) has recorded the frame
+  already, and when it closes the focus ends on nothing (open; fixing it would mean changing
+  Firefox's record). A focus the dialog already has is left alone, and so is the `TabSelect` path
+  (the dialog there was opened earlier, in a background tab).
 - **Esc.** The document owns it (an inline editor closes before the view). Like Settings,
   `attachPaletteEscListener` returns for a key whose target is `bento-bookmarks-frame` (or a
   delivered menu above it, which handles its own), and consumes Esc only for an open that
@@ -566,6 +576,10 @@ Pitfalls:
   a tab change, on none of 3 without), where the document handled the show before chrome focused
   the frame. The flush sends the change ahead of the show on the same channel.
   14a06db9 removed an earlier `getBoundingClientRect` there with the fade.
+- Do not leave the focus in the frame when the view closes for a prompt that is opening
+  (`DOMWillOpenModalDialog`). The dialog gives the focus back, when it closes, to the element
+  that had it when it opened; the hidden frame cannot take it, and the focus ended on nothing
+  after an `alert()` was answered.
 - Keep the host laid out while closed (`visibility: hidden`, never `display: none`). With no
   fade to cover it, a frame first laid out at the reveal could show an empty window for a frame
   or more, since the chrome beneath hides in the same flush. `opacity: 0` and

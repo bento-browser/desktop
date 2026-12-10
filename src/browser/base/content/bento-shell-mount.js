@@ -2914,9 +2914,9 @@
   }
 
   // Every close is at once: the host has no transition, so hideOverlayHostAfterFade commits the
-  // hidden state now. `immediate` is for a dialog about to open in the page area under the view:
-  // no focus move (the dialog takes the focus).
-  function hideBookmarksView({ immediate = false } = {}) {
+  // hidden state now. `immediate` is for a dialog in the page area under the view, which takes the
+  // focus: no focus move, unless `dialogOpening` says the dialog opens now (below).
+  function hideBookmarksView({ immediate = false, dialogOpening = false } = {}) {
     overlays.cancel('bookmarks');
     const root = document.documentElement;
     // An open that was cancelled before its reveal never set the attribute and moved no focus.
@@ -2924,13 +2924,21 @@
     root.removeAttribute(BOOKMARKS_VIEW_ATTR);
     const host = document.getElementById('bento-bookmarks-host');
     if (!host) return;
+    // Read before the host goes: whether the focus is still in the view.
+    const viewHasFocus = document.activeElement === document.getElementById('bento-bookmarks-frame');
     // Removing the attribute above made the host visibility:hidden; it stays laid out (see
     // bookmarksHostInit), like the workspace layers host.
     host.style.opacity = '0';
     hideOverlayHostAfterFade(host, null, true);
     // The document stays loaded, so it is told: an open inline editor or search is dropped now.
     dispatchBookmarksViewHide();
-    restoreBookmarksViewFocus(wasShown && !immediate);
+    // A dialog gives the focus back, when it closes, to the element that had it when it opened
+    // (SubDialogManager records document.activeElement in open()). DOMWillOpenModalDialog, which
+    // every page prompt fires, comes before that record, so the focus still in the view goes back
+    // now, as a usual close gives it: left in the hidden frame, it would be handed back to nothing.
+    // A dialog that already has the focus keeps it. dialogopen comes after the record: a dialog
+    // without the first event (print preview) still gets the focus, but its close finds the frame.
+    restoreBookmarksViewFocus(wasShown && (!immediate || (dialogOpening && viewHasFocus)));
   }
 
   function toggleBookmarksView() {
@@ -3001,7 +3009,7 @@
       '.browserSidebarContainer',
     );
     if (!container) return;
-    if (isPageContainerShown(container)) hideBookmarksView({ immediate: true });
+    if (isPageContainerShown(container)) hideBookmarksView({ immediate: true, dialogOpening: true });
     else recheckBookmarksViewDialogLater();
   }
 
