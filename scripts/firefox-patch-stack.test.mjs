@@ -92,10 +92,9 @@ async function fixture(version = '1.0') {
   return { root, engine, tree, contentTree };
 }
 
-function writeManifest(root, { version = '1.0', tree, contentTree, entries, format } = {}) {
+function writeManifest(root, { version = '1.0', tree, contentTree, entries } = {}) {
   const manifest = {
     schemaVersion: 1,
-    ...(format ? { format } : {}),
     base: {
       product: 'firefox',
       version,
@@ -169,12 +168,23 @@ test('canonical worktree paths resolve filesystem aliases', async () => {
   }
 });
 
-function writeLegacyPatch(root, engine, patchPath, nextContent) {
+/**
+ * Commits the engine's staged and tracked changes, writes that commit to `patchPath` as
+ * git format-patch output, and moves HEAD and the worktree back to where they were.
+ */
+function commitAsMailPatch(root, engine, patchPath) {
+  git(engine, ['commit', '-qam', path.basename(patchPath, '.patch')]);
+  fs.writeFileSync(
+    path.join(root, patchPath),
+    gitRaw(engine, ['format-patch', '-1', '--stdout', '--full-index', '--binary', 'HEAD']),
+  );
+  git(engine, ['reset', '--keep', 'HEAD~1']);
+}
+
+/** A mail-style patch that sets file.txt to `nextContent` on top of the engine's HEAD. */
+function writeMailPatch(root, engine, patchPath, nextContent) {
   fs.writeFileSync(path.join(engine, 'file.txt'), nextContent);
-  const patch = gitRaw(engine, ['diff', '--full-index', '--', 'file.txt']);
-  fs.writeFileSync(path.join(root, patchPath), patch);
-  git(engine, ['checkout', '--', 'file.txt']);
-  return patch;
+  commitAsMailPatch(root, engine, patchPath);
 }
 
 test('manifest rejects missing patch files', async () => {
@@ -190,8 +200,8 @@ test('manifest rejects missing patch files', async () => {
 
 test('manifest rejects extra unlisted patch files', async () => {
   const { root, engine, tree } = await fixture();
-  writeLegacyPatch(root, engine, 'patches/area/listed.patch', 'beta\n');
-  writeLegacyPatch(root, engine, 'patches/area/extra.patch', 'gamma\n');
+  writeMailPatch(root, engine, 'patches/area/listed.patch', 'beta\n');
+  writeMailPatch(root, engine, 'patches/area/extra.patch', 'gamma\n');
   writeManifest(root, {
     tree,
     entries: [{ path: 'patches/area/listed.patch', id: 'listed', subject: 'Listed' }],
@@ -203,7 +213,7 @@ test('manifest rejects extra unlisted patch files', async () => {
 
 test('manifest rejects unmanaged src patch files', async () => {
   const { root, engine, tree } = await fixture();
-  writeLegacyPatch(root, engine, 'patches/area/listed.patch', 'beta\n');
+  writeMailPatch(root, engine, 'patches/area/listed.patch', 'beta\n');
   fs.writeFileSync(path.join(root, 'src', 'copy.patch'), 'diff --git a/x b/x\n');
   writeManifest(root, {
     tree,
@@ -214,12 +224,26 @@ test('manifest rejects unmanaged src patch files', async () => {
   assert.match(result.stderr, /src\/copy\.patch is unmanaged/);
 });
 
+test('manifest rejects a patch that is not git format-patch output', async () => {
+  const { root, engine, tree } = await fixture();
+  fs.writeFileSync(path.join(engine, 'file.txt'), 'beta\n');
+  fs.writeFileSync(path.join(root, 'patches/area/01.patch'), gitRaw(engine, ['diff', '--full-index']));
+  git(engine, ['checkout', '--', 'file.txt']);
+  writeManifest(root, {
+    tree,
+    entries: [{ path: 'patches/area/01.patch', id: 'plain', subject: 'Plain' }],
+  });
+  const result = runFixture(root, ['check']);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /patches\/area\/01\.patch is not mail-style git format-patch output/);
+});
+
 test('manifest order is authoritative even when filenames sort differently', async () => {
   const { root, engine, tree } = await fixture();
-  writeLegacyPatch(root, engine, 'patches/area/02.patch', 'beta\n');
+  writeMailPatch(root, engine, 'patches/area/02.patch', 'beta\n');
   spawnSync('git', ['apply', path.join(root, 'patches/area/02.patch')], { cwd: engine });
   git(engine, ['commit', '-am', 'First by manifest']);
-  writeLegacyPatch(root, engine, 'patches/area/01.patch', 'gamma\n');
+  writeMailPatch(root, engine, 'patches/area/01.patch', 'gamma\n');
   git(engine, ['reset', '--hard', 'refs/bento/firefox-base/1.0']);
   writeManifest(root, {
     tree,
@@ -230,21 +254,6 @@ test('manifest order is authoritative even when filenames sort differently', asy
   });
   const result = runFixture(root, ['check']);
   assert.equal(result.status, 0, result.stderr);
-});
-
-test('legacy plain diff patch materializes into one commit', async () => {
-  const { root, engine, tree } = await fixture();
-  writeLegacyPatch(root, engine, 'patches/area/01.patch', 'beta\n');
-  writeManifest(root, {
-    tree,
-    entries: [{ path: 'patches/area/01.patch', id: 'one', subject: 'One' }],
-  });
-  const result = runFixture(root, ['materialize']);
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(
-    git(engine, ['rev-list', '--count', 'refs/bento/firefox-base/1.0..bento/patch-stack']),
-    '1',
-  );
 });
 
 test('mail-style format-patch file materializes correctly', async () => {
@@ -277,10 +286,10 @@ test('mail-style format-patch file materializes correctly', async () => {
 
 test('ordered replay allows patch 2 to depend on patch 1', async () => {
   const { root, engine, tree } = await fixture();
-  writeLegacyPatch(root, engine, 'patches/area/01.patch', 'beta\n');
+  writeMailPatch(root, engine, 'patches/area/01.patch', 'beta\n');
   spawnSync('git', ['apply', path.join(root, 'patches/area/01.patch')], { cwd: engine });
   git(engine, ['commit', '-am', 'Patch one']);
-  writeLegacyPatch(root, engine, 'patches/area/02.patch', 'gamma\n');
+  writeMailPatch(root, engine, 'patches/area/02.patch', 'gamma\n');
   git(engine, ['reset', '--hard', 'refs/bento/firefox-base/1.0']);
   writeManifest(root, {
     tree,
@@ -295,7 +304,7 @@ test('ordered replay allows patch 2 to depend on patch 1', async () => {
 
 test('successful rebase exports patches to the same manifest paths', async () => {
   const { root, engine, tree } = await fixture('1.0');
-  writeLegacyPatch(root, engine, 'patches/area/01.patch', 'beta\n');
+  writeMailPatch(root, engine, 'patches/area/01.patch', 'beta\n');
   writeManifest(root, {
     version: '1.0',
     tree,
@@ -319,7 +328,7 @@ test('successful rebase exports patches to the same manifest paths', async () =>
 
 test('rebase conflict exits non-zero and preserves rebase worktree', async () => {
   const { root, engine, tree } = await fixture('1.0');
-  writeLegacyPatch(root, engine, 'patches/area/01.patch', 'beta\n');
+  writeMailPatch(root, engine, 'patches/area/01.patch', 'beta\n');
   writeManifest(root, {
     version: '1.0',
     tree,
@@ -340,7 +349,7 @@ test('rebase conflict exits non-zero and preserves rebase worktree', async () =>
 
 test('materialize avoids dirty live engine state', async () => {
   const { root, engine, tree } = await fixture();
-  writeLegacyPatch(root, engine, 'patches/area/01.patch', 'beta\n');
+  writeMailPatch(root, engine, 'patches/area/01.patch', 'beta\n');
   fs.writeFileSync(path.join(engine, 'untracked.txt'), 'do not touch\n');
   writeManifest(root, {
     tree,
@@ -353,7 +362,7 @@ test('materialize avoids dirty live engine state', async () => {
 
 test('export refuses when commit count differs from manifest length', async () => {
   const { root, engine, tree } = await fixture('1.0');
-  writeLegacyPatch(root, engine, 'patches/area/01.patch', 'beta\n');
+  writeMailPatch(root, engine, 'patches/area/01.patch', 'beta\n');
   writeManifest(root, {
     version: '1.0',
     tree,
@@ -376,7 +385,7 @@ test('export refuses when commit count differs from manifest length', async () =
 
 test('export refuses merge commits in the patch stack', async () => {
   const { root, engine, tree } = await fixture('1.0');
-  writeLegacyPatch(root, engine, 'patches/area/01.patch', 'beta\n');
+  writeMailPatch(root, engine, 'patches/area/01.patch', 'beta\n');
   writeManifest(root, {
     version: '1.0',
     tree,
@@ -398,7 +407,7 @@ test('export refuses merge commits in the patch stack', async () => {
 
 test('check --for-import fails when manifest base differs from bento.json', async () => {
   const { root, engine, tree } = await fixture('1.0');
-  writeLegacyPatch(root, engine, 'patches/area/01.patch', 'beta\n');
+  writeMailPatch(root, engine, 'patches/area/01.patch', 'beta\n');
   fs.writeFileSync(
     path.join(root, 'bento.json'),
     `${JSON.stringify({ schemaVersion: 1, firefox: { product: 'firefox', version: '2.0' }, build: { mode: 'dev' }, brand: 'bento', brands: { bento: {} } })}\n`,
@@ -415,10 +424,10 @@ test('check --for-import fails when manifest base differs from bento.json', asyn
 
 test('apply updates the live engine in manifest order without committing', async () => {
   const { root, engine, tree } = await fixture();
-  writeLegacyPatch(root, engine, 'patches/area/01.patch', 'beta\n');
+  writeMailPatch(root, engine, 'patches/area/01.patch', 'beta\n');
   spawnSync('git', ['apply', path.join(root, 'patches/area/01.patch')], { cwd: engine });
   git(engine, ['commit', '-am', 'Patch one source']);
-  writeLegacyPatch(root, engine, 'patches/area/02.patch', 'gamma\n');
+  writeMailPatch(root, engine, 'patches/area/02.patch', 'gamma\n');
   git(engine, ['reset', '--hard', 'refs/bento/firefox-base/1.0']);
   writeManifest(root, {
     tree,
@@ -437,11 +446,9 @@ test('apply updates the live engine in manifest order without committing', async
 
 test('apply reports the manifest entry that failed after a partial application', async () => {
   const { root, engine, tree } = await fixture();
-  writeLegacyPatch(root, engine, 'patches/area/01.patch', 'beta\n');
-  fs.writeFileSync(
-    path.join(root, 'patches/area/02.patch'),
-    'diff --git a/missing.txt b/missing.txt\n--- a/missing.txt\n+++ b/missing.txt\n@@ -1 +1 @@\n-old\n+new\n',
-  );
+  // Both patches rewrite the same base line, so the second cannot apply after the first.
+  writeMailPatch(root, engine, 'patches/area/01.patch', 'beta\n');
+  writeMailPatch(root, engine, 'patches/area/02.patch', 'gamma\n');
   writeManifest(root, {
     tree,
     entries: [
@@ -457,7 +464,7 @@ test('apply reports the manifest entry that failed after a partial application',
 
 test('apply succeeds again after the live engine is reset', async () => {
   const { root, engine, tree } = await fixture();
-  writeLegacyPatch(root, engine, 'patches/area/01.patch', 'beta\n');
+  writeMailPatch(root, engine, 'patches/area/01.patch', 'beta\n');
   writeManifest(root, {
     tree,
     entries: [{ path: 'patches/area/01.patch', id: 'one', subject: 'One' }],
@@ -474,9 +481,7 @@ test('apply supports new text files and binary patches', async () => {
   fs.writeFileSync(path.join(engine, 'added.txt'), 'new file\n');
   fs.writeFileSync(path.join(engine, 'added.bin'), binary);
   git(engine, ['add', 'added.txt', 'added.bin']);
-  const patch = gitRaw(engine, ['diff', '--cached', '--full-index', '--binary']);
-  fs.writeFileSync(path.join(root, 'patches/area/01.patch'), patch);
-  git(engine, ['reset', '--hard', 'refs/bento/firefox-base/1.0']);
+  commitAsMailPatch(root, engine, 'patches/area/01.patch');
   writeManifest(root, {
     tree,
     entries: [{ path: 'patches/area/01.patch', id: 'new-binary', subject: 'New and binary' }],
@@ -490,10 +495,10 @@ test('apply supports new text files and binary patches', async () => {
 
 async function twoDependentPatches() {
   const setup = await fixture();
-  writeLegacyPatch(setup.root, setup.engine, 'patches/area/01.patch', 'beta\n');
+  writeMailPatch(setup.root, setup.engine, 'patches/area/01.patch', 'beta\n');
   spawnSync('git', ['apply', path.join(setup.root, 'patches/area/01.patch')], { cwd: setup.engine });
   git(setup.engine, ['commit', '-am', 'Patch one']);
-  writeLegacyPatch(setup.root, setup.engine, 'patches/area/02.patch', 'gamma\n');
+  writeMailPatch(setup.root, setup.engine, 'patches/area/02.patch', 'gamma\n');
   git(setup.engine, ['reset', '--hard', 'refs/bento/firefox-base/1.0']);
   writeManifest(setup.root, {
     tree: setup.tree,
@@ -527,8 +532,8 @@ test('check --for-import validates in a scratch index and leaves the engine unto
 test('check fails with the manifest entry of a patch that conflicts with an earlier one', async () => {
   const { root, engine, tree } = await fixture();
   // Both patches rewrite the same base line, so the second cannot apply after the first.
-  writeLegacyPatch(root, engine, 'patches/area/01.patch', 'beta\n');
-  writeLegacyPatch(root, engine, 'patches/area/02.patch', 'gamma\n');
+  writeMailPatch(root, engine, 'patches/area/01.patch', 'beta\n');
+  writeMailPatch(root, engine, 'patches/area/02.patch', 'gamma\n');
   writeManifest(root, {
     tree,
     entries: [
@@ -571,7 +576,7 @@ test('check replays and fails after a patch changes following a recorded pass', 
   const { root, engine } = await twoDependentPatches();
   assert.equal(runFixture(root, ['check', '--for-import']).status, 0);
 
-  writeLegacyPatch(root, engine, 'patches/area/02.patch', 'delta\n');
+  writeMailPatch(root, engine, 'patches/area/02.patch', 'delta\n');
   const result = runFixture(root, ['check', '--for-import']);
 
   assert.notEqual(result.status, 0);
@@ -584,11 +589,7 @@ test('check handles added, binary and deleted files in the scratch index', async
   fs.writeFileSync(path.join(engine, 'added.bin'), Buffer.from([0, 255, 1, 254, 2, 253]));
   git(engine, ['add', 'added.txt', 'added.bin']);
   git(engine, ['rm', '-q', 'file.txt']);
-  fs.writeFileSync(
-    path.join(root, 'patches/area/01.patch'),
-    gitRaw(engine, ['diff', '--cached', '--full-index', '--binary']),
-  );
-  git(engine, ['reset', '--hard', 'refs/bento/firefox-base/1.0']);
+  commitAsMailPatch(root, engine, 'patches/area/01.patch');
   writeManifest(root, {
     tree,
     entries: [{ path: 'patches/area/01.patch', id: 'mixed', subject: 'Mixed' }],
@@ -611,8 +612,7 @@ test('git configuration cannot change the outcome of check or apply', async () =
   const { root, engine, tree } = await fixture();
   // A patch that adds a line with trailing whitespace.
   fs.writeFileSync(path.join(engine, 'file.txt'), 'alpha\nbeta   \n');
-  fs.writeFileSync(path.join(root, 'patches/area/01.patch'), gitRaw(engine, ['diff', '--full-index']));
-  git(engine, ['checkout', '--', 'file.txt']);
+  commitAsMailPatch(root, engine, 'patches/area/01.patch');
   writeManifest(root, {
     tree,
     entries: [{ path: 'patches/area/01.patch', id: 'whitespace', subject: 'Whitespace' }],
@@ -657,8 +657,7 @@ test('check refuses patches that touch symlinks when the engine cannot check the
   const tree = git(engine, ['rev-parse', 'HEAD^{tree}']);
   fs.rmSync(path.join(engine, 'link'));
   fs.symlinkSync('elsewhere', path.join(engine, 'link'));
-  fs.writeFileSync(path.join(root, 'patches/area/01.patch'), gitRaw(engine, ['diff', '--full-index', '--', 'link']));
-  git(engine, ['checkout', '--', 'link']);
+  commitAsMailPatch(root, engine, 'patches/area/01.patch');
   writeManifest(root, {
     tree,
     entries: [{ path: 'patches/area/01.patch', id: 'retarget', subject: 'Retarget the link' }],
@@ -676,7 +675,7 @@ test('check refuses patches that touch symlinks when the engine cannot check the
 
   // A series that never touches a symlink is unaffected.
   fs.rmSync(path.join(root, 'patches/area/01.patch'));
-  writeLegacyPatch(root, engine, 'patches/area/02.patch', 'beta\n');
+  writeMailPatch(root, engine, 'patches/area/02.patch', 'beta\n');
   writeManifest(root, {
     tree,
     entries: [{ path: 'patches/area/02.patch', id: 'plain', subject: 'Plain file' }],
@@ -743,9 +742,9 @@ test('applySeriesCached names the first entry that fails on its own, after the e
   const setup = await fixture();
   const { root, engine } = setup;
   // 03 to 05 each rewrite the base line of file.txt, so 04 cannot apply after 03, nor can 05.
-  writeLegacyPatch(root, engine, 'patches/area/03.patch', 'beta\n');
-  writeLegacyPatch(root, engine, 'patches/area/04.patch', 'gamma\n');
-  writeLegacyPatch(root, engine, 'patches/area/05.patch', 'delta\n');
+  writeMailPatch(root, engine, 'patches/area/03.patch', 'beta\n');
+  writeMailPatch(root, engine, 'patches/area/04.patch', 'gamma\n');
+  writeMailPatch(root, engine, 'patches/area/05.patch', 'delta\n');
   const entries = [
     ...createThenModifyPatches(setup),
     ...['three', 'four', 'five'].map((id, index) => ({

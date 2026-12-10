@@ -216,10 +216,9 @@ copy_content_files() {
 }
 
 # The object directory mach builds into (engine/obj-bento unless BENTO_OBJDIR chose
-# another name). Before it exists, a single old engine/obj-* build is synced and the
-# driver says so; several old ones is an error. With no object directory yet there
-# is nothing to sync.
-OBJ_DIR="$(node "$REPO_ROOT/scripts/bento-build.mjs" objdir --allow-legacy --allow-missing)"
+# another name). A BENTO_OBJDIR the mozconfig does not name yet is synced and the
+# driver says so. With no object directory yet there is nothing to sync.
+OBJ_DIR="$(node "$REPO_ROOT/scripts/bento-build.mjs" objdir --prefer-requested --allow-missing)"
 
 if [ -z "$OBJ_DIR" ]; then
   echo "sync-symlinks: no engine object directory found — nothing to do (run a full build first)"
