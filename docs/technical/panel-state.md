@@ -382,6 +382,17 @@ ids, saved-panel count, and optional `scrollToPanelTabId`, then broadcasts
   generation.
 - When removing a parent panel with descendants, close or remove descendant
   sub-panel tabs intentionally. Do not leave orphaned tabs in the panel layout.
+- An unfilled chooser must stay owned by a panel in its group's top. After
+  "Split this panel" on a `chooser-owner`, the top is a horizontal pair with the
+  chooser still below. Closing the owner used to leave `ownerTabId` naming the
+  closed tab: `toPersistenceLayout` found no key for it and dropped the whole
+  vertical group, so the surviving top panel lost its place on save, and chrome's
+  sanitizer skipped the group too. `removePanelFromRoot` in `PanelLayout.ts` now
+  hands the chooser to the top's first remaining panel, as
+  `fromPersistenceRootNode` does on read. Every removal path goes through it
+  (`removePanel`, `removePersistedPanel`, `movePanel`, `breakOutPanel`). When the
+  top loses its last panel, the chooser goes with it and the group is removed.
+  Covered by the chooser-owner tests in `PanelLayout.test.ts`.
 - `panelLayout/breakOut` promotes an existing child into the root layout and
   must not emit `scrollToPanelTabId`. Break-out is a layout normalization action,
   not a new-panel reveal; emitting an explicit scroll target left-aligns the

@@ -797,6 +797,11 @@ function removePanelFromRoot(
   if (topRemoval.changed) {
     if (!topRemoval.node) return { changed: true, nodes: bottomToRootNodes(bottom) };
     node.children[0] = topRemoval.node;
+    // A chooser owned by the removed panel passes to the top's first panel, as it does on read
+    // (fromPersistenceRootNode). A stale owner has no panel key, so saving would drop the group.
+    if (bottom.kind === 'chooser' && bottom.ownerTabId === tabId) {
+      bottom.ownerTabId = firstPanelIdInTopNode(topRemoval.node);
+    }
     return { changed: true, nodes: [node] };
   }
   if (bottom.kind === 'panel') {
