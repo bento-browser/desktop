@@ -1,7 +1,7 @@
 {
   "build": "BENTO_RELEASE=1 pnpm run ext:build",
   "gzipBytes": {
-    "extensions/bento-shell/dist/assets/shell.js": 317944,
+    "extensions/bento-shell/dist/assets/shell.js": 317933,
     "extensions/bento-shell/dist/assets/palette.js": 269171,
     "extensions/bento-shell/dist/assets/address-bar.js": 267081,
     "extensions/bento-shell/dist/assets/workspace-layers.js": 304769,
@@ -15,7 +15,7 @@
     "extensions/bento-shell/dist/assets/bookmarks.js": 287889,
     "extensions/bento-shell/dist/assets/bookmarks-popup.js": 277692,
     "extensions/bento-shell/dist/assets/bookmarks-toolbar.js": 256201,
-    "extensions/bento-shell/dist/assets/style.css": 80085,
+    "extensions/bento-shell/dist/assets/style.css": 79922,
     "extensions/bento-shell/dist/assets/panel-newtab.css": 18967,
     "extensions/bento-shell/dist/assets/background.js": 4003,
     "extensions/bento-tools/dist/background.js": 69233
