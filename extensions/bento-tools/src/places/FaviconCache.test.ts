@@ -15,4 +15,14 @@ describe('FaviconCache', () => {
     expect(cache.delete('a')).toBe(true);
     expect(cache.delete('a')).toBe(false);
   });
+
+  it('forgets every URL on clear', () => {
+    const cache = new FaviconCache(2);
+    cache.set('a', 'data:a');
+    cache.set('b', null);
+    cache.clear();
+
+    expect(cache.get('a')).toBeUndefined();
+    expect(cache.get('b')).toBeUndefined();
+  });
 });

@@ -316,3 +316,31 @@ describe('bookmarks mirror: clipboard and files', () => {
     });
   });
 });
+
+describe('bookmarks mirror: reset', () => {
+  it('returns to the state before the first snapshot, and ignores a delta after it', () => {
+    state().apply(SAMPLE_SNAPSHOT);
+    state().applyFavicons([{ url: 'https://aeon.co/', dataUrl: null }]);
+    state().applyNotice({ action: 'bookmarks/update', failed: true, message: 'no' });
+
+    state().reset();
+    state().applyChange({ viewMode: 'list' });
+
+    expect(state()).toMatchObject({
+      snapshot: null,
+      tags: [],
+      notice: null,
+      fileResult: null,
+      openPrepared: null,
+      pasteInvalid: null,
+    });
+    expect([state().nodes.size, state().byUrl.size, state().favicons.size]).toEqual([0, 0, 0]);
+  });
+
+  it('leaves an empty mirror as it is', () => {
+    state().reset();
+    const before = state();
+    state().reset();
+    expect(state()).toBe(before);
+  });
+});

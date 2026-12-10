@@ -37,10 +37,14 @@
 // `bookmarks/fileResult` under the request's id. An import or restore sends the restore topics, which reload
 // the tree; a finished one also reads the tree once more in case they never came.
 //
+// Off: the store starts `off` and does nothing until `init()`, which the background calls only
+// while the Bookmarks manager setting is on. `stop()` (the setting turned off) removes every
+// listener, so the experiment stops observing Places, drops the mirror and refuses every action
+// with 'the Bookmarks manager is off'. A read, timer or callback that outlives a stop does nothing.
+//
 // Loading: `init()` reads the tree once; when that fails the store is `loadFailed`, every action
 // is refused (logged, nothing written) and `requestSnapshot` tries again. Writes run one at a time
-// in arrival order; one only the manager sends is refused if the manager was switched off while it
-// waited.
+// in arrival order; one that waited while the manager was turned off is refused.
 //
 // Notices: every action resolves to what the window that sent it should be told (an
 // `ActionNotice`): why it failed or was refused (the experiment's own reason, or the store's), or
@@ -68,7 +72,6 @@ import type {
 } from '@shared/protocol';
 import type { PlacesChangeEvent, PlacesFileOutcome, PlacesUndoState } from './global';
 import { FaviconCache } from './FaviconCache';
-import { isManagerOnly } from './placesActions';
 import { PLACES_ROOTS, PlacesMirror, TAGS_ROOT, isRootGuid } from './PlacesMirror';
 import { isPageUrl } from './urls';
 
@@ -92,7 +95,7 @@ export type UrlSink = (urls: string[]) => Promise<void> | void;
 /** A folder's direct children, or a list of bookmarks. */
 export type OpenSource = { parentGuid: string; guids?: undefined } | { guids: string[] };
 
-type Status = 'loading' | 'ready' | 'loadFailed';
+type Status = 'off' | 'loading' | 'ready' | 'loadFailed';
 
 /** The changes that name one node and can arrive before its `onCreated`. */
 type MetaEvent = Extract<PlacesChangeEvent, { kind: 'tags' | 'keyword' | 'time' | 'added' }>;
@@ -187,9 +190,6 @@ const hasVisit = (visit: BookmarkVisit) => visit.visitCount > 0 || visit.lastVis
 export interface PlacesBookmarksDeps {
   /** The "Saved panels" folder's GUID, or null while there is none. Read for every snapshot. */
   savedPanelsFolderGuid: () => string | null;
-  /** Whether the Bookmarks manager is on, read again when a write that only it sends runs.
-   * Always on when absent. */
-  managerEnabled?: () => boolean;
 }
 
 export class PlacesBookmarksStore {
@@ -198,7 +198,11 @@ export class PlacesBookmarksStore {
   readonly #favicons = new FaviconCache(FAVICON_CACHE_SIZE);
   readonly #listeners = new Set<Listener>();
 
-  #status: Status = 'loading';
+  #status: Status = 'off';
+  /** Started by `init()` and not stopped since. */
+  #active = false;
+  /** Counts starts and stops, so a read or callback begun before one does nothing after it. */
+  #epoch = 0;
   #tags: PlacesTag[] = [];
   #defaultFolderGuid: string = PLACES_ROOTS.toolbar;
   #viewMode: BookmarksViewMode = 'grid';
@@ -252,12 +256,56 @@ export class PlacesBookmarksStore {
 
   // ---- Loading and state ----------------------------------------------------------------
 
-  /** Reads the tree, the tags and the preferences and starts following Places. Resolves when that
-   * has settled and never rejects. When Places cannot be read the store is `loadFailed`; a later
-   * call (or `requestSnapshot`) tries again. A no-op once loaded. */
-  init(): Promise<void> {
-    if (this.#status === 'ready') return Promise.resolve();
-    return this.#reading ?? this.#read(false);
+  /** Starts the store: reads the tree, the tags and the preferences and starts following Places.
+   * `announce` sends the result to the windows as a snapshot (a start at runtime, when documents
+   * are already listening). Resolves when that has settled and never rejects. When Places cannot
+   * be read the store is `loadFailed`; a later call (or `requestSnapshot`) tries again. Joins a
+   * start under way and is a no-op once loaded. */
+  init({ announce = false }: { announce?: boolean } = {}): Promise<void> {
+    if (this.#active && (this.#status !== 'loadFailed' || this.#reading)) {
+      return this.#reading ?? Promise.resolve();
+    }
+    if (!this.#active) {
+      this.#active = true;
+      this.#epoch++;
+      this.#status = 'loading';
+    }
+    return this.#read(announce);
+  }
+
+  /** Whether the store has been started and not stopped: the Bookmarks manager is on. */
+  get active(): boolean {
+    return this.#active;
+  }
+
+  /** Stops following Places and forgets everything read from it; every action is refused until
+   * the next `init()`. A read under way finishes without effect. The view mode, sort and columns
+   * stay (the next start reads them again). A no-op while stopped. */
+  stop(): void {
+    if (!this.#active) return;
+    this.#active = false;
+    this.#epoch++;
+    this.#loads++;
+    this.#status = 'off';
+    this.#reading = null;
+    this.#unlisten();
+    this.#clearQuiet();
+    this.#bulk = false;
+    this.#dropPending();
+    this.#mirror.load([]);
+    this.#tags = [];
+    this.#visits.clear();
+    this.#visitsDuringRead.clear();
+    this.#steps.clear();
+    this.#favicons.clear();
+    this.#created = [];
+    this.#stamps.length = 0;
+    this.#needsRead = false;
+    this.#staleRead = false;
+    this.#undo = NO_UNDO;
+    this.#clipboard = NO_CLIPBOARD;
+    this.#defaultFolderGuid = PLACES_ROOTS.toolbar;
+    this.#showMobileRoot = false;
   }
 
   /** The current state. While the store has not loaded it is `loadFailed` with no data; nothing
@@ -290,17 +338,23 @@ export class PlacesBookmarksStore {
   }
 
   /** For `bookmarks/requestSnapshot`: retries a failed load, then answers with the state. The
-   * default folder is read again, since Firefox's own star panel changes it without an event. */
-  async requestSnapshot(): Promise<BookmarksSnapshot> {
-    if (this.#reading) await this.#reading;
-    else if (this.#status !== 'ready' || this.#needsRead) {
+   * default folder is read again, since Firefox's own star panel changes it without an event.
+   * Null, with nothing read, while the store is off or once it was stopped meanwhile. */
+  async requestSnapshot(): Promise<BookmarksSnapshot | null> {
+    if (this.#reading) await this.#settled();
+    else if (this.#active && (this.#status !== 'ready' || this.#needsRead)) {
       await this.#read(this.#status === 'loadFailed');
     }
     if (this.#status === 'ready') {
       await this.#refreshDefaultFolder();
       await this.#refreshClipboard();
     }
-    return this.snapshot();
+    return this.#active ? this.snapshot() : null;
+  }
+
+  /** Waits until no read is under way: a stop and a start during one leave a newer read. */
+  async #settled(): Promise<void> {
+    while (this.#reading) await this.#reading;
   }
 
   // ---- Actions --------------------------------------------------------------------------
@@ -602,11 +656,12 @@ export class PlacesBookmarksStore {
         else hits.push({ url, dataUrl: cached });
       }
       if (hits.length) reply({ type: 'bookmarks/favicons', entries: hits });
-      for (let from = 0; from < misses.length; from += FAVICON_BATCH) {
+      for (let from = 0; from < misses.length && this.#active; from += FAVICON_BATCH) {
         const entries = await browser.bentoPlaces.getFavicons(
           misses.slice(from, from + FAVICON_BATCH),
           FAVICON_WIDTH,
         );
+        if (!this.#active) return;
         for (const { url, dataUrl } of entries) this.#favicons.set(url, dataUrl);
         reply({ type: 'bookmarks/favicons', entries });
       }
@@ -687,6 +742,7 @@ export class PlacesBookmarksStore {
   }
 
   #setClipboard(next: BookmarksClipboard): void {
+    if (!this.#active) return;
     const current = this.#clipboard;
     if (
       next.canPaste === current.canPaste &&
@@ -799,8 +855,8 @@ export class PlacesBookmarksStore {
   /** Runs a write once the load has settled and the writes before it are done, then reads where
    * the undo stack stands. A write that resolves to the undo step it added (the experiment reads
    * it straight after the transaction) remembers that step under `requestId`; a later read of the
-   * stack could name a step another window added meanwhile. One only the manager sends is refused
-   * when the manager is off by the time it runs. */
+   * stack could name a step another window added meanwhile. One that waited while the store was
+   * stopped is refused (`#whenReady`). */
   #write(
     label: string,
     task: () => Promise<number | ActionNotice | void>,
@@ -808,9 +864,6 @@ export class PlacesBookmarksStore {
   ): Promise<ActionNotice> {
     const run = this.#writes.then(() =>
       this.#whenReady(label, async () => {
-        if (isManagerOnly(`bookmarks/${label}`) && this.#deps.managerEnabled?.() === false) {
-          this.#refuse(label, 'the Bookmarks manager is off');
-        }
         try {
           const result = await task();
           if (typeof result !== 'number') return result;
@@ -840,10 +893,11 @@ export class PlacesBookmarksStore {
   }
 
   /** Runs `task` when the store is loaded and not re-reading the tree; refuses it while the store
-   * is `loadFailed`. Never rejects: resolves to the task's notice, or the failure's. */
+   * is off or `loadFailed`. Never rejects: resolves to the task's notice, or the failure's. */
   async #whenReady(label: string, task: () => Promise<ActionNotice | void>): Promise<ActionNotice> {
-    await this.#reading;
+    await this.#settled();
     try {
+      if (this.#status === 'off') this.#refuse(label, 'the Bookmarks manager is off');
       if (this.#status !== 'ready') this.#refuse(label, 'the bookmarks are not loaded');
       return (await task()) ?? null;
     } catch (err) {
@@ -867,6 +921,7 @@ export class PlacesBookmarksStore {
   }
 
   #announceCreated(created: BookmarksCreated): void {
+    if (!this.#active) return;
     this.#created.push(created);
     this.#scheduleFlush();
   }
@@ -880,7 +935,9 @@ export class PlacesBookmarksStore {
   /** Reads where the shared undo stack stands, and sends `undo` when it changed. Never rejects. */
   async #refreshUndo(): Promise<void> {
     try {
+      if (!this.#active) return;
       const next = await browser.bentoPlaces.getUndoState();
+      if (!this.#active) return;
       const changed = next.canUndo !== this.#undo.canUndo || next.canRedo !== this.#undo.canRedo;
       this.#undo = next;
       if (changed && this.#status === 'ready') {
@@ -895,21 +952,28 @@ export class PlacesBookmarksStore {
   // ---- Reading the tree -----------------------------------------------------------------
 
   /** Reads the whole tree and replaces the mirror; `announce` sends the result to the windows as
-   * a snapshot. Joins a read already under way, which then counts as possibly stale. */
+   * a snapshot. Joins a read already under way, which then counts as possibly stale. Nothing while
+   * the store is off. */
   #read(announce: boolean): Promise<void> {
+    if (!this.#active) return Promise.resolve();
     if (this.#reading) {
       this.#staleRead = true;
       return this.#reading;
     }
     this.#clearQuiet();
     this.#bulk = false;
-    this.#reading = this.#readTree(announce).finally(() => {
-      this.#reading = null;
+    const reading: Promise<void> = this.#readTree(announce).finally(() => {
+      // A stop drops the read; a start after it has its own.
+      if (this.#reading === reading) this.#reading = null;
     });
-    return this.#reading;
+    this.#reading = reading;
+    return reading;
   }
 
+  /** A read begun before a stop (`epoch` is no longer current) leaves the store untouched after
+   * each of its awaits. */
   async #readTree(announce: boolean): Promise<void> {
+    const epoch = this.#epoch;
     const loaded = this.#status === 'ready';
     try {
       // Listen first, so nothing between the read and the first event is missed.
@@ -918,7 +982,9 @@ export class PlacesBookmarksStore {
       // stale, rather than arriving between the last pass and the end of the read and being lost.
       if (!loaded) {
         await this.#loadUi();
+        if (epoch !== this.#epoch) return;
         await this.#refreshClipboard();
+        if (epoch !== this.#epoch) return;
       }
       for (let pass = 1; ; pass++) {
         this.#staleRead = false;
@@ -935,6 +1001,7 @@ export class PlacesBookmarksStore {
           }),
           browser.bentoPlaces.getUndoState().catch(() => NO_UNDO),
         ]);
+        if (epoch !== this.#epoch) return;
         this.#mirror.load(tree.nodes);
         this.#loads++;
         this.#tags = tags;
@@ -963,6 +1030,7 @@ export class PlacesBookmarksStore {
       if (announce) this.#emit({ type: 'bookmarks/snapshot', snapshot: this.snapshot() });
       if (this.#created.length) this.#scheduleFlush();
     } catch (err) {
+      if (epoch !== this.#epoch) return;
       console.error('[bento-tools] PlacesBookmarksStore: reading the bookmarks failed:', err);
       // A failed re-read keeps the last tree; a failed first read leaves nothing to show.
       if (loaded) this.#needsRead = true;
@@ -985,7 +1053,7 @@ export class PlacesBookmarksStore {
   async #refreshDefaultFolder(): Promise<void> {
     try {
       const guid = await browser.bentoPlaces.getDefaultFolder();
-      if (guid === this.#defaultFolderGuid) return;
+      if (!this.#active || guid === this.#defaultFolderGuid) return;
       this.#defaultFolderGuid = guid;
       this.#sendDefaultFolder = true;
       this.#scheduleFlush();
@@ -1004,6 +1072,17 @@ export class PlacesBookmarksStore {
     browser.bookmarks.onChanged.addListener(this.#onChanged);
     browser.bentoPlaces.onChanged.addListener(this.#onPlacesChanged);
     this.#listening = true;
+  }
+
+  /** Removing the last `bentoPlaces.onChanged` listener stops the experiment's Places observers. */
+  #unlisten(): void {
+    if (!this.#listening) return;
+    browser.bookmarks.onCreated.removeListener(this.#onCreated);
+    browser.bookmarks.onRemoved.removeListener(this.#onRemoved);
+    browser.bookmarks.onMoved.removeListener(this.#onMoved);
+    browser.bookmarks.onChanged.removeListener(this.#onChanged);
+    browser.bentoPlaces.onChanged.removeListener(this.#onPlacesChanged);
+    this.#listening = false;
   }
 
   /**
@@ -1288,9 +1367,11 @@ export class PlacesBookmarksStore {
   #faviconChanged(url: string): void {
     if (!this.#favicons.delete(url)) return;
     if (this.#status !== 'ready' || !this.#mirror.hasBookmarkUrl(url)) return;
+    const epoch = this.#epoch;
     browser.bentoPlaces
       .getFavicons([url], FAVICON_WIDTH)
       .then((entries) => {
+        if (epoch !== this.#epoch) return;
         for (const entry of entries) this.#favicons.set(entry.url, entry.dataUrl);
         this.#emit({ type: 'bookmarks/favicons', entries });
       })
@@ -1302,6 +1383,7 @@ export class PlacesBookmarksStore {
   // ---- Deltas ---------------------------------------------------------------------------
 
   #scheduleFlush(): void {
+    if (!this.#active) return;
     this.#flushTimer ??= setTimeout(() => {
       this.#flushTimer = null;
       this.#flush();
@@ -1360,6 +1442,7 @@ export class PlacesBookmarksStore {
   }
 
   #emit(event: BookmarksEvent): void {
+    if (!this.#active) return;
     for (const listener of this.#listeners) listener(event);
   }
 }

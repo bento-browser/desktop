@@ -501,8 +501,9 @@ here; the document's data is Firefox's bookmarks (Places) through `bento-tools`,
   listener however often it is called). A window that finds its key only after the setting was
   off (`retargetLibraryKeyToBookmarksView` waits for `DOMContentLoaded`) leaves it stock. A
   private window never retargets or restores. The command palette hides "Open Bookmarks" for
-  the same setting from its own store, and tools keeps serving the bookmarks, so nothing the
-  user saved is lost or hidden from the data layer.
+  the same setting from its own store. Nothing the user saved is lost: the bookmarks stay in
+  Firefox, and tools stops reading them until the manager is on again
+  ([bookmarks.md](bookmarks.md#turning-the-manager-off)).
 - **Chrome under the view.** The `:root[bento-bookmarks-view]` block in
   `bento-shell-mount.css` (next to the `inDOMFullscreen` rules) hides the shell host,
   splitters, divider, strip container, side-panel host, tabbox, trailer, strip scrollbar, flat

@@ -153,7 +153,7 @@ describe('init and snapshot', () => {
     expect(fake.bentoPlaces.create).not.toHaveBeenCalled();
     expect(fake.bentoPlaces.remove).not.toHaveBeenCalled();
 
-    const snapshot = await store.requestSnapshot();
+    const snapshot = (await store.requestSnapshot())!;
     expect(snapshot.status).toBe('ready');
     expect(snapshot.nodes).toHaveLength(10);
     // The other windows learn of the recovery too.
@@ -843,7 +843,7 @@ describe('writes', () => {
     const { store, deltas, state } = await setup();
     state.defaultFolder = menu; // Firefox's own star panel changed it
 
-    const snapshot = await store.requestSnapshot();
+    const snapshot = (await store.requestSnapshot())!;
 
     expect(snapshot.defaultFolderGuid).toBe(menu);
     expect(await deltas()).toEqual([{ defaultFolderGuid: menu }]);
@@ -965,32 +965,176 @@ describe('undo and redo', () => {
   });
 });
 
-describe('the manager switched off', () => {
-  it('refuses a queued write only the manager sends once the manager is off when it runs', async () => {
+describe('the manager off', () => {
+  const OFF = { failed: true, message: 'the Bookmarks manager is off' };
+  const listenerCounts = (fake: ReturnType<typeof installFakePlaces>) => [
+    fake.bookmarks.onCreated.listenerCount,
+    fake.bookmarks.onRemoved.listenerCount,
+    fake.bookmarks.onMoved.listenerCount,
+    fake.bookmarks.onChanged.listenerCount,
+    fake.placesChanged.listenerCount,
+  ];
+  const pendingTree = (fake: ReturnType<typeof installFakePlaces>) => {
+    let release = () => {};
+    fake.bentoPlaces.getTree.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve({ nodes: sampleTree(), defaultFolderGuid: toolbar, showMobileRoot: false });
+        }),
+    );
+    return () => release();
+  };
+
+  it('reads, listens to and writes nothing before init, and refuses every action', async () => {
     const fake = installFakePlaces();
-    let enabled = true;
-    const store = new PlacesBookmarksStore({
-      savedPanelsFolderGuid: () => null,
-      managerEnabled: () => enabled,
+    const store = new PlacesBookmarksStore({ savedPanelsFolderGuid: () => null });
+
+    expect(store.active).toBe(false);
+    expect(await store.update({ guid: ALPHA, title: 'A' })).toEqual(OFF);
+    expect(await store.open(GAMMA, vi.fn())).toEqual(OFF);
+    expect(await store.requestSnapshot()).toBeNull();
+
+    expect(listenerCounts(fake)).toEqual([0, 0, 0, 0, 0]);
+    expect(fake.bentoPlaces.getTree).not.toHaveBeenCalled();
+    expect(fake.bentoPlaces.canPaste).not.toHaveBeenCalled();
+    expect(fake.bentoPlaces.edit).not.toHaveBeenCalled();
+    expect(browser.storage.local.get).not.toHaveBeenCalled();
+  });
+
+  it('stop removes every listener, drops the mirror and refuses actions, and sends nothing', async () => {
+    const fake = await setup();
+    const { store, events, placesChanged } = fake;
+    await store.requestFavicons(['https://alpha.test/'], vi.fn());
+    expect(listenerCounts(fake)).toEqual([1, 1, 1, 1, 1]);
+
+    store.stop();
+    placesChanged.fire({
+      kind: 'visit',
+      url: 'https://alpha.test/',
+      visitCount: 1,
+      lastVisitDate: 1,
     });
-    await store.init();
+    placesChanged.fire({ kind: 'favicon', url: 'https://alpha.test/' });
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(listenerCounts(fake)).toEqual([0, 0, 0, 0, 0]);
+    expect(store.active).toBe(false);
+    expect(store.snapshot()).toMatchObject({
+      status: 'loadFailed',
+      nodes: [],
+      tags: [],
+      visits: [],
+    });
+    expect(await store.remove({ guids: [ALPHA] })).toEqual(OFF);
+    expect(await store.copy({ guids: [ALPHA] })).toEqual(OFF);
+    expect(fake.bentoPlaces.remove).not.toHaveBeenCalled();
+    expect(fake.bentoPlaces.copy).not.toHaveBeenCalled();
+    expect(events).toEqual([]);
+  });
+
+  it('a start after a stop reads again, follows Places with one set of listeners and announces once', async () => {
+    const fake = await setup();
+    const { store, events } = fake;
+    store.stop();
+    fake.bentoPlaces.getTree.mockClear();
+
+    await store.init({ announce: true });
+    await store.init({ announce: true });
+
+    expect(fake.bentoPlaces.getTree).toHaveBeenCalledTimes(1);
+    expect(listenerCounts(fake)).toEqual([1, 1, 1, 1, 1]);
+    expect(events).toEqual([
+      { type: 'bookmarks/snapshot', snapshot: expect.objectContaining({ status: 'ready' }) },
+    ]);
+    expect(store.snapshot().nodes).toHaveLength(10);
+  });
+
+  it('a stop during the first read leaves the store off, with nothing sent or listened to', async () => {
+    const fake = installFakePlaces();
+    const release = pendingTree(fake);
+    const store = new PlacesBookmarksStore({ savedPanelsFolderGuid: () => null });
+    const events: BookmarksEvent[] = [];
+    store.onEvent((event) => events.push(event));
+    const first = store.init({ announce: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.bentoPlaces.getTree).toHaveBeenCalledTimes(1);
+    const update = store.update({ guid: ALPHA, title: 'A' });
+
+    store.stop();
+    release();
+    await first;
+
+    expect(await update).toEqual(OFF);
+    expect(store.snapshot().status).toBe('loadFailed');
+    expect(store.active).toBe(false);
+    expect(listenerCounts(fake)).toEqual([0, 0, 0, 0, 0]);
+    expect(events).toEqual([]);
+    expect(fake.bentoPlaces.edit).not.toHaveBeenCalled();
+  });
+
+  it('on, off and on again during the first read ends ready once, with one set of listeners', async () => {
+    const fake = installFakePlaces();
+    const release = pendingTree(fake);
+    const store = new PlacesBookmarksStore({ savedPanelsFolderGuid: () => null });
+    const events: BookmarksEvent[] = [];
+    store.onEvent((event) => events.push(event));
+    const first = store.init({ announce: true });
+    await vi.advanceTimersByTimeAsync(0);
+
+    store.stop();
+    const second = store.init({ announce: true });
+    // A request made meanwhile waits for the newer read, not the stale one.
+    const requested = store.requestSnapshot();
+    await second;
+    release();
+    await first;
+
+    expect((await requested)?.status).toBe('ready');
+    expect(store.snapshot().status).toBe('ready');
+    expect(listenerCounts(fake)).toEqual([1, 1, 1, 1, 1]);
+    expect(events.filter((event) => event.type === 'bookmarks/snapshot')).toHaveLength(1);
+    expect(fake.bentoPlaces.getTree).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses a write queued behind a running one at a stop, and the running one sends nothing', async () => {
+    const { store, bentoPlaces, events, deltas } = await setup();
     let finishCreate = () => {};
-    fake.bentoPlaces.create.mockImplementationOnce(
+    bentoPlaces.create.mockImplementationOnce(
       () => new Promise<string>((resolve) => (finishCreate = () => resolve('inserted____'))),
     );
-    const create = store.create({ parentGuid: toolbar, nodeType: 'folder', title: 'F' });
-    const tag = store.tag({ urls: ['https://alpha.test/'], tags: ['x'] });
+    const create = store.create({
+      requestId: 'request00001',
+      parentGuid: toolbar,
+      nodeType: 'folder',
+      title: 'F',
+    });
     const update = store.update({ guid: ALPHA, title: 'A' });
     await vi.advanceTimersByTimeAsync(0);
-    enabled = false;
+
+    store.stop();
     finishCreate();
 
     expect(await create).toBeNull();
-    expect(await tag).toEqual({ failed: true, message: 'the Bookmarks manager is off' });
-    // What the popup and the menus send still runs.
-    expect(await update).toBeNull();
-    expect(fake.bentoPlaces.tag).not.toHaveBeenCalled();
-    expect(fake.bentoPlaces.edit).toHaveBeenCalledTimes(1);
+    expect(await update).toEqual(OFF);
+    expect(bentoPlaces.edit).not.toHaveBeenCalled();
+    expect(await deltas()).toEqual([]);
+    expect(events).toEqual([]);
+    // Nor once the manager is on again.
+    await store.init();
+    expect(await deltas()).toEqual([]);
+  });
+
+  it('does not read again when a quiet timer armed before the stop fires', async () => {
+    const { store, bentoPlaces, placesChanged, events } = await setup();
+    placesChanged.fire({ kind: 'restore', phase: 'begin' });
+    bentoPlaces.getTree.mockClear();
+
+    store.stop();
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(bentoPlaces.getTree).not.toHaveBeenCalled();
+    expect(events).toEqual([]);
   });
 });
 

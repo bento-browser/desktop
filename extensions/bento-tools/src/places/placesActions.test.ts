@@ -14,7 +14,8 @@ const PRIVATE_TAB = 900;
 async function setup(sourceWindowId: number, nodes = sampleTree(), bookmarksEnabled = true) {
   const fake = installFakePlaces({ nodes, tags: [] });
   const bookmarks = new PlacesBookmarksStore({ savedPanelsFolderGuid: () => null });
-  await bookmarks.init();
+  // background.ts starts the store only while the manager is on.
+  if (bookmarksEnabled) await bookmarks.init();
 
   // Panels as PanelStore keeps them: insertAt puts a tab at an index among the root nodes.
   const roots: number[] = [];
@@ -251,11 +252,33 @@ describe('a regular window', () => {
     ]);
   });
 
-  it('refuses the clipboard and file actions while the manager is off, answering a file as failed', async () => {
+  it('refuses every action while the manager is off, without touching Places', async () => {
     const { ctx, sendAudience, bentoPlaces } = await setup(REGULAR_WINDOW, sampleTree(), false);
 
-    handle({ type: 'bookmarks/copy', guids: [GAMMA] }, ctx);
-    handle({ type: 'bookmarks/paste', parentGuid: DESIGN, index: null }, ctx);
+    const unanswered: Action[] = [
+      { type: 'bookmarks/requestSnapshot' },
+      { type: 'bookmarks/clipboard/refresh' },
+      { type: 'bookmarks/favicons/request', urls: ['https://alpha.test/'] },
+    ];
+    const noticed: Action[] = [
+      {
+        type: 'bookmarks/create',
+        parentGuid: DESIGN,
+        nodeType: 'bookmark',
+        url: 'https://x.test/',
+      },
+      { type: 'bookmarks/update', guid: GAMMA, title: 'G' },
+      { type: 'bookmarks/remove', guids: [GAMMA] },
+      { type: 'bookmarks/setDefaultFolder', guid: DESIGN },
+      { type: 'bookmarks/open', guid: GAMMA, where: 'tab' },
+      { type: 'bookmarks/prepareOpen', requestId: 'request00005', parentGuid: DESIGN },
+      { type: 'bookmarks/copy', guids: [GAMMA] },
+      { type: 'bookmarks/paste', parentGuid: DESIGN, index: null },
+      { type: 'bookmarks/undo' },
+      { type: 'bookmarks/setViewMode', mode: 'list' },
+      { type: 'bookmarks/importFromBrowser' },
+    ];
+    for (const action of [...unanswered, ...noticed]) handle(action as never, ctx);
     handle(
       {
         type: 'bookmarks/restoreBackup',
@@ -265,46 +288,27 @@ describe('a regular window', () => {
       },
       ctx,
     );
-    handle({ type: 'bookmarks/importFromBrowser' }, ctx);
-    // A late undo, redo or rename from a manager that was just turned off.
-    handle({ type: 'bookmarks/undo' }, ctx);
-    handle({ type: 'bookmarks/redo' }, ctx);
-    handle({ type: 'bookmarks/renameTag', from: 'work', to: 'job' }, ctx);
-    handle({ type: 'bookmarks/setKeyword', url: 'https://gamma.test/', keyword: 'g' }, ctx);
-    // The other actions stay open to the popup and the menus.
-    handle({ type: 'bookmarks/remove', guids: [GAMMA] }, ctx);
-    await vi.waitFor(() => expect(bentoPlaces.remove).toHaveBeenCalledTimes(1));
+    handle({ type: 'bookmarks/exportHtml', requestId: 'request00006' }, ctx);
+    await new Promise((resolve) => setTimeout(resolve, 5));
 
-    expect(bentoPlaces.copy).not.toHaveBeenCalled();
-    expect(bentoPlaces.paste).not.toHaveBeenCalled();
-    expect(bentoPlaces.restore).not.toHaveBeenCalled();
-    expect(bentoPlaces.openMigrationWizard).not.toHaveBeenCalled();
-    expect(bentoPlaces.undo).not.toHaveBeenCalled();
-    expect(bentoPlaces.redo).not.toHaveBeenCalled();
-    expect(bentoPlaces.renameTag).not.toHaveBeenCalled();
-    expect(bentoPlaces.setKeyword).not.toHaveBeenCalled();
-    const off = (action: string) => [
+    for (const method of Object.values(bentoPlaces)) {
+      if (vi.isMockFunction(method)) expect(method).not.toHaveBeenCalled();
+    }
+    expect(browser.storage.local.set).not.toHaveBeenCalled();
+    const failedFile = (requestId: string, operation: string) => [
       'regular',
-      {
-        type: 'bookmarks/notice',
-        notice: { action, failed: true, message: 'the Bookmarks manager is off' },
-      },
+      { type: 'bookmarks/fileResult', result: { requestId, operation, outcome: 'failed' } },
     ];
     expect(sendAudience.mock.calls).toEqual([
-      off('bookmarks/copy'),
-      off('bookmarks/paste'),
-      [
+      ...noticed.map(({ type }) => [
         'regular',
         {
-          type: 'bookmarks/fileResult',
-          result: { requestId: 'request00003', operation: 'restoreBackup', outcome: 'failed' },
+          type: 'bookmarks/notice',
+          notice: { action: type, failed: true, message: 'the Bookmarks manager is off' },
         },
-      ],
-      off('bookmarks/importFromBrowser'),
-      off('bookmarks/undo'),
-      off('bookmarks/redo'),
-      off('bookmarks/renameTag'),
-      off('bookmarks/setKeyword'),
+      ]),
+      failedFile('request00003', 'restoreBackup'),
+      failedFile('request00006', 'exportHtml'),
     ]);
   });
 

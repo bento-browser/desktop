@@ -243,8 +243,9 @@ private windows cannot use that channel; see
 The Bookmarks document is not one of the 12 and takes no part in the boot replay: it calls
 `initToolsPort` (a 13th document on the bus) but needs only one snapshot, so it sends
 `bookmarks/requestSnapshot` when its port is ready and on every show instead of waiting for
-`tools/booted`. Tools sends `bookmarks/snapshot` to regular windows only: on connect, on
-`bookmarks/requestSnapshot` and after a burst or restore reload. Every other change goes out as a
+`tools/booted`, both only while the Bookmarks manager is on. Tools sends `bookmarks/snapshot` to
+regular windows only, and only while the manager is on: on connect, on `bookmarks/requestSnapshot`,
+when the manager is turned on and after a burst or restore reload. Every other change goes out as a
 `bookmarks/changed` delta, and favicons as `bookmarks/favicons`. Only the documents that mirror the
 `bookmarks` family (below) apply them to their copy of `state/bookmarks.ts`, which the sidebar star,
 the toolbar, the popover and the Bookmarks view read. See [bookmarks.md](bookmarks.md).

@@ -33,10 +33,12 @@ surface the experiment depends on is logged in
   The default save folder is the Firefox pref `browser.bookmarks.defaultLocation`.
 - **Manual verification surface.** A built app with the manager on, a Library window beside the Bento
   window, and the Browser Toolbox for the experiment ([Manual verification](#manual-verification)).
-- **Snapshot and deltas.** Tools sends `bookmarks/snapshot` to the documents of regular windows on
-  shell connect, on `bookmarks/requestSnapshot` and after a full reload, and `bookmarks/changed`
-  deltas after every change in between. Every document that reads bookmarks sends
-  `requestSnapshot` once when its port is ready; the view also sends it on every
+- **Snapshot and deltas.** While the manager is on, tools sends `bookmarks/snapshot` to the
+  documents of regular windows on shell connect, on `bookmarks/requestSnapshot`, when the manager is
+  turned on and after a full reload, and `bookmarks/changed` deltas after every change in between;
+  while it is off it sends none ([Turning the manager off](#turning-the-manager-off)). Every
+  document that reads bookmarks sends `requestSnapshot` once when its port is ready and the manager
+  is on, and again when the manager is turned on; the view also sends it on every
   `bento-bookmarks-show`, because it may have missed changes while hidden and because the request
   re-reads the default folder ([Deltas and bursts](#deltas-and-bursts)).
   `bridge/useToolsPort.ts` routes the five events (`bookmarks/snapshot`, `bookmarks/changed`,
@@ -231,7 +233,11 @@ removal after the keywords changed, never gets an older removal's keywords back.
 tree; `placesActions.ts` routes the `bookmarks/*` actions after the protocol handler's
 private-window check; `FaviconCache.ts` and `urls.ts` are small helpers.
 
-- **Load and status.** The store starts `loading`. `init()` starts listening first, then reads
+- **Load and status.** The store starts `off` and stays so while the manager is off.
+  `background.ts` starts it (`init()`, through `places/followBookmarksSetting.ts`) only after
+  `settings.init()` has resolved and only when `bookmarksEnabled` is on, and starts and stops it as
+  the setting changes ([Turning the manager on](#turning-the-manager-on)). A start is `loading`
+  until it settles. `init()` starts listening first, then reads
   `getTree()`, `fetchTags()`, `getVisits(null)` and `getUndoState()` together and the view mode and
   sort from storage, and settles as `ready` or `loadFailed`. It never rejects; a failed visits or
   undo read is logged and leaves them empty, only the tree and tags fail the load. Events that
@@ -840,7 +846,11 @@ toolbar strip, [below](#saving-pages-and-the-bookmarks-toolbar)).
    a stored patch and a backup file. A backup exports it with the other overrides only when it is
    on, an import applies it with the rest of the settings, and Reset Bento returns it to off. When
    it changes, `background.ts` re-sends `panels/sync` for every shown workspace, like the other
-   chrome-bound settings.
+   chrome-bound settings. The store follows it (`places/followBookmarksSetting.ts`, registered once
+   the settings have loaded): on at boot starts it before the shell snapshots go out; turning it on
+   at runtime starts it with `init({ announce: true })`, which reads Places and sends one
+   `bookmarks/snapshot` to the regular documents, and the documents ask for one as well once their
+   settings say on. No restart is needed.
 2. **Shell.** `useSettingsStore` mirrors it. `forwardPanelsToChrome` (`bridge/useToolsPort.ts`) adds
    `bookmarksEnabled` to the `BENTO_PANELS` payload. The command palette reads the store and
    leaves `nav:bookmarks` out unless it is `true`; a missing snapshot counts as off
@@ -861,17 +871,38 @@ The three fallbacks (`useBookmarkManager.ts`, `CommandPalette.tsx`, the mount sc
 
 ### Turning the manager off
 
-The documents do not react: chrome never shows the view while the manager is off, and the mirror
-keeps receiving events, so turning the manager on again shows the same bookmarks. `bookmarks/*`
-actions are still served (a window that has the view open for the instant before chrome hears of the
-change can still save), except the manager's own (`MANAGER_ONLY` in `placesActions.ts`): `tag`,
-`untag`, `renameTag`, `setKeyword`, `sortByName`, `undo`, `redo`, `saveTabs`, the layout actions,
-copy, cut, paste, `clipboard/refresh` and the Import and Backup actions are refused (logged; a file
-action answers `failed`, any other a `bookmarks/notice`), so a late Undo or rename from a view that
-was just turned off changes nothing. The store checks again when a queued write of those runs
-(`managerEnabled` in its deps), so one that arrived before the switch and waited behind other writes
-is refused too. Nothing is deleted in either direction, and the Library, History and
-Downloads are unaffected.
+Off means Bento does no bookmark-manager work. The follower in `background.ts` calls the store's
+`stop()` synchronously inside the settings broadcast, before the per-port listeners send
+`settings/changed`. `stop()`:
+
+- removes the four `browser.bookmarks` listeners and `bentoPlaces.onChanged`; the last listener
+  gone runs the experiment's `stopWatching`, so the Places observers (page visits included), the
+  restore observers and the Mobile pref observer go away;
+- clears the quiet and flush timers and the held events, and empties the mirror, tags, visits,
+  favicons, remembered undo steps, `created`, the undo state and the clipboard state;
+- sets the status `off` and counts a new epoch and load, so a read, favicon, visit or URL lookup
+  that was under way finishes without touching the store or sending anything.
+
+While off, `placesActions.ts` refuses every `bookmarks/*` action before it reaches the store (the
+store's `active` is the gate): a file action answers `bookmarks/fileResult` with `failed`;
+`requestSnapshot`, `clipboard/refresh` and `favicons/request` get no answer (an empty snapshot would
+show the view as failed); every other action answers a `bookmarks/notice` "the Bookmarks manager is
+off". A write that was queued at the switch is refused by the store with the same notice; one
+already inside Places completes but sends nothing. The connect snapshot is not sent, and the
+experiment's parent script is never loaded in a session where the manager stays off (it has no
+`startup` event). The only bookmark work left at startup is the removal of the prototype's
+`bento.bookmarks.v1` key.
+
+The shell drops its copy too: `bridge/useToolsPort.ts` resets `state/bookmarks.ts` when a settings
+event says off and drops any `bookmarks` family event while its settings say off, so the view and
+popover documents that stay loaded after Off hold nothing. `useRequestBookmarksSnapshot` and the
+view ask for a snapshot only while `useBookmarkManagerOn`.
+
+Not the manager, and unchanged while off: the address row star (chrome's `PlacesUtils` lookup and
+toggle), the panel header star, `Cmd/Ctrl+D` and the page menus (Firefox's star panel), the Library,
+Firefox's bookmarks toolbar, the saved panels (`SavedPanelsStore`) and the address bar's bookmark
+results (`AddressSearch`). None of them reads the manager's store. Nothing is deleted in either
+direction, and History and Downloads are unaffected.
 
 ## Saving pages and the bookmarks toolbar
 
@@ -1513,3 +1544,19 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
   fallback that still says `true` shows the manager before the first `BENTO_PANELS` arrives.
 - The setting is stored only while on (sparse overrides) and a backup exports it only while on, so an
   absent key means off.
+- Off must do no manager work ([Turning the manager off](#turning-the-manager-off)). Until this was
+  fixed, tools read the whole tree, added the Places observers (forwarding every page visit) and
+  probed the clipboard at every start, and the sidebar of every window asked for a snapshot, even
+  with the manager off. Never start `PlacesBookmarksStore` before `settings.init()` has resolved or
+  while the setting is off (start it only through `followBookmarksSetting`), never send
+  `bookmarks/snapshot` while `bookmarks.active` is false, and never request one from a shell
+  document without `useBookmarkManagerOn`.
+- A stop can land while a read is under way, and a start right after it. `stop()` drops `#reading`
+  and bumps the epoch; `#readTree` checks the epoch after every await before it writes anything, the
+  `finally` clears `#reading` only when it is still its own, and waiters loop on `#reading`
+  (`#settled`), so a stale read never sets `ready`, emits or re-adds listeners. Timers and callbacks
+  check `#active` or the epoch for the same reason.
+- `followBookmarksSetting` runs inside `SettingsStore`'s broadcast: it catches its own errors, since a
+  throw would keep the later listeners (the `settings/changed` senders) from the change.
+- A document that mirrors the `bookmarks` family must also mirror `settings`: `useToolsPort` drops
+  bookmarks events while its settings say off.

@@ -3,11 +3,12 @@
 // writes to Places, and the bridge hands the answers to the setters below: `apply` for a full
 // `bookmarks/snapshot`, `applyChange` for a live `bookmarks/changed` delta, `applyFavicons` for
 // `bookmarks/favicons`, `applyOpenPrepared` for `bookmarks/openPrepared`, `applyFileResult` for
-// `bookmarks/fileResult`, `applyNotice` for `bookmarks/notice`. There is no other setter
-// on purpose. A direct edit here would put the view ahead of what Firefox stores.
+// `bookmarks/fileResult`, `applyNotice` for `bookmarks/notice`, and `reset` when the Bookmarks
+// manager is off (tools has dropped its mirror too). There is no other setter on purpose. A direct
+// edit here would put the view ahead of what Firefox stores.
 //
-// The snapshot is null until the first one arrives. Tools sends it to the documents of regular
-// windows only, so a private window's mirror stays null.
+// The snapshot is null until the first one arrives, and again after `reset`. Tools sends it to the
+// documents of regular windows only, so a private window's mirror stays null.
 //
 // `nodes`, `children`, `byUrl`, `tags`, `visits` and `created` are the data; `snapshot` carries the
 // rest (`status`, `roots`, `defaultFolderGuid`, `savedPanelsFolderGuid`, `viewMode`, `listColumns`, `sort`,
@@ -72,6 +73,8 @@ interface BookmarksState extends BookmarksData {
   applyOpenPrepared: (prepared: BookmarksOpenPrepared) => void;
   applyFileResult: (result: BookmarksFileResult) => void;
   applyNotice: (notice: BookmarksNotice) => void;
+  /** Back to the state before the first snapshot; nothing to do when it is there already. */
+  reset: () => void;
 }
 
 /**
@@ -244,7 +247,11 @@ function withCreated(
   return created;
 }
 
-export const useBookmarksStore = create<BookmarksState>((set) => ({
+/** The store without its setters. */
+type MirrorData = Omit<BookmarksState, `apply${string}` | 'reset'>;
+
+/** The mirror before the first snapshot. */
+const initialData = (): MirrorData => ({
   snapshot: null,
   ...EMPTY,
   created: new Map(),
@@ -255,6 +262,23 @@ export const useBookmarksStore = create<BookmarksState>((set) => ({
   fileResult: null,
   notice: null,
   pasteInvalid: null,
+});
+
+const isInitial = (state: BookmarksState) =>
+  state.snapshot === null &&
+  state.nodes.size === 0 &&
+  state.created.size === 0 &&
+  state.tags.length === 0 &&
+  state.visits.size === 0 &&
+  state.favicons.size === 0 &&
+  state.openPrepared === null &&
+  state.fileResult === null &&
+  state.notice === null &&
+  state.pasteInvalid === null;
+
+export const useBookmarksStore = create<BookmarksState>((set) => ({
+  ...initialData(),
+  reset: () => set((state) => (isInitial(state) ? state : initialData())),
   apply: (snapshot) =>
     set({
       snapshot,

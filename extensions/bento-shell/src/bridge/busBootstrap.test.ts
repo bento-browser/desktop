@@ -15,6 +15,7 @@ import type { Action, BentoSettings, Event } from '@shared/protocol';
 import type { AudienceEvent } from '@shared/audience-event';
 import { installFakeChromeTitle } from './fakeChromeTitle';
 import type { ToolsFamily } from './useToolsPort';
+import { SAMPLE_SNAPSHOT } from '../state/__fixtures__/bookmarks';
 
 function audienceEvent(audience: AudienceEvent['audience'], event: Event): AudienceEvent {
   return { type: 'audience/event', audience, event };
@@ -323,6 +324,7 @@ async function joinDocument({
   const { useSettingsStore } = await import('../state/settings');
   const { useWorkspacesStore, selectActiveIdForWindow } = await import('../state/workspaces');
   const { useDuplicatesViewStore } = await import('../state/duplicatesView');
+  const { useBookmarksStore } = await import('../state/bookmarks');
   const applied = { panels: 0 };
   usePanelsStore.subscribe(() => (applied.panels += 1));
   initToolsPort({ families: families ?? TOOLS_FAMILIES });
@@ -337,6 +339,7 @@ async function joinDocument({
     useWorkspacesStore,
     selectActiveIdForWindow,
     useDuplicatesViewStore,
+    useBookmarksStore,
     applied,
   };
 }
@@ -1130,6 +1133,39 @@ describe('shell bus bootstrap', () => {
       const joiner = await joinDocument();
 
       expect([...joiner.usePanelsStore.getState().byWorkspace.keys()]).toEqual(['ws-1']);
+    });
+  });
+
+  describe('the Bookmarks manager switch', () => {
+    const BOOKMARKS_SNAPSHOT: Event = { type: 'bookmarks/snapshot', snapshot: SAMPLE_SNAPSHOT };
+    const withBookmarks = (bookmarksEnabled: boolean) =>
+      ({ ...tools.savedSettings(), bookmarksEnabled }) as BentoSettings;
+
+    it('drops bookmarks events while the settings say off', async () => {
+      tools.setSettings(withBookmarks(false));
+      tools.boot();
+      const sidebar = await joinDocument({ sidebarWindowId: 1 });
+
+      tools.emit(BOOKMARKS_SNAPSHOT);
+      tools.emit({ type: 'bookmarks/changed', change: { viewMode: 'list' } });
+
+      expect(sidebar.useBookmarksStore.getState().snapshot).toBeNull();
+      // Tools never asks a document for one either.
+      expect(tools.requests).not.toContain('bookmarks/requestSnapshot');
+    });
+
+    it('mirrors the bookmarks while on and drops the copy when the setting goes off', async () => {
+      tools.setSettings(withBookmarks(true));
+      tools.boot();
+      const sidebar = await joinDocument({ sidebarWindowId: 1 });
+      tools.emit(BOOKMARKS_SNAPSHOT);
+      expect(sidebar.useBookmarksStore.getState().snapshot).not.toBeNull();
+
+      tools.emit({ type: 'settings/changed', settings: withBookmarks(false) });
+      tools.emit({ type: 'bookmarks/changed', change: { viewMode: 'list' } });
+
+      expect(sidebar.useBookmarksStore.getState().snapshot).toBeNull();
+      expect(sidebar.useBookmarksStore.getState().nodes.size).toBe(0);
     });
   });
 

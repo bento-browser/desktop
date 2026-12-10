@@ -28,4 +28,8 @@ export class FaviconCache {
   delete(url: string): boolean {
     return this.#entries.delete(url);
   }
+
+  clear(): void {
+    this.#entries.clear();
+  }
 }

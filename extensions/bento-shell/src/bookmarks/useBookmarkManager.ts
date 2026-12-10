@@ -18,20 +18,21 @@ export function useBookmarkManagerOn(): boolean {
   return !isPrivate && enabled;
 }
 
-/** A document that mounts after boot asks tools for the snapshot once the bus has answered; one
- * that joins a booting tools is sent it. A private window never gets one. */
+/** A document that mounts after boot asks tools for the snapshot once the bus has answered and
+ * the manager is on, and again when the manager is turned on; one that joins a booting tools is
+ * sent it. A private window, or the manager off, never asks: tools reads nothing while it is off. */
 export function useRequestBookmarksSnapshot(): void {
   const ready = useToolsReady();
-  const isPrivate = usePrivateWindow();
+  const on = useBookmarkManagerOn();
   useEffect(() => {
-    if (ready && !isPrivate) dispatch({ type: 'bookmarks/requestSnapshot' });
-  }, [ready, isPrivate]);
+    if (ready && on) dispatch({ type: 'bookmarks/requestSnapshot' });
+  }, [ready, on]);
 }
 
 /**
  * The bookmarks mirror's snapshot (status, roots, default folder, view mode, and the nodes as they
- * are now). Null until the first one, and always in a private window, which tools never sends it
- * to. Read the tree through the selectors of `state/bookmarks`.
+ * are now). Null until the first one, while the manager is off, and always in a private window,
+ * which tools never sends it to. Read the tree through the selectors of `state/bookmarks`.
  */
 export function useBookmarksSnapshot(): BookmarksSnapshot | null {
   useRequestBookmarksSnapshot();

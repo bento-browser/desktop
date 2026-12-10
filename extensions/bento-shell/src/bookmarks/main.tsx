@@ -27,6 +27,7 @@ import { useBookmarksStore } from '../state/bookmarks';
 import { usePrivateWindow } from '../state/privateWindow';
 import { useActiveWorkspaceIdForWindow } from '../state/workspaces';
 import { closeBookmarksView } from './titles';
+import { useBookmarkManagerOn } from './useBookmarkManager';
 import { useOpenTabs } from './useOpenTabs';
 import { useVisibilityTokens } from './visibility';
 
@@ -40,6 +41,8 @@ function BookmarksApp() {
   useFirefoxTheme({ preferStoredSystemResolution: true });
   useWorkspaceTheme();
   const isPrivate = usePrivateWindow();
+  // False in a private window. The document stays loaded after the manager is turned off.
+  const on = useBookmarkManagerOn();
   const mirror = useBookmarksStore();
   const ready = useToolsReady();
   const windowId = useCurrentWindowId();
@@ -47,15 +50,15 @@ function BookmarksApp() {
   const openTabs = useOpenTabs(workspaceId, windowId);
   const { openToken, focusOnOpen, hideToken } = useVisibilityTokens(
     useCallback(() => {
-      if (!isPrivate) requestSnapshot();
-    }, [isPrivate]),
+      if (on) requestSnapshot();
+    }, [on]),
   );
 
   // Tools sends the snapshot to a document that connects while it is booting; one that joins a
-  // running tools asks for it once the bus has answered.
+  // running tools asks for it once the bus has answered, and again when the manager is turned on.
   useEffect(() => {
-    if (ready && !isPrivate) requestSnapshot();
-  }, [ready, isPrivate]);
+    if (ready && on) requestSnapshot();
+  }, [ready, on]);
 
   // After the effects that subscribe: chrome reveals the view, and sends its show, on this.
   useOverlayReadySignal('bookmarks');

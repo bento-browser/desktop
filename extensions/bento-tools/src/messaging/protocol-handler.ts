@@ -2268,7 +2268,6 @@ export function handle(wireAction: WireAction, ctx: HandlerContext): void {
   if (isBookmarksAction(action)) {
     handleBookmarksAction(action, {
       bookmarks: ctx.bookmarks,
-      managerEnabled: () => ctx.settings.snapshot().bookmarksEnabled === true,
       windowId: typeof ctx.sourceWindowId === 'number' ? ctx.sourceWindowId : null,
       reply: (event) => replyToSource(ctx, event),
       // The same paths the address bar and the saved-panel favicons use.

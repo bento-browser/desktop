@@ -3059,8 +3059,9 @@
 
   // The Bookmarks manager turned on or off in Settings (BENTO_PANELS, handlePanelsTitle). Off closes
   // a view that is open or waiting for its document, as a usual close does, and gives the Library its
-  // key back; showBookmarksView refuses from then on. On points the key at the view again. Stored
-  // bookmarks are not touched: bento-tools keeps serving them.
+  // key back; showBookmarksView refuses from then on. On points the key at the view again. Firefox's
+  // bookmarks are not touched either way; while off, bento-tools stops following Places and refuses
+  // every bookmarks/* action, and the star, Cmd/Ctrl+D and the Library are Firefox's own.
   function applyChromeBookmarksEnabled(enabled) {
     // The toolbar follows the payload, not a change: the first one confirms the default.
     applyBookmarksToolbar(enabled);

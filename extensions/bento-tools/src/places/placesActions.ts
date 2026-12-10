@@ -1,10 +1,10 @@
 // Routes the `bookmarks/` shell actions to PlacesBookmarksStore. The protocol handler calls this
 // after its private-window check, so nothing here runs for a private window. The wire validator
-// has already checked every field. What only the Bookmarks manager sends (its edits beyond the
-// star panel's, undo and redo, its clipboard, layout and file actions) is refused while the
-// manager is off, also when it arrives late (a refused file action answers `failed`); the store
-// checks again when a queued write runs. What an action has to say (it failed, was refused, or
-// did less than asked) goes back to the window that sent it as `bookmarks/notice`.
+// has already checked every field. While the Bookmarks manager is off (the store is stopped) every
+// action is refused here and Places is not touched: a file action answers `failed`, a snapshot,
+// clipboard or favicon request gets no answer, and any other a `bookmarks/notice`; the store
+// refuses again a write that waited across the switch. What an action has to say (it failed, was
+// refused, or did less than asked) goes back to the window that sent it as `bookmarks/notice`.
 import type { Action, BookmarksFileOperation, BookmarksOpenTarget, Event } from '@shared/protocol';
 import type {
   ActionNotice,
@@ -18,38 +18,6 @@ export type BookmarksAction = Extract<Action, { type: `bookmarks/${string}` }>;
 
 export function isBookmarksAction(action: Action): action is BookmarksAction {
   return action.type.startsWith('bookmarks/');
-}
-
-/** The actions only the Bookmarks manager sends. The star panel, the toolbar and its menus send
- * the others (create, update, move, remove, setTags, setDefaultFolder, opening, favicons). */
-const MANAGER_ONLY: ReadonlySet<BookmarksAction['type']> = new Set<BookmarksAction['type']>([
-  'bookmarks/tag',
-  'bookmarks/untag',
-  'bookmarks/renameTag',
-  'bookmarks/setKeyword',
-  'bookmarks/sortByName',
-  'bookmarks/undo',
-  'bookmarks/redo',
-  'bookmarks/saveTabs',
-  'bookmarks/setViewMode',
-  'bookmarks/setListColumns',
-  'bookmarks/setSort',
-  'bookmarks/copy',
-  'bookmarks/cut',
-  'bookmarks/paste',
-  'bookmarks/clipboard/refresh',
-  'bookmarks/exportHtml',
-  'bookmarks/importHtml',
-  'bookmarks/backup',
-  'bookmarks/chooseRestoreFile',
-  'bookmarks/restoreBackup',
-  'bookmarks/listBackups',
-  'bookmarks/importFromBrowser',
-]);
-
-/** Whether only the Bookmarks manager sends `type`. */
-export function isManagerOnly(type: string): boolean {
-  return MANAGER_ONLY.has(type as BookmarksAction['type']);
 }
 
 /** What a file action is answered under, or null for any other action. */
@@ -75,9 +43,9 @@ function fileRequest(
 }
 
 export interface BookmarksActionContext {
+  /** Its `active` is whether the Bookmarks manager is on: background.ts starts and stops the store
+   * with the setting. */
   bookmarks: PlacesBookmarksStore;
-  /** Whether the Bookmarks manager is on (Settings). */
-  managerEnabled: () => boolean;
   /** The window that sent the action, which its file dialog belongs to; null when unknown. */
   windowId: number | null;
   /** Sends an event to the window that asked, in its audience. */
@@ -112,6 +80,12 @@ function sinkFor(
   }
 }
 
+/** Requests refused while the manager is off with no answer: their senders are gone by then, and
+ * a snapshot would show the view as failed. */
+const UNANSWERED_WHILE_OFF: ReadonlySet<BookmarksAction['type']> = new Set<BookmarksAction['type']>(
+  ['bookmarks/requestSnapshot', 'bookmarks/clipboard/refresh', 'bookmarks/favicons/request'],
+);
+
 const sourceOf = (action: { parentGuid?: string; guids?: string[] }): OpenSource =>
   action.guids ? { guids: action.guids } : { parentGuid: action.parentGuid! };
 
@@ -121,20 +95,21 @@ export function handleBookmarksAction(action: BookmarksAction, ctx: BookmarksAct
   const tell = (notice: ActionNotice) => {
     if (notice) reply({ type: 'bookmarks/notice', notice: { action: action.type, ...notice } });
   };
-  if (MANAGER_ONLY.has(action.type) && !ctx.managerEnabled()) {
+  if (!bookmarks.active) {
     console.warn('[bento-tools] bookmarks: refused while the manager is off:', action.type);
     const file = fileRequest(action);
     if (file) fileReply({ ...file, outcome: 'failed' });
-    else if (action.type !== 'bookmarks/clipboard/refresh') {
+    else if (!UNANSWERED_WHILE_OFF.has(action.type)) {
       tell({ failed: true, message: 'the Bookmarks manager is off' });
     }
     return;
   }
   switch (action.type) {
     case 'bookmarks/requestSnapshot':
+      // Null when the manager was turned off meanwhile: an empty snapshot would read as a failure.
       void bookmarks
         .requestSnapshot()
-        .then((snapshot) => reply({ type: 'bookmarks/snapshot', snapshot }));
+        .then((snapshot) => snapshot && reply({ type: 'bookmarks/snapshot', snapshot }));
       return;
     case 'bookmarks/create':
       void bookmarks.create(action).then(tell);

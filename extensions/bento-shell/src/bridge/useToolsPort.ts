@@ -402,6 +402,9 @@ function forwardPendingPanelsToChrome(): void {
   if (pending) forwardPanelsToChrome(pending);
 }
 
+/** Whether the Bookmarks manager is on, as this document's settings mirror has it. */
+const bookmarksEnabled = () => useSettingsStore.getState().current?.bookmarksEnabled === true;
+
 function ensureConnection(): void {
   if (state.bus) return;
   if (typeof BroadcastChannel === 'undefined') {
@@ -427,6 +430,10 @@ function ensureConnection(): void {
     const event = data.event as Event;
     const family = FAMILY_BY_EVENT[event.type];
     if (family && !state.families?.has(family)) return;
+    // Tools sends none while the Bookmarks manager is off; one racing the switch is stale. Tools
+    // sends the settings before the first bookmarks snapshot, so a document that mirrors bookmarks
+    // must mirror settings too.
+    if (family === 'bookmarks' && !bookmarksEnabled()) return;
     switch (event.type) {
       case 'tools/booted': {
         const wasReady = state.ready;
@@ -470,6 +477,10 @@ function ensureConnection(): void {
         if (event.colorStamp)
           state.colorStamp = followColorStamp(state.colorStamp, event.colorStamp);
         useSettingsStore.getState().apply(event.settings, event.colorStamp?.flipAt);
+        // Tools dropped its bookmarks mirror when the manager went off; so does this document.
+        if (state.families?.has('bookmarks') && !bookmarksEnabled()) {
+          useBookmarksStore.getState().reset();
+        }
         // uiColorMode is delivered to chrome via the BENTO_PANELS title-
         // IPC payload (the panels/sync handler below includes it). We
         // intentionally do NOT write a dedicated BENTO_COLOR_MODE title
