@@ -258,8 +258,8 @@ export class PlacesBookmarksStore {
   // ---- Loading and state ----------------------------------------------------------------
 
   /** Starts the store: reads the tree, the tags and the preferences and starts following Places.
-   * `announce` sends the result to the windows as a snapshot (a start at runtime, when documents
-   * are already listening). Resolves when that has settled and never rejects. When Places cannot
+   * `announce` sends the result to the windows as a snapshot (every start the setting makes: boot
+   * does not wait for the read, so documents may already be listening). Resolves when that has settled and never rejects. When Places cannot
    * be read the store is `loadFailed`; a later call (or `requestSnapshot`) tries again. Joins a
    * start under way and is a no-op once loaded. */
   init({ announce = false }: { announce?: boolean } = {}): Promise<void> {
