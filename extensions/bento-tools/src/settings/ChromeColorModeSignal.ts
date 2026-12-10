@@ -15,10 +15,7 @@ type UiColorMode = BentoSettings['uiColorMode'];
  * Returns a function to call with every settings change. It sends the pref, with the store's
  * `colorStamp` (which chrome uses to drop a copy older than the one it applied), when
  * `uiColorMode` differs from the last one it saw, once per change, and nothing for any other
- * setting. A send that carries `flipAt` and fails is retried once without it: an older cached
- * schema of the experiment rejects the unexpected property, and the change should still reach
- * chrome now (without a time it applies at once). A send that still fails is only logged: the
- * panels payload still carries the value.
+ * setting. A send that fails is only logged: the panels payload still carries the value.
  */
 export function createChromeColorModeSignal(
   send: (mode: UiColorMode, stamp: ColorStamp) => Promise<unknown>,
@@ -34,15 +31,7 @@ export function createChromeColorModeSignal(
       try {
         await send(mode, stamp);
       } catch (err) {
-        if (stamp.flipAt === undefined) {
-          console.warn('[bento-tools] chrome colour mode signal failed', err);
-          return;
-        }
-        try {
-          await send(mode, { run: stamp.run, seq: stamp.seq });
-        } catch (retryErr) {
-          console.warn('[bento-tools] chrome colour mode signal failed', err, retryErr);
-        }
+        console.warn('[bento-tools] chrome colour mode signal failed', err);
       }
     })();
   };

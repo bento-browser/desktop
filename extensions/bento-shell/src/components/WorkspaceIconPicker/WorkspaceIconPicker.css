@@ -30,20 +30,6 @@
   line-height: 1;
 }
 
-.muxui-button.bento-workspace-icon-picker__trigger[data-bento-custom-icon='true']
-  .bento-workspace-icon-picker__trigger-value {
-  display: block;
-  width: auto;
-  height: auto;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  font-family: var(--muxui-semantic-typography-label-font-family);
-  font-size: var(--muxui-semantic-typography-label-xs-font-size);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .muxui-popover.bento-workspace-icon-picker__popover {
   padding: var(--muxui-reference-dimension-space-2xs);
   width: min(var(--bento-workspace-icon-picker-popover-width), calc(100vw - var(--muxui-reference-dimension-space-m)));

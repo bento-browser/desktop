@@ -367,12 +367,12 @@ export type SearchMutationResult = LiveMutationFields & { search: SettingsSearch
 export interface BackupExportResult {
   json: string;
   filename: string;
-  schemaVersion: 1 | 2;
+  schemaVersion: 2;
   snapshotRevision: number;
 }
 
 export interface ImportPreview {
-  schemaVersion: 1 | 2;
+  schemaVersion: 2;
   totals: {
     workspaceCount: number;
     normalTabCount: number;

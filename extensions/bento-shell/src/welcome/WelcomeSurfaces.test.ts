@@ -53,15 +53,6 @@ describe('welcome steps', () => {
     expect(log).toEqual(['store 4', expect.stringMatching(/^BENTO_IMPORT_BROWSER_DATA_4_\d+$/)]);
   });
 
-  it('matches the fallback resume step in the chrome mount script to Privacy', () => {
-    const mount = readFileSync(
-      new URL('../../../../src/browser/base/content/bento-shell-mount.js', import.meta.url),
-      'utf8',
-    );
-    const fallback = /const BENTO_WELCOME_POST_IMPORT_STEP = '(\d+)';/.exec(mount)?.[1];
-    expect(fallback).toBe(String(stepIndexOf('privacy')));
-  });
-
   it('never resumes past the last step', () => {
     expect(stepAfter(LAST_STEP)).toBe(LAST_STEP);
   });
@@ -145,12 +136,11 @@ describe('a theme pick in flight', () => {
     ).toEqual({ themeId: 'standard-wildflower', settled: true });
   });
 
-  it('settles on the resolved stored id: unset or unknown is Default, a legacy id its theme', () => {
+  it('settles on the resolved stored id: unset or unknown is Default', () => {
     const view = (themeId: string, storedThemeId: string | undefined) =>
       pendingThemeView({ pending: pick('a', themeId), activeWorkspaceId: 'a', storedThemeId });
     expect(view('default', undefined)).toEqual({ themeId: 'default', settled: true });
     expect(view('default', 'deleted-theme')).toEqual({ themeId: 'default', settled: true });
-    expect(view('monochrome-teal', 'teal')).toEqual({ themeId: 'monochrome-teal', settled: true });
   });
 });
 

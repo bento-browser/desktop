@@ -1,8 +1,6 @@
 import {
-  migrateLegacyEntriesToPersistence,
   panelKeysForLayout,
   toPersistenceLayout,
-  type LegacyPersistedPanelEntry,
   type PanelPersistenceWorkspaceLayout,
   type WorkspacePanelLayout,
 } from './PanelLayout';
@@ -10,70 +8,28 @@ import { isEphemeralWorkspaceId } from '../workspaces/ephemeral';
 import type { PersistedPanelEntry, PersistedWorkspacePanels } from './PanelStore';
 
 const STORAGE_KEY = 'bento.panels';
-const MAIN_WIDTH_STORAGE_KEY = 'bento.panelMainWidth';
-const LEGACY_MAIN_WIDTHS_STORAGE_KEY = 'bento.panelMainWidths';
 const STRIP_SCROLL_STORAGE_KEY = 'bento.panelStripScroll';
 const VERSION = 5;
 const DEBOUNCE_MS = 500;
 const MAIN_PANEL_MIN_WIDTH = 320;
 
-interface StoredEntryV2 {
-  url: string;
-  widthPx?: number;
-}
-
-interface StoredSubdivisionV4 {
-  mode: 'single' | 'dual';
-  topHeightFraction: number;
-  subPanelUrls: string[];
-  splitRatio?: number;
-}
-
-interface StoredEntryV4 extends StoredEntryV2 {
-  subdivision?: StoredSubdivisionV4;
-}
-
-interface StoredEntryV5 {
+interface StoredEntry {
   panelKey: string;
   url: string;
   widthPx?: number;
   headerHidden?: boolean;
 }
 
-interface StoredWorkspaceV5 {
-  entries: StoredEntryV5[];
+interface StoredWorkspace {
+  entries: StoredEntry[];
   panelLayout: PanelPersistenceWorkspaceLayout;
 }
 
-interface StoredShapeV5 {
-  version: 5;
-  byWorkspace: Record<string, StoredWorkspaceV5>;
+interface StoredShape {
+  version: typeof VERSION;
+  byWorkspace: Record<string, StoredWorkspace>;
   mainWidthByWorkspace: Record<string, number>;
 }
-
-interface StoredShapeV4 {
-  version: 4;
-  byWorkspace: Record<string, StoredEntryV4[]>;
-  mainWidthByWorkspace: Record<string, number>;
-}
-
-interface StoredShapeV3 {
-  version: 3;
-  byWorkspace: Record<string, StoredEntryV2[]>;
-  mainWidthByWorkspace: Record<string, number>;
-}
-
-interface StoredShapeV2 {
-  version: 2;
-  byWorkspace: Record<string, StoredEntryV2[]>;
-}
-
-interface StoredShapeV1 {
-  version: 1;
-  byWorkspace: Record<string, string[]>;
-}
-
-type StoredShape = StoredShapeV1 | StoredShapeV2 | StoredShapeV3 | StoredShapeV4 | StoredShapeV5;
 
 export interface PersistedPanels {
   byWorkspace: Map<string, PersistedWorkspacePanels>;
@@ -85,91 +41,32 @@ export async function load(): Promise<PersistedPanels | null> {
   try {
     const raw = (await browser.storage.local.get([
       STORAGE_KEY,
-      MAIN_WIDTH_STORAGE_KEY,
-      LEGACY_MAIN_WIDTHS_STORAGE_KEY,
       STRIP_SCROLL_STORAGE_KEY,
     ])) as Record<string, unknown>;
     const storedRaw = raw[STORAGE_KEY];
-    const storedMainWidth = raw[MAIN_WIDTH_STORAGE_KEY];
-    const legacyMainWidths = raw[LEGACY_MAIN_WIDTHS_STORAGE_KEY] as
-      Record<string, unknown> | undefined;
     const stripScrollByWorkspace = parseStripScroll(raw[STRIP_SCROLL_STORAGE_KEY]);
     const byWorkspace = new Map<string, PersistedWorkspacePanels>();
     const mainWidthByWorkspace = new Map<string, number>();
-    const legacyGlobalWidth =
-      legacyMainWidths && typeof legacyMainWidths.__global__ === 'number'
-        ? legacyMainWidths.__global__
-        : undefined;
-    let legacyMainWidth =
-      typeof storedMainWidth === 'number' && storedMainWidth > 0
-        ? Math.max(MAIN_PANEL_MIN_WIDTH, storedMainWidth)
-        : undefined;
-
-    if (
-      legacyMainWidth === undefined &&
-      typeof legacyGlobalWidth === 'number' &&
-      legacyGlobalWidth > 0
-    ) {
-      legacyMainWidth = Math.max(MAIN_PANEL_MIN_WIDTH, legacyGlobalWidth);
-    }
 
     if (!storedRaw || typeof storedRaw !== 'object') {
       return { byWorkspace, mainWidthByWorkspace, stripScrollByWorkspace };
     }
     const storedVersion = (storedRaw as { version?: unknown }).version;
-    if (
-      storedVersion !== 1 &&
-      storedVersion !== 2 &&
-      storedVersion !== 3 &&
-      storedVersion !== 4 &&
-      storedVersion !== 5
-    ) {
+    if (storedVersion !== VERSION) {
       console.warn('[bento-tools] panels: unknown version', storedVersion, '- ignoring');
       return { byWorkspace, mainWidthByWorkspace, stripScrollByWorkspace };
     }
     const stored = storedRaw as StoredShape;
 
-    if (stored.version === 5) {
-      for (const [workspaceId, workspace] of Object.entries(stored.byWorkspace)) {
-        const entries = parseStoredEntriesV5(workspace.entries);
-        byWorkspace.set(workspaceId, {
-          entries,
-          layout: sanitizePersistenceLayout(workspace.panelLayout),
-        });
-      }
-    } else {
-      for (const [workspaceId, legacyEntries] of legacyEntriesByWorkspace(stored)) {
-        const migrated = migrateLegacyEntriesToPersistence(legacyEntries, workspaceId);
-        byWorkspace.set(workspaceId, {
-          entries: migrated.entries,
-          layout: migrated.layout,
-        });
-      }
+    for (const [workspaceId, workspace] of Object.entries(stored.byWorkspace)) {
+      byWorkspace.set(workspaceId, {
+        entries: parseStoredEntries(workspace.entries),
+        layout: sanitizePersistenceLayout(workspace.panelLayout),
+      });
     }
-
-    if (stored.version === 3 || stored.version === 4 || stored.version === 5) {
-      const storedMainWidths = (stored as StoredShapeV3 | StoredShapeV4 | StoredShapeV5)
-        .mainWidthByWorkspace;
-      for (const [workspaceId, width] of Object.entries(storedMainWidths ?? {})) {
-        if (workspaceId === '__global__') continue;
-        if (typeof width === 'number' && Number.isFinite(width) && width > 0) {
-          mainWidthByWorkspace.set(workspaceId, Math.max(MAIN_PANEL_MIN_WIDTH, Math.round(width)));
-        }
-      }
-      const storedLegacyGlobal = storedMainWidths?.__global__;
-      if (
-        legacyMainWidth === undefined &&
-        typeof storedLegacyGlobal === 'number' &&
-        storedLegacyGlobal > 0
-      ) {
-        legacyMainWidth = Math.max(MAIN_PANEL_MIN_WIDTH, storedLegacyGlobal);
-      }
-    }
-    if (typeof legacyMainWidth === 'number' && legacyMainWidth > 0) {
-      for (const workspaceId of byWorkspace.keys()) {
-        if (!mainWidthByWorkspace.has(workspaceId)) {
-          mainWidthByWorkspace.set(workspaceId, legacyMainWidth);
-        }
+    for (const [workspaceId, width] of Object.entries(stored.mainWidthByWorkspace ?? {})) {
+      if (typeof width === 'number' && Number.isFinite(width) && width > 0) {
+        mainWidthByWorkspace.set(workspaceId, Math.max(MAIN_PANEL_MIN_WIDTH, Math.round(width)));
       }
     }
     return { byWorkspace, mainWidthByWorkspace, stripScrollByWorkspace };
@@ -281,7 +178,7 @@ export class Persistence {
     mainWidthByWorkspace: Map<string, number>,
     stripScrollByWorkspace: Map<string, number>,
   ): Promise<void> {
-    const byWorkspace: Record<string, StoredWorkspaceV5> = {};
+    const byWorkspace: Record<string, StoredWorkspace> = {};
     for (const [workspaceId, persisted] of persistedWorkspaces) {
       if (persisted.entries.length === 0) continue;
       byWorkspace[workspaceId] = {
@@ -297,13 +194,13 @@ export class Persistence {
       // start. Written out, that would replace the entries, their keys and their layout.
       if (persistedWorkspaces.has(workspaceId)) continue;
       const panelKeys = panelKeysForLayout(layout);
-      const entries: StoredEntryV5[] = [];
+      const entries: StoredEntry[] = [];
       const keptKeysByTabId = new Map<number, string>();
       for (const [tabId, panelKey] of panelKeys) {
         try {
           const url = persistableUrl(await browser.tabs.get(tabId));
           if (!url) continue;
-          const entry: StoredEntryV5 = { panelKey, url };
+          const entry: StoredEntry = { panelKey, url };
           const widthPx = widths.get(tabId);
           if (typeof widthPx === 'number' && widthPx > 0) entry.widthPx = widthPx;
           if (headerHiddenByTabId.has(tabId)) entry.headerHidden = true;
@@ -327,7 +224,7 @@ export class Persistence {
         mainWidthRecord[workspaceId] = Math.max(MAIN_PANEL_MIN_WIDTH, Math.round(width));
       }
     }
-    const payload: StoredShapeV5 = {
+    const payload: StoredShape = {
       version: VERSION,
       byWorkspace,
       mainWidthByWorkspace: mainWidthRecord,
@@ -345,7 +242,6 @@ export class Persistence {
         writePayload[STRIP_SCROLL_STORAGE_KEY] = stripScrollRecord;
       }
       await browser.storage.local.set(writePayload);
-      await browser.storage.local.remove([MAIN_WIDTH_STORAGE_KEY, LEGACY_MAIN_WIDTHS_STORAGE_KEY]);
       if (Object.keys(stripScrollRecord).length === 0) {
         await browser.storage.local.remove([STRIP_SCROLL_STORAGE_KEY]);
       }
@@ -366,12 +262,12 @@ function parseStripScroll(raw: unknown): Map<string, number> {
   return out;
 }
 
-function parseStoredEntriesV5(raw: unknown): PersistedPanelEntry[] {
+function parseStoredEntries(raw: unknown): PersistedPanelEntry[] {
   if (!Array.isArray(raw)) return [];
   const entries: PersistedPanelEntry[] = [];
   for (const entry of raw) {
     if (!entry || typeof entry !== 'object') continue;
-    const obj = entry as Partial<StoredEntryV5>;
+    const obj = entry as Partial<StoredEntry>;
     if (typeof obj.panelKey !== 'string' || typeof obj.url !== 'string') continue;
     const next: PersistedPanelEntry = { panelKey: obj.panelKey, url: obj.url };
     if (typeof obj.widthPx === 'number' && obj.widthPx > 0) next.widthPx = obj.widthPx;
@@ -385,51 +281,4 @@ function sanitizePersistenceLayout(raw: unknown): PanelPersistenceWorkspaceLayou
   if (!raw || typeof raw !== 'object') return { root: [] };
   const root = (raw as { root?: unknown }).root;
   return { root: Array.isArray(root) ? (root as PanelPersistenceWorkspaceLayout['root']) : [] };
-}
-
-function legacyEntriesByWorkspace(
-  stored: Exclude<StoredShape, StoredShapeV5>,
-): Array<[string, LegacyPersistedPanelEntry[]]> {
-  const out: Array<[string, LegacyPersistedPanelEntry[]]> = [];
-  if (stored.version >= 2) {
-    const v2plus = stored as StoredShapeV2 | StoredShapeV3 | StoredShapeV4;
-    for (const [workspaceId, list] of Object.entries(v2plus.byWorkspace)) {
-      if (!Array.isArray(list)) continue;
-      const entries: LegacyPersistedPanelEntry[] = [];
-      for (const item of list) {
-        if (!item || typeof item.url !== 'string') continue;
-        const entry: LegacyPersistedPanelEntry = { url: item.url };
-        if (typeof item.widthPx === 'number' && item.widthPx > 0) entry.widthPx = item.widthPx;
-        const ev4 = item as StoredEntryV4;
-        if (stored.version >= 4 && ev4.subdivision && typeof ev4.subdivision === 'object') {
-          const sub = ev4.subdivision;
-          if (
-            (sub.mode === 'single' || sub.mode === 'dual') &&
-            typeof sub.topHeightFraction === 'number' &&
-            Array.isArray(sub.subPanelUrls)
-          ) {
-            entry.subdivision = {
-              mode: sub.mode,
-              topHeightFraction: sub.topHeightFraction,
-              subPanelUrls: sub.subPanelUrls.filter(
-                (url): url is string => typeof url === 'string',
-              ),
-              splitRatio: typeof sub.splitRatio === 'number' ? sub.splitRatio : undefined,
-            };
-          }
-        }
-        entries.push(entry);
-      }
-      out.push([workspaceId, entries]);
-    }
-    return out;
-  }
-  for (const [workspaceId, urls] of Object.entries(stored.byWorkspace)) {
-    if (!Array.isArray(urls)) continue;
-    out.push([
-      workspaceId,
-      urls.filter((url): url is string => typeof url === 'string').map((url) => ({ url })),
-    ]);
-  }
-  return out;
 }

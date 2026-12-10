@@ -72,7 +72,6 @@ import { SettingsDomainService } from './settings-domain/SettingsDomainService';
 import { createSettingsClientTransport } from './settings-domain/SettingsClientTransport';
 import { BentoMutationCoordinator } from './mutations/BentoMutationCoordinator';
 import { OperationRegistry } from './settings-domain/OperationRegistry';
-import { removeRetiredSettingsStorage } from './settings-domain/retiredStorage';
 import { GraphOperationJournal, GraphOperationRecovery } from './replacement/GraphOperationJournal';
 import { PrivacyMutationService } from './privacy/PrivacyMutationService';
 import {
@@ -854,7 +853,7 @@ async function buildPanelsSync(
     type: 'panels/sync',
     workspaceId,
     // Preserve any explicit raw workspace id on the event; shell/chrome
-    // presentation boundaries resolve aliases and unknown ids without
+    // presentation boundaries resolve unknown ids to Default without
     // mutating storage. Undefined still has an explicit Default hint.
     themeId: themeId ?? 'default',
     panels: valid,
@@ -965,7 +964,6 @@ const startupRestored = new Promise<void>((resolve) => {
 const activationGenerations = createActivationGenerations();
 
 const bootReady = storesReady.then(async () => {
-  void removeRetiredSettingsStorage();
   await mutationCoordinator.runExclusive(() => graphRecovery.bootstrap());
   sleep.init();
   // Push the persisted contentColorMode to Firefox's content
@@ -1111,7 +1109,7 @@ const bootReady = storesReady.then(async () => {
 
   // Boot-time global active workspace, used by the orchestration steps
   // below (selected-tab activation, second backfill, panel restore).
-  // Pass null to getActiveId so it returns `#lastGlobalActiveId` — the
+  // Pass null to getActiveId so it returns `#fallbackActiveId` — the
   // persisted fallback that every window falls back to before activating
   // its own per-window workspace.
   const wsId = workspaces.getActiveId(null);
@@ -2177,8 +2175,8 @@ async function handleWorkspaceActivation(
   // workspace switch, or panels created when another window owned
   // this workspace), those tabs MUST relocate to B so the panel
   // reconciler in B can materialize <browser> elements and the user
-  // can interact with them. Skipped for global activations (no
-  // windowId) — those are legacy/internal and don't have a target
+  // can interact with them. Skipped for activations without a
+  // windowId — those are tools-internal and don't have a target
   // window. Filtered STRICTLY by workspaceId === wsId so other
   // workspaces' tabs that happen to share a window aren't touched.
   if (targetWindowId !== null) {
@@ -2208,8 +2206,8 @@ async function handleWorkspaceActivation(
   // the same URL). The sidebar's tab list also excludes panels via
   // useWorkspaceTabIds, so this matches what the user sees.
   //
-  // wsTabs is filtered globally (across all windows) for the legacy
-  // global-activation path. For per-window activations we additionally
+  // wsTabs is filtered globally (across all windows) for an
+  // activation without a windowId. For per-window activations we additionally
   // restrict to the target window — combined with the move step above,
   // every wsId tab now lives in targetWindowId, so this filter just
   // doubles as a safety check.
@@ -2404,10 +2402,9 @@ browser.runtime.onConnectExternal.addListener((port) => {
   // window that no longer exists, and never throws. The shell document stamps
   // each dispatch with the WebExtension windowId of its chrome window; tools
   // uses it to scope per-window state (active workspace, panels/sync
-  // emission). It is null on older shell builds, on actions that fired before
-  // the document resolved its windowId, or in dev-loop scenarios where the bus
-  // is mocked. Handlers that need it fall back to legacy global semantics when
-  // null (no breaking change for single-window use).
+  // emission). It is null only for a document outside Bento's chrome (Ladle, the
+  // standalone preview) or when the mount script's window lookup failed;
+  // handlers that need it then act on the workspace store's fallback.
   const shellActionIntake = createShellActionIntake({
     windows: shellWindows,
     run: (action, sourceWindowId) =>

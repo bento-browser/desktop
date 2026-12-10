@@ -95,25 +95,15 @@ export async function readPanelMarker(tabId: number): Promise<PanelMarker | null
     const value = await browser.sessions.getTabValue(tabId, PANEL_SESSION_KEY);
     if (typeof value !== 'string') return null;
     const parsed = JSON.parse(value);
-    if (parsed && typeof parsed.workspaceId === 'string') {
-      if (parsed.version === 2) {
-        return {
-          workspaceId: parsed.workspaceId,
-          rootIndex: typeof parsed.rootIndex === 'number' ? parsed.rootIndex : 0,
-          containingRootNodeId:
-            typeof parsed.containingRootNodeId === 'string'
-              ? parsed.containingRootNodeId
-              : undefined,
-          pinnedPanel: parsed.pinnedPanel === true,
-          panelKey: typeof parsed.panelKey === 'string' ? parsed.panelKey : undefined,
-        };
-      }
-      return {
-        workspaceId: parsed.workspaceId,
-        rootIndex: typeof parsed.position === 'number' ? parsed.position : 0,
-      };
-    }
-    return null;
+    if (parsed?.version !== 2 || typeof parsed.workspaceId !== 'string') return null;
+    return {
+      workspaceId: parsed.workspaceId,
+      rootIndex: typeof parsed.rootIndex === 'number' ? parsed.rootIndex : 0,
+      containingRootNodeId:
+        typeof parsed.containingRootNodeId === 'string' ? parsed.containingRootNodeId : undefined,
+      pinnedPanel: parsed.pinnedPanel === true,
+      panelKey: typeof parsed.panelKey === 'string' ? parsed.panelKey : undefined,
+    };
   } catch {
     return null;
   }

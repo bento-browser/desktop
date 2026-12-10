@@ -747,9 +747,9 @@ function storedBackupRows(backups: readonly BackupListEntry[]): PaletteRow[] {
       },
     ];
   }
-  return backups.flatMap((backup): PaletteRow[] => {
+  return backups.map((backup): PaletteRow => {
     const label = formatBackupDate(backup.createdAt);
-    const row: PaletteRow = {
+    return {
       id: `stored:${backup.id}`,
       group,
       label,
@@ -758,19 +758,6 @@ function storedBackupRows(backups: readonly BackupListEntry[]): PaletteRow[] {
       keywords: NO_KEYWORDS,
       intent: { type: 'push', stage: { kind: 'backupRow', backupId: backup.id, label } },
     };
-    if (backup.privacySafety !== 'legacy-unknown') return [row];
-    return [
-      row,
-      {
-        id: `stored:${backup.id}:legacy`,
-        group,
-        label: 'This backup predates private-data filtering. Its privacy safety is unknown.',
-        info: true,
-        tone: 'warning',
-        keywords: NO_KEYWORDS,
-        intent: { type: 'none' },
-      },
-    ];
   });
 }
 

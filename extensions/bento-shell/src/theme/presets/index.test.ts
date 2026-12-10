@@ -31,11 +31,6 @@ describe('workspace theme presets', () => {
     expect(getThemeMeta('monochrome-terracotta').brand60).toBe('#a64300');
   });
 
-  it('resolves legacy workspace theme ids to the monochromatic collection', () => {
-    expect(getThemeMeta('antique').id).toBe('monochrome-antique');
-    expect(getThemeMeta('terracotta').id).toBe('monochrome-terracotta');
-  });
-
   it('keeps Bento Default as the measured baseline presentation', () => {
     expect(resolveThemeId(undefined)).toBe(DEFAULT_THEME_ID);
     expect(resolveThemeId('default')).toBe(DEFAULT_THEME_ID);
@@ -50,14 +45,8 @@ describe('workspace theme presets', () => {
     expect(getThemeMeta('deleted-theme').id).toBe(DEFAULT_THEME_ID);
   });
 
-  it('keeps legacy storage aliases separate from canonical presentation ids', () => {
-    expect(resolveThemeId('teal')).toBe('monochrome-teal');
-    expect(getThemeMeta('teal').id).toBe('monochrome-teal');
-    expect('teal').not.toBe(resolveThemeId('teal'));
-  });
-
   it('applies a complete scoped attribute closure to nested themed elements', () => {
-    expect(getThemeScopeAttributes('teal', 'dark')).toEqual({
+    expect(getThemeScopeAttributes('monochrome-teal', 'dark')).toEqual({
       'data-bento-theme': 'monochrome-teal',
       'data-muxui-theme': 'monochrome-teal',
       'data-muxui-color-scheme': 'dark',

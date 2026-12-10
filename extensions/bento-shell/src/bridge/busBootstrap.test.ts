@@ -465,7 +465,7 @@ describe('shell bus bootstrap', () => {
   // empty and useWorkspaceTheme/useFirefoxTheme never had a theme or mode to apply.
   it('hydrates the inputs of the theme hooks in an overlay that only joins the bus', async () => {
     tools.assignWindow(7, 'ws-2');
-    tools.setWorkspaceTheme('ws-2', 'teal');
+    tools.setWorkspaceTheme('ws-2', 'monochrome-teal');
     tools.setSettings({ uiColorMode: 'dark' } as BentoSettings);
     tools.boot();
 
@@ -473,7 +473,7 @@ describe('shell bus bootstrap', () => {
 
     const workspaces = tooltip.useWorkspacesStore.getState();
     expect(tooltip.selectActiveIdForWindow(workspaces, 7)).toBe('ws-2');
-    expect(workspaces.byId['ws-2']?.themeId).toBe('teal');
+    expect(workspaces.byId['ws-2']?.themeId).toBe('monochrome-teal');
     expect(tooltip.useSettingsStore.getState().current?.uiColorMode).toBe('dark');
   });
 

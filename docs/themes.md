@@ -391,13 +391,14 @@ per-element themes:
 }
 ```
 
-When `<html data-bento-theme="rosewater">` and an avatar carries the teal
-theme's scope attributes:
+When `<html data-bento-theme="monochrome-rosewater">` and an avatar carries the
+monochrome-teal theme's scope attributes:
 
 1. `--accent` is declared only on `:root`, so it is computed there, as
-   rosewater's color-60.
+   monochrome-rosewater's color-60.
 2. The avatar inherits `--accent` from `:root` as the already-resolved
-   rosewater color. The avatar's own teal Mux tokens never reach `--accent`.
+   monochrome-rosewater color. The avatar's own monochrome-teal Mux tokens
+   never reach `--accent`.
 
 The Mux tokens themselves re-resolve at the avatar: `getThemeScopeAttributes`
 (`theme/themeScope.ts`) puts `data-muxui-theme` and the other Mux scope

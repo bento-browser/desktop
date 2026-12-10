@@ -52,10 +52,7 @@ const parseImport = mountFunction<(title: string) => ParsedImport>('parseWelcome
 });
 const parseResumeStep = mountFunction<(title: string, prefix?: string) => string>(
   'parseWelcomeImportResumeStep',
-  {
-    WELCOME_IMPORT_BROWSER_DATA_PREFIX: 'BENTO_IMPORT_BROWSER_DATA',
-    BENTO_WELCOME_POST_IMPORT_STEP: '4',
-  },
+  { WELCOME_IMPORT_BROWSER_DATA_PREFIX: 'BENTO_IMPORT_BROWSER_DATA' },
 );
 
 describe('importTitle', () => {
@@ -139,11 +136,11 @@ describe('importTitle with a browser tile', () => {
 
 describe('the Firefox or Zen sentinel', () => {
   it('carries the resume step the way the import title does', () => {
-    // A step other than the mount script's fallback, so the fallback line below tells them apart.
     const title = firefoxZenTitle(5, '1700000000000');
     expect(title).toBe('BENTO_IMPORT_FIREFOX_ZEN_5_1700000000000');
     expect(parseResumeStep(title, 'BENTO_IMPORT_FIREFOX_ZEN')).toBe('5');
-    expect(parseResumeStep('BENTO_IMPORT_FIREFOX_ZEN_x', 'BENTO_IMPORT_FIREFOX_ZEN')).toBe('4');
+    // A title without a step names none.
+    expect(parseResumeStep('BENTO_IMPORT_FIREFOX_ZEN_x', 'BENTO_IMPORT_FIREFOX_ZEN')).toBe('');
   });
 
   it('is not mistaken for another sentinel by the mount script prefix tests', () => {

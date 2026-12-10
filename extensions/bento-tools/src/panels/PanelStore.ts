@@ -18,7 +18,6 @@ import {
   insertDevtoolsPanel,
   insertPanelAt,
   insertPanelAtRestoreLocation,
-  migrateLegacyEntriesToPersistence,
   movePanel,
   normalizeDevtoolsAdjacency,
   panelKeysForLayout,
@@ -746,5 +745,3 @@ export class PanelStore {
     );
   }
 }
-
-export { migrateLegacyEntriesToPersistence };

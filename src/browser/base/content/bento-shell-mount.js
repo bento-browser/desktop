@@ -31,10 +31,6 @@
   );
   const BENTO_PANEL_NEWTAB_PATH = '/dist/panel-newtab.html';
   const BENTO_WELCOME_STEP_ENV = 'BENTO_WELCOME_STEP';
-  // Current post-import onboarding step (the Privacy step, index 4 in
-  // WELCOME_STEPS). The welcome page also includes the exact next step in its
-  // title signal; this is only a compatibility fallback.
-  const BENTO_WELCOME_POST_IMPORT_STEP = '4';
   const BENTO_WELCOME_RESUME_HASH_KEY = 'bentoWelcomeStep';
   const BENTO_DEFAULT_UI_COLOR_MODE = 'light';
   const CHROME_DARK_QUERY = '(prefers-color-scheme: dark)';
@@ -1821,9 +1817,10 @@
 
   // Resolve THIS chrome window's WebExtension windowId. We pass it
   // through to every shell document we host (sidebar, palette, confirm,
-  // edit-workspace, etc.) as a `?bentoWindowId=<N>` query param so the
-  // shell document can stamp it on its outgoing dispatches via the
-  // WireAction `__windowId` envelope.
+  // edit-workspace, etc.) in the `#bentoWindowId=<N>` URL hash (a query
+  // string would change the BrowsingContextGroup) so the shell document can
+  // stamp it on its outgoing dispatches via the WireAction `__windowId`
+  // envelope.
   //
   // Why not call browser.windows.getCurrent() from the shell document?
   // Bento's chrome-mounted <browser> frames (e.g. #bento-shell-frame)
@@ -1873,9 +1870,9 @@
   // otherwise the spam can starve other startup work and the chrome
   // window's shell never paints (observed: blank chrome from infinite
   // retry loop). After this many failures, give up and load the URL
-  // WITHOUT the windowId param. The shell document then dispatches with
-  // __windowId=null and bento-tools falls back to legacy global semantics
-  // — degraded but still functional (matches pre-A.1 behaviour).
+  // without the bentoWindowId hash. The shell document then dispatches with
+  // __windowId=null and bento-tools uses its current single-window fallback
+  // (WorkspaceStore's #fallbackActiveId): degraded but still functional.
   const SET_FRAME_SRC_MAX_RETRIES = 20; // ~1s @ 50ms
   // The extension policy can register well after a slow cold start, so that
   // branch backs off (50 ms doubling to a 2 s ceiling) and only gives up after
@@ -2082,7 +2079,10 @@
   }
 
   let __bentoWelcomeResumeStep;
-  let __bentoPendingWelcomeResumeStep = BENTO_WELCOME_POST_IMPORT_STEP;
+  // The step onboarding resumes on after a restart into the import, set from the import title.
+  // Every import title carries one and the embedded import opens only after such a title, so a
+  // restart always has it; empty (none) leaves no '#bentoWelcomeStep' hash.
+  let __bentoPendingWelcomeResumeStep = '';
   function takeBentoWelcomeResumeStep() {
     if (__bentoWelcomeResumeStep !== undefined) return __bentoWelcomeResumeStep;
 
@@ -2102,18 +2102,15 @@
   }
 
   // The resume step in 'BENTO_IMPORT_BROWSER_DATA_<step>_...' (or the title of another sentinel with
-  // the same shape, named by `prefix`).
+  // the same shape, named by `prefix`); empty when the title carries none.
   function parseWelcomeImportResumeStep(title, prefix = WELCOME_IMPORT_BROWSER_DATA_PREFIX) {
-    if (!title.startsWith(prefix + '_')) {
-      return BENTO_WELCOME_POST_IMPORT_STEP;
-    }
+    if (!title.startsWith(prefix + '_')) return '';
 
-    const suffix = title.slice(prefix.length + 1);
-    const parts = suffix.split('_');
-    if (parts.length < 2) return BENTO_WELCOME_POST_IMPORT_STEP;
+    const parts = title.slice(prefix.length + 1).split('_');
+    if (parts.length < 2) return '';
 
     const step = Number.parseInt(parts[0] || '', 10);
-    return Number.isInteger(step) && step >= 0 ? String(step) : BENTO_WELCOME_POST_IMPORT_STEP;
+    return Number.isInteger(step) && step >= 0 ? String(step) : '';
   }
 
   function setBentoWelcomeSrc() {
@@ -7498,11 +7495,7 @@
   }
 
   function parseAddrbarOpenPayload(encodedPayload) {
-    const decoded = decodeAddrbarPayload(encodedPayload).trim();
-    if (!decoded.startsWith('{')) {
-      return { mode: decoded === 'newTab' ? 'newTab' : 'current', initialQuery: '', requestId: '' };
-    }
-    const parsed = JSON.parse(decoded);
+    const parsed = JSON.parse(decodeAddrbarPayload(encodedPayload));
     const anchorRect =
       parsed?.anchorRect && typeof parsed.anchorRect === 'object'
         ? {
@@ -10953,7 +10946,7 @@
       // resolve to THIS window's active workspace — not the global
       // fallback. Without this stamp, panel/openAt from a chrome menu
       // item routes to whatever workspace getActiveId(null) returns
-      // (lastGlobalActiveId), so in multi-window setups the panel can
+      // (#fallbackActiveId), so in multi-window setups the panel can
       // get registered against a workspace that isn't this window's
       // current one: the new tab is created in this window (focused),
       // gets assigned this window's workspaceId via tabs.onCreated, but
@@ -18079,8 +18072,7 @@
       // so the inline favicon row has room to render. Global (not
       // workspace-scoped) but rides on this payload because chrome
       // already reads BENTO_PANELS — see SavedPanelsStore in
-      // bento-tools. Missing key resets to 0 (legacy tools builds
-      // that haven't been rebuilt with the bookmarks permission).
+      // bento-tools. A missing or invalid count resets to 0.
       if (typeof decoded.savedPanelCount === 'number' && decoded.savedPanelCount >= 0) {
         currentSavedPanelCount = Math.round(decoded.savedPanelCount);
       } else {
@@ -18109,8 +18101,8 @@
       //   - Workspace-switch reconciles can look up the destination
       //     workspace's stored scrollLeft and apply it after the
       //     reconcile has finished laying out the new panel set.
-      // Missing field on the payload leaves the current map entry
-      // untouched (older tools, or no scroll recorded yet).
+      // Missing field on the payload (no scroll recorded yet) leaves
+      // the current map entry untouched.
       if (typeof decoded.stripScrollLeft === 'number' && decoded.stripScrollLeft >= 0) {
         stripScrollByWorkspace.set(incomingWorkspaceId, decoded.stripScrollLeft);
       }

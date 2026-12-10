@@ -407,7 +407,7 @@ describe('advanced privacy and shortcuts', () => {
 });
 
 describe('backups', () => {
-  it('offers export, import and merge, then the stored backups with a legacy marker', () => {
+  it('offers export, import and merge, then the stored backups', () => {
     const rows = rowsForStage({ kind: 'backups' }, REGULAR_MODEL);
     expect(labels(rows).slice(0, 3)).toEqual([
       'Export Bento data',
@@ -420,11 +420,8 @@ describe('backups', () => {
       intent: { type: 'link', target: 'mergePalette' },
     });
     const stored = rows.filter((row) => row.id.startsWith('stored:'));
-    expect(stored.filter((row) => !row.info)).toHaveLength(FIXTURE_BACKUP.backups.length);
-    const warning = stored.filter((row) => row.tone === 'warning');
-    expect(warning).toHaveLength(1);
-    expect(warning[0]!.label).toBe(
-      'This backup predates private-data filtering. Its privacy safety is unknown.',
+    expect(stored.map((row) => row.id)).toEqual(
+      FIXTURE_BACKUP.backups.map((backup) => `stored:${backup.id}`),
     );
   });
 

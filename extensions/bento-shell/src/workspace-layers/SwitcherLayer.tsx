@@ -49,8 +49,8 @@ const SMALL_MENU_CLASS = 'bento-workspace-switcher__menu';
 // switcher without the user having to open Edit Workspace. Excludes the
 // Default theme — that's reserved for the first workspace (which usually
 // represents the user's "home base") and as the fallback for unrecognised
-// themeIds. Order matters: the first New click after first-boot lands
-// `teal`, then `terracotta`, then `rosewater`, then wraps.
+// themeIds. Order matters: new workspaces follow BENTO_THEMES order, from
+// `standard-harbour` through the standard themes and then the monochrome ones.
 const THEME_ROTATION = BENTO_THEMES.map((t) => t.id).filter((id) => id !== DEFAULT_THEME_ID);
 
 /** Pick the next theme for a brand-new workspace. Prefers any rotation
@@ -69,10 +69,6 @@ function pickRotatedTheme(used: ReadonlySet<string | undefined>, total: number):
 function workspaceInitial(name: string): string {
   const trimmed = name.trim();
   return trimmed.length > 0 ? trimmed[0]!.toUpperCase() : '?';
-}
-
-function looksLikeEmojiValue(value: string): boolean {
-  return /[\p{Extended_Pictographic}\p{Regional_Indicator}\uFE0F]/u.test(value);
 }
 
 export function SwitcherLayer({
@@ -225,7 +221,6 @@ export function SwitcherLayer({
         <Menu.List className={SMALL_MENU_CLASS} aria-label="Workspaces">
           {workspaces.map((w) => {
             const icon = w.icon?.trim();
-            const hasEmojiIcon = !!icon && looksLikeEmojiValue(icon);
             const hasPlayingAudio = workspaceIdsWithPlayingAudio.has(w.id);
             return (
               <Menu.Item key={w.id} id={w.id} textValue={w.name} onAction={() => onActivate(w.id)}>
@@ -234,7 +229,8 @@ export function SwitcherLayer({
                     size="sm"
                     className="bento-workspace-switcher__avatar"
                     {...getThemeScopeAttributes(w.themeId, colorScheme)}
-                    data-bento-emoji-icon={hasEmojiIcon ? 'true' : undefined}
+                    // WorkspaceStore keeps only emoji icons.
+                    data-bento-emoji-icon={icon ? 'true' : undefined}
                   >
                     <Avatar.Fallback>{icon || workspaceInitial(w.name)}</Avatar.Fallback>
                   </Avatar.Root>

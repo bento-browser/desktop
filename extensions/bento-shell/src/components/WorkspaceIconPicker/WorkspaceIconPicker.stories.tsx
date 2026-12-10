@@ -49,20 +49,11 @@ export const Emoji = () => (
   </StoryFrame>
 );
 
-export const LegacyCustom = () => (
-  <StoryFrame>
-    <StatefulField name="Operations" initialValue="Ops" fallback="O" />
-  </StoryFrame>
-);
-
-LegacyCustom.storyName = 'Legacy custom icon';
-
 export const StateMatrix = () => (
   <StoryFrame>
     <Column gap="s">
       <StatefulField name="Fallback" fallback="F" />
       <StatefulField name="Emoji" initialValue="🚀" fallback="E" />
-      <StatefulField name="Legacy custom" initialValue="Ops" fallback="L" />
     </Column>
   </StoryFrame>
 );

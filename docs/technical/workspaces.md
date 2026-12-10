@@ -8,17 +8,21 @@ Each workspace has an `id`, `name`, optional `themeId`, optional `icon`, and
 
 The store tracks two active-workspace concepts:
 
-- `#lastGlobalActiveId`: persisted fallback for legacy or not-yet-window-scoped
-  callers.
+- `#fallbackActiveId`: the current single-window fallback, persisted in
+  `bento.workspaces`. It answers callers without a window id (boot
+  orchestration, tools-internal dispatches, a shell document outside Bento's
+  chrome) and seeds a window that has no per-window entry yet.
 - `#activeIdByWindow`: per-window active workspace map, persisted via
   `browser.sessions.setWindowValue`.
 
-`workspace/activate` is scoped to the requesting window when the shell dispatch
-has a `__windowId`. In the single-window case, the activation also refreshes
-`#lastGlobalActiveId` so `pnpm run dev` relaunches can fall back to the
-workspace that was visible when the browser quit, even if Firefox does not
-restore that window's SessionStore value. When more than one window is tracked,
-per-window activation does not change the global fallback. Bento currently
+Every shell document in Bento's chrome reads its window id synchronously from
+the `#bentoWindowId` frame hash, so its dispatches carry `__windowId` unless the
+mount script's window lookup failed.
+`workspace/activate` is scoped to that window. In the single-window case, the
+activation also refreshes `#fallbackActiveId` so `pnpm run dev` relaunches can
+fall back to the workspace that was visible when the browser quit, even if
+Firefox does not restore that window's SessionStore value. When more than one
+window is tracked, per-window activation does not change the fallback. Bento currently
 enforces one workspace per window. If another window already owns a workspace,
 activation returns `conflict` and the handler focuses the owning window instead
 of rendering the same workspace in two windows. `activateWorkspaceInWindow`
@@ -34,7 +38,7 @@ the switcher and the palette's shortcut hints use.
 Shell-side workspace state is mirrored in
 `extensions/bento-shell/src/state/workspaces.ts`. Use
 `selectActiveIdForWindow` or `useActiveWorkspaceIdForWindow`; do not assume the
-global fallback is the active workspace for every window.
+fallback is the active workspace for every window.
 Single-workspace editing uses the edit-workspace layer of `workspace-layers.html`; all-workspace management
 uses `workspace-palette.html`, opened from the workspace switcher through the
 `useWorkspacePalette` title sentinel. Both surfaces use
@@ -48,8 +52,8 @@ collections and renders compact interactive Mux UI `Card.Button` options with
 the component's standard selected state. Each option exposes the package
 description in a `Tooltip` on hover/focus. Standard ids use `standard-*`;
 monochromatic ids use
-`monochrome-*`, which keeps both Terracotta variants distinct. Legacy unprefixed
-workspace ids resolve to the matching monochromatic theme. Theme selection
+`monochrome-*`, which keeps both Terracotta variants distinct. Any other id,
+including the unprefixed monochromatic names, shows the Default theme. Theme selection
 writes stable `Workspace.themeId` values:
 The edit-workspace layer keeps the choice in draft state until Save dispatches
 `workspace/update`, while `workspace-palette.html` dispatches
@@ -77,16 +81,21 @@ button still writes `changes.icon`: the edit-workspace layer keeps the value in
 draft state until Save dispatches `workspace/update`, while
 `workspace-palette.html` dispatches `workspace/update` immediately for the
 edited row. The shared `Workspace.icon` schema remains an optional string stored
-in `bento.workspaces`.
-Existing non-emoji strings are not migrated or rejected: the picker trigger
-displays them as legacy custom icons, the overlaid clear button can clear them,
-and the picker can replace them with an emoji. The emoji search field uses
+in `bento.workspaces`, and it holds only emoji: the picker writes only emoji, and
+`WorkspaceStore` passes every icon it takes in (stored workspaces, an imported
+Zen set, `create`, `update`) through `emojiIcon` (`workspaces/icon.ts`). It
+keeps the trimmed value only when it is exactly one grapheme (`Intl.Segmenter`)
+and that grapheme is an emoji: flags, keycaps, ZWJ sequences and skin tones
+count, and a text-default symbol such as the copyright or trade mark sign
+counts only with U+FE0F. Any other value, such as a Zen icon path or text with
+an emoji in it, is dropped, so the workspace shows its initial. The picker trigger shows the stored emoji in the emoji square, and the
+overlaid clear button or a new pick replaces it. The emoji search field uses
 `slot={null}`, and the popover contains Escape so the first Escape closes only
 the icon picker before a second Escape can close the workspace editor dialog.
-Workspace avatars that render emoji icons set `data-bento-emoji-icon="true"` in
+Workspace avatars that have an icon set `data-bento-emoji-icon="true"` in
 the sidebar trigger and workspace switcher menu, then override the themed avatar
-background to persistent white in both color modes. Initials and legacy custom
-strings keep the workspace theme background. The sidebar workspace switcher
+background to persistent white in both color modes. Initials keep the workspace
+theme background. The sidebar workspace switcher
 trigger keeps Mux UI's neutral button shape but overrides that variant's
 background, border, and text colors with `--color-*` tokens so the control
 follows the active workspace brand instead of the neutral palette. The trigger

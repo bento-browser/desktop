@@ -313,25 +313,24 @@ Zen import path.
 Backup export/import uses schema v2 in
 `extensions/bento-tools/src/backup/BackupStore.ts`,
 `ImportExecutor.ts`, and the shared `extensions/_shared/export-schema.ts`
-validator re-exported by both shell and tools. Manual imports are limited to
+validator re-exported by both shell and tools. Only schema v2 is read: a file or
+stored backup with any other `schemaVersion` is refused. Manual imports are limited to
 10 MB before `FileReader` allocation. The shared validator caps collection and
-string sizes, validates the complete panel-layout tree and references, permits
+string sizes, requires a `panelKey` on every panel and a `panelLayout` on every
+workspace, validates the complete panel-layout tree and references, permits
 only supported navigation URL schemes, and rejects unknown or out-of-range
-settings. A key Bento retired is neither: `dropRetiredSettings` in `export-schema.ts`
-(`RETIRED_SETTING_KEYS`, today `defaultWorkspaceName` and `commandPaletteEnabled`) removes it from a backup's
-`settings` before validation (the caller's object is not changed) and from a profile's stored
-overrides when `SettingsStore` loads, so older backups and profiles still load and the rest
-of their settings apply. `SettingsStore` also rejects invalid stored or runtime settings
+settings, so a backup that still carries a setting Bento no longer has is refused.
+`SettingsStore` also rejects invalid stored or runtime settings
 patches so import validation cannot be bypassed through another action path.
 Every imported normal, panel, and fallback tab is created explicitly in the
 Settings caller's window. Snapshot collection filters
 incognito tabs before building normal-tab, panel-layout, and pinned-panel
-records. New automatic backups are tagged `private-filtered-v1`; untagged or
-unrecognized version-one entries are surfaced as `legacy-unknown`.
+records.
 A workspace export must include the
 same panel state that `PanelStore` persists for restart:
 
-- `panels[]` with durable `panelKey`, URL, and root panel `widthPx`;
+- `panels[]` with durable `panelKey`, URL (or `empty: true` for an empty panel,
+  see below), and root panel `widthPx`;
 - `panelLayout` with panel keys instead of tab ids, preserving root order,
   vertical groups, horizontal split groups, chooser nodes, and clamped ratios;
 - `mainWidthPx` for the workspace-scoped main content slot width;
@@ -345,6 +344,52 @@ new workspace. Do not export or import runtime tab ids; they are not durable
 across profiles or sessions. Do not treat `panelLayout` alone as the complete
 layout snapshot; workspace-level main width and strip scroll are separate
 `PanelStore` state and must travel with the backup payload.
+
+`collectSnapshot` ends with `toPortableSnapshot`
+(`extensions/bento-tools/src/backup/portableSnapshot.ts`), so every export and
+auto-backup passes `validateExportSchema` (`extensions/_shared/export-schema.ts`,
+whose limits the normalizer imports) and a restore can open it:
+
+- An empty panel (bento-shell's `moz-extension://<uuid>/dist/panel-newtab.html`,
+  whose origin differs per profile, or `about:newtab`) is written as
+  `{ panelKey, empty: true }` with no URL. Import creates its tab with no URL,
+  as a new panel does, and chrome shows Bento's new-tab page in it. The marker
+  is a field of its own, so no page URL, including one whose path looks like
+  the new-tab page, is ever read as an empty panel.
+- A tab, panel, pin or saved panel on any other URL the validator refuses
+  (`view-source:`, `data:`, an add-on page) is dropped; a dropped panel leaves
+  `panelLayout` through `removePersistedPanel`, as a closed panel does, and its
+  pin goes with it unless the pin's own URL can be opened.
+- A chooser whose owner panel was dropped is given to the first panel of its
+  top, as a read of the layout (`fromPersistenceRootNode`) does. Pitfall:
+  `removePersistedPanel` keeps the old owner when it takes that panel out of a
+  split top (panel A subdivided, then split into A and B over A's chooser, with
+  A dropped), and the validator refuses a chooser owner that is not a kept
+  panel, so without this step the whole backup fails to restore.
+- Over-limit counts are cut, keeping the first entries in order: 256
+  workspaces, 5,000 tabs per workspace and 20,000 in all (taken workspace by
+  workspace), 512 panels per workspace (a panel past the limit leaves the
+  layout like a dropped one), 512 pins per workspace and 10,000 saved panels.
+- Pins are renumbered from 0 per workspace in their current order (import adds
+  them in array order and does not read `order`).
+- Tab titles, custom titles and saved-panel titles are clipped to the
+  validator's 4,096 characters, workspace names to 1,024 and workspace ids
+  to 256. A theme id or icon longer than 256 characters is dropped, since a
+  cut one names nothing.
+- Panel, pin and main widths are clamped to 1 to 10,000 px, the strip scroll
+  to 0 to 1,000,000 px and `createdAt` to 0 or more; a non-finite width or
+  scroll is dropped.
+- Settings overrides are kept one key at a time when the validator accepts
+  that key and value, so a setting another build does not know is left out.
+
+A stored backup restore runs `toPortableSnapshot` again before
+`validateExportSchema`, because auto-backups written before it existed can hold
+those values and the restore path now validates stored backups; whatever the
+normalizer cannot read is refused with `schema_invalid`. Imported files are not
+normalized: a file is validated as it is. Regression check: back up a workspace
+with an empty panel and a pinned `view-source:` panel, restore it, and confirm
+the empty panel shows Bento's new-tab page and the other panels keep their
+layout.
 
 The Settings palette's Backup and data stage owns export, validation/import,
 restore, and delete affordances. Import files are capped at 10 MiB, and

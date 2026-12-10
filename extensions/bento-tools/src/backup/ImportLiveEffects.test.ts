@@ -48,7 +48,15 @@ describe('executeImport live effects', () => {
       bentoVersion: '0.0.0',
       exportedAt: 1,
       workspaces: [
-        { id: 'source', name: 'Imported', createdAt: 1, tabs: [], panels: [], pinnedPanels: [] },
+        {
+          id: 'source',
+          name: 'Imported',
+          createdAt: 1,
+          tabs: [],
+          panels: [],
+          panelLayout: { root: [] },
+          pinnedPanels: [],
+        },
       ],
       savedPanels: [],
       settings: { privacyProtectionLevel: 'hardened', defaultSearchEngine: 'ddg' },

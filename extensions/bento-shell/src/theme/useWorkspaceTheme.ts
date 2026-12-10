@@ -1,6 +1,6 @@
 // Drives the resolved presentation scope on the shell document's `<html>`
 // from the active workspace's raw `themeId`. The persisted id remains
-// untouched while undefined, aliases, unknown, and deleted ids resolve to an
+// untouched while undefined, unknown, and deleted ids resolve to an
 // explicit Default presentation. Mode mutations update the scope closure
 // atomically.
 //

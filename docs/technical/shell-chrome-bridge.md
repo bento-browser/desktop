@@ -602,16 +602,6 @@ documents, not chrome windows, and a chrome window is not a registered document.
   `extensions/bento-shell/src/theme/modeFade.ts`, used where the native bridge is absent) still
   schedules a local fade from it. `acceptChromeColorStamp` records only `{ run, seq }`, so a stale
   `flipAt` can never be replayed, and nothing about it is persisted.
-- Cached schema: a profile can still hold an older `notifyUiColorMode` schema whose `stamp` has
-  only `run` and `seq` (built-in add-on metadata is cached by version and this change adds no
-  version bump). That schema does not ignore `flipAt`: Firefox rejects the call for an unexpected
-  property, so the send fails and is only logged, and the direct event is lost (the
-  `BENTO_PANELS` route still carries the stamp, with its `flipAt`, later).
-  `createChromeColorModeSignal` therefore retries a failed send that carried
-  `flipAt` once with `{ run, seq }` only; the event then reaches chrome without a time, which
-  changes nothing about when it applies (the native presenter ignores `flipAt`; it is ordering
-  metadata only). Both failures are logged, together, only when the retry fails too, and nothing
-  is retried again (a stamp with no `flipAt` is not retried at all).
 - Hidden window: when the native presenter (`BentoModePresentation.sys.mjs`) begins a presentation
   it checks `document.hidden` (and the root's `bento-startup-loading`): a hidden window commits the
   mode instantly, with no capture and no fade. The presenter has no visibility listener, so a

@@ -93,7 +93,8 @@ migration wizard scoped to the detected Firefox and Zen profiles and preselected
 on them, rather than a generic picker defaulted to another browser, and
 onboarding resumes at the Privacy step after the restart. Empty Firefox/Zen
 profile entries with no migratable resources are not offered. Zen imports also
-translate Zen spaces into Bento workspaces and restore Zen tabs through Bento's
+translate Zen spaces into Bento workspaces (a space's emoji icon is kept; any other
+icon is replaced by the workspace's initial) and restore Zen tabs through Bento's
 workspace-aware session restore as the import completes. Zen pinned tabs become
 pinned Bento tabs. Zen essential tabs become pinned Bento panels. Chrome and
 other regular browser imports in this flow use Firefox's native migration wizard
@@ -319,7 +320,10 @@ split-panel ratios), open pinned panel references and their remembered widths,
 saved panels, settings, and the panel-strip scroll position. They are not a
 complete copy of restart state: tab folders, hidden panel headers, closed
 pinned-panel targets, and tabs and panels waiting to be restored are not included;
-bookmarks live in Firefox and are not part of the export.
+bookmarks live in Firefox and are not part of the export. An empty panel is
+saved as an empty panel and restores showing Bento's new-tab page; tabs and
+panels on pages a restore cannot open (such as `view-source:`, `data:` and
+add-on pages) are left out.
 Import adds the file's workspaces alongside the existing ones, and also applies
 any settings and saved panels the file includes. Restoring a stored backup adds
 its workspaces but leaves the current settings and saved panels unchanged. The
@@ -328,9 +332,6 @@ shows Restore and Delete actions, and both ask for confirmation before they run.
 
 Backup creation never serializes private-window tabs, panels, layouts, pins, or
 derived counts. Backup actions are unavailable from private Settings windows.
-New backups exclude private-window data; older stored backups remain readable but
-show "This backup predates private-data filtering. Its privacy safety is
-unknown." rather than being silently treated as verified.
 
 The sidebar tab list supports multi-selection for workspace organization.
 The tab list exposes a New button that opens a menu with New tab and New panel, in

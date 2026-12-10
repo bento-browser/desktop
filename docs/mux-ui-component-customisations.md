@@ -54,15 +54,6 @@ layers, welcome, workspace palette, Settings palette, panel trailer and shell CS
 2.6 to 4.2 KB); the other entries grew within the ratchet's tolerance, and advisory
 ceilings remain unchanged.
 
-For the prior RC1 migration, on 2026-10-05 isolated Node 24.21 validation passed both frozen installs,
-normal shell typecheck/lint/build, the Settings Ladle build and
-provider/config typecheck, 64 shell tests, 154 tools tests, six release-security tests, and four
-theme-selector tests. Theme regeneration is deterministic and chrome tokens were generated to a
-scratch path. The production dependency audit reported zero known
-vulnerabilities, and the release SBOM contains 709 components with the npm Mux
-integrity digest. These results cover the published RC; prior alpha test counts
-and screenshots are not evidence for it.
-
 The size checker covers the 12 normal JavaScript entries, `style.css`, and the
 plain `panel-newtab.css`. Existing advisory ceilings remain unchanged.
 An unchanged alpha baseline built in a separate source copy measured shell
@@ -505,8 +496,8 @@ earliest layer wins, which is why the light/dark flip's transition rule is in th
 before any other Bento stylesheet.
 Then the entry point loads Bento tokens, generated preset layers, and
 `theme/document-base.css`, the shared `html`/`body` defaults. Theme and mode
-attributes belong on the same scope element. `themeScope.ts` resolves aliases
-and unknown ids for presentation while `bento-tools` keeps persisted ids
+attributes belong on the same scope element. `themeScope.ts` resolves unknown
+ids to Default for presentation while `bento-tools` keeps persisted ids
 unchanged.
 
 The preset palettes (`@muxui/react/themes-apca.css`, the same presets as
@@ -1458,12 +1449,6 @@ A fraction of a role is `calc()` over its duration token, as a delay or a shorte
 phase: the collapse choreography's 0.6 moves and 1/32 staggers above, the import
 wizard's 0.4 delay. There is no Bento token for one, and the motion check allows no
 `--bento-*` variable in a `transition` or `animation`.
-
-Timing consequences of the default values worth knowing when comparing with an
-older build: the workspace slide runs 200 ms (was 260 ms), the focus ring settles in
-120 ms (was 350 ms), the sidebar footer cross-fade is gone (the footer buttons move into the rail's column instead), the pinned
-rail's `all` transition is 200 ms (was 300 ms), the hidden-sidebar slide-over is
-the 400 ms spring (was 200 ms, and 160 ms before that) and the skeleton shimmer is 1200 ms (was 1400 ms).
 
 Chrome-only notes:
 

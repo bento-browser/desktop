@@ -127,15 +127,12 @@ startup-migration path, the authoritative resume source is the
 resume stores. Final dismiss paths clear the stored step, set `welcomeSeen=true`,
 and close the overlay. A stored or hashed value outside 0 to 7 is ignored; with
 no valid resume source onboarding starts at Welcome.
-Chrome's fallback constant `BENTO_WELCOME_POST_IMPORT_STEP = '4'` in
-`bento-shell-mount.js` seeds `__bentoPendingWelcomeResumeStep` and is returned by
-`parseWelcomeImportResumeStep` when an import title cannot be parsed. It is the
-Privacy step's index, the step after Import. The shell always sends the real next
-step (4), so the fallback is not reached on the normal path, but it must move with
-the step table: the constant read `'2'` after Appearance was added (Import's own
-index) and was not updated, and inserting Theme shifted every later index again.
-`WelcomeSurfaces.test.ts` reads the constant from the mount script and checks it
-against `stepIndexOf('privacy')`.
+Chrome keeps no step number of its own: `__bentoPendingWelcomeResumeStep` in
+`bento-shell-mount.js` starts empty and takes the step from the import title
+(`parseWelcomeImportResumeStep`, which returns empty for a title without one). Every
+title the welcome page sends carries the next step (`importTitle`, `firefoxZenTitle`),
+and the embedded import, whose restart also reads the value, opens only after such a
+title, so a restart always has a step. An empty value would leave no hash.
 For local development, `scripts/sync-builtin-addon-symlinks.sh` must refresh
 every built `engine/obj-*` app bundle because `scripts/dev-launch.sh` chooses
 the newest `Bento.app`; otherwise `pnpm run dev:fresh` can launch a stale bundle
@@ -795,8 +792,7 @@ footer always in view.
 Pitfalls:
 
 - Inserting a step shifts every later index. The persisted `bento-welcome-step`, the
-  `#bentoWelcomeStep` hash, `BENTO_IMPORT_*_<step>_<ts>` and chrome's
-  `BENTO_WELCOME_POST_IMPORT_STEP` all carry the number. A profile that quit mid-flow
+  `#bentoWelcomeStep` hash and `BENTO_IMPORT_*_<step>_<ts>` all carry the number. A profile that quit mid-flow
   before this step existed reopens one step earlier than it left (a stored 3, then
   Import, reopens on Theme); first run only.
 - The preview's panel and sidebar children must not shrink (`flex: none`): with the

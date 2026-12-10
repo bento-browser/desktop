@@ -51,36 +51,4 @@ describe('createChromeColorModeSignal', () => {
     expect(send).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });
-
-  it('retries once without flipAt when the send with it fails, and logs only if that fails too', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    // An older cached schema rejects the unexpected `flipAt` property.
-    const send = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('Unexpected property "flipAt"'))
-      .mockResolvedValue(undefined);
-    const signal = createChromeColorModeSignal(send, 'light');
-
-    signal('dark', stamp(1));
-    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
-    expect(send).toHaveBeenNthCalledWith(1, 'dark', stamp(1));
-    expect(send).toHaveBeenNthCalledWith(2, 'dark', { run: 'run-a', seq: 1 });
-    await Promise.resolve();
-    expect(warn).not.toHaveBeenCalled();
-
-    // Both fail: one retry, no loop, both errors logged together.
-    const failing = vi.fn().mockRejectedValue(new Error('no window'));
-    const failed = createChromeColorModeSignal(failing, 'light');
-    failed('dark', stamp(1));
-    await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
-    expect(failing).toHaveBeenCalledTimes(2);
-    expect(warn.mock.calls[0]).toHaveLength(3);
-
-    // A stamp without a time has nothing to leave out, so it is not retried.
-    const untimed = vi.fn().mockRejectedValue(new Error('no window'));
-    createChromeColorModeSignal(untimed, 'light')('dark', { run: 'run-a', seq: 1 });
-    await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(2));
-    expect(untimed).toHaveBeenCalledTimes(1);
-    warn.mockRestore();
-  });
 });

@@ -34,8 +34,13 @@ export function seedDefault(): Workspace[] {
 export function seedMany(): Workspace[] {
   const workspaces: Workspace[] = [
     makeWorkspace({ id: 'w-personal', name: 'Personal', createdAt: 1 }),
-    makeWorkspace({ id: 'w-work', name: 'Work', themeId: 'teal', createdAt: 2 }),
-    makeWorkspace({ id: 'w-side', name: 'Side project', themeId: 'terracotta', createdAt: 3 }),
+    makeWorkspace({ id: 'w-work', name: 'Work', themeId: 'monochrome-teal', createdAt: 2 }),
+    makeWorkspace({
+      id: 'w-side',
+      name: 'Side project',
+      themeId: 'monochrome-terracotta',
+      createdAt: 3,
+    }),
   ];
   seedWorkspaces(workspaces, 'w-work');
   return workspaces;
@@ -46,7 +51,7 @@ export function seedLongName(): Workspace[] {
     makeWorkspace({
       id: 'w-long',
       name: 'A very long workspace name that needs to truncate',
-      themeId: 'rosewater',
+      themeId: 'monochrome-rosewater',
       createdAt: 1,
     }),
   ];
