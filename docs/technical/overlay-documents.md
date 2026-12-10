@@ -60,7 +60,7 @@ talks to tools through the BentoShellBus relay, not the shell bus; see
 Source of truth: `bento-tools` and the shell mirrors are unchanged; overlay
 documents hold no persistent state. Chrome renderer path: the host `vbox`
 elements stay in the window from startup (they are cheap, and the workspace
-layers, Bookmarks view and tooltip hosts must stay laid out); only the heavy part, the
+layers and tooltip hosts must stay laid out); only the heavy part, the
 `<browser>` and its document, is deferred. `patches/chrome-layout` still declares
 the palette, merge-palette, and menu `<browser>` elements, which only get their
 `src` later; the other hosts get their `<browser>` from `createOverlayFrame` when
@@ -382,17 +382,15 @@ here; the document's data is Firefox's bookmarks (Places) through `bento-tools`,
 - **Opening.** `BENTO_OPEN_BOOKMARKS_<ts>` from the sidebar shell frame and the command
   palette frame, or `Cmd/Ctrl+Shift+O`. `showBookmarksView` refuses in a private window and
   while the Bookmarks manager is off in Settings (below), records the focused element and selected tab (unless the view is already open, which the
-  root attribute or a waiting open says; the host stays laid out while hidden, so its layout
-  says nothing),
+  root attribute or a waiting open says),
   dismisses the command palette, merge palette, workspace palette and Settings, and goes
   through `openOverlay` like every other overlay.
   The reveal (on the document's readiness announcement) removes the host's `hidden`, sets its
   `display: flex`, its opacity to 1 and `bento-bookmarks-view` on `documentElement` in one style
-  flush (the attribute makes the host visible, so it shows at once), lays the host out
-  (`getBoundingClientRect`, see Pitfalls), sends `BentoBookmarksViewShow` (a frame script that
-  dispatches `bento-bookmarks-show` in the document, as Settings does) and focuses the frame on
-  the next tick. A repeated request while it is open shows it again and keeps the first request's
-  focus record.
+  flush, so it shows at once, lays the host out (`getBoundingClientRect`, see Pitfalls), sends
+  `BentoBookmarksViewShow` (a frame script that dispatches `bento-bookmarks-show` in the
+  document, as Settings does) and focuses the frame on the next tick. A repeated request while
+  it is open shows it again and keeps the first request's focus record.
 - **Refused under a prompt.** `showBookmarksView` returns, before it dismisses or records
   anything, while `isTabDialogShowing`: a browser the window shows (`gBrowser.selectedBrowsers`,
   so every panel of a split view) has the `tabDialogShowing` attribute, which Firefox's
@@ -422,10 +420,10 @@ here; the document's data is Firefox's bookmarks (Places) through `bento-tools`,
   next tick through `focusOverlayFrame(frame, mayFocus)`, is skipped if an overlay above has
   appeared by then.
 - **Closing.** `BENTO_CLOSE_BOOKMARKS_<ts>` from the bookmarks frame, `Cmd/Ctrl+Shift+O`
-  again, or Esc (below). `hideBookmarksView` removes the attribute (the host is
-  `visibility: hidden` again) and sets its opacity to 0 in one style flush, so the chrome is back in the frame the view
-  goes; `hideOverlayHostAfterFade(host, null, true)` measures no transition and commits
-  `hidden` and the presentation false at once, keeping the host laid out. It sends
+  again, or Esc (below). `hideBookmarksView` removes the attribute and sets the host's opacity
+  to 0, so the chrome is back in the frame the view goes; `hideOverlayHostAfterFade(host)`
+  measures no transition and commits `display: none`, `hidden` and the presentation false at
+  once. It sends
   `BentoBookmarksViewHide` (`bento-bookmarks-hide`; not sent before the first show, and a Show
   and a Hide share a generation counter, as in Settings), and returns the focus: to the
   element that had it when the view opened, or to the selected tab when that changed (a tab
@@ -526,23 +524,16 @@ here; the document's data is Firefox's bookmarks (Places) through `bento-tools`,
   `inlineFade: false`, and `bento-shell-mount.css` gives `#bento-bookmarks-host`
   `transition: none`. Its generated twin in `bento-chrome-theme.css`
   (`node scripts/fade-twins.mjs`) carries only the colour-mode fade's colours, so a flip during
-  an open or close changes nothing about it. The host is laid out from window startup
-  (`display: flex`, like the workspace layers host) and stays laid out after a close, so the
-  view's frame is created and laid out at the window's size while the view is closed and nothing
-  resizes at the reveal. The view appears at once with the chrome beneath hidden in the same
-  frame; a frame first laid out at the reveal, in a `display: none` host, could show nothing
-  there for a frame or more, which a fade used to cover. The closed host is `visibility: hidden`
-  (`#bento-bookmarks-host` in `bento-shell-mount.css`), so its frame is out of the focus order
-  (Tab, Shift+Tab, F6), hit-testing and the accessibility tree; `:root[bento-bookmarks-view]
-  #bento-bookmarks-host` makes it visible. The attribute is the one switch: before the first
-  open, while an open waits for its document, after a normal or an `immediate` close and through
-  a dev reload (`suspend` removes it) the host is hidden, and the reveal makes it visible in the
-  flush that sets its opacity, so `focusOverlayFrame` (next tick) focuses a visible frame.
-  `scripts/mount-fade-css.test.mjs` checks that every `:root[bento-bookmarks-view]` rule has no
-  transition or `transition: none`, the host's two rules (`transition: none` and the visibility
-  pair) and that its twin keeps only the colours. The document resets itself on the hide
-  (`hideToken` in `BookmarksView.tsx`: search, editors, menus, toasts), so a reopen paints the
-  reset view on its first frame.
+  an open or close changes nothing about it. While the view is closed (before the first open,
+  while an open waits for its document, after a close) the host has `hidden` and computes
+  `display: none` (Firefox's `:where([hidden]) { display: none !important }` in
+  `global-shared.css` wins over an inline `display`), so its frame is out of the focus order
+  (Tab, Shift+Tab, F6), hit-testing and the accessibility tree, and is laid out again at each
+  reveal. `scripts/mount-fade-css.test.mjs` checks that every `:root[bento-bookmarks-view]` rule
+  has no transition or `transition: none`, that the host's rule is `transition: none` alone and
+  that its twin keeps only the colours. The document resets itself on the hide (`hideToken` in
+  `BookmarksView.tsx`: search, editors, menus, toasts), so a reopen paints the reset view on its
+  first frame.
 - **Address bar.** While the view is open the sidebar is hidden, so `Cmd+L` opens the centered
   address bar (`canAnchorAddrbarToSidebarRow`) instead of anchoring it to an invisible row.
 - **Dev reload.** `overlayEntry`'s `suspend` removes the attribute for `bookmarks`, so the
@@ -580,11 +571,10 @@ Pitfalls:
   (`DOMWillOpenModalDialog`). The dialog gives the focus back, when it closes, to the element
   that had it when it opened; the hidden frame cannot take it, and the focus ended on nothing
   after an `alert()` was answered.
-- Keep the host laid out while closed (`visibility: hidden`, never `display: none`). With no
-  fade to cover it, a frame first laid out at the reveal could show an empty window for a frame
-  or more, since the chrome beneath hides in the same flush. `opacity: 0` and
-  `pointer-events: none` alone are not enough: the closed frame stays in Tab, Shift+Tab and F6
-  order and in the accessibility tree.
+- The host is not kept laid out while closed. 14a06db9 and 0de76166 tried (inline
+  `display: flex` with `hidden`, plus a `visibility: hidden` rule), but `hidden` wins and the
+  host computed `display: none` anyway, so that code did nothing and was removed. The workspace
+  layers host still has the same inline `display: flex` with `hidden` after a close.
 - Hide with `visibility`, not `display`, except `#PersonalToolbar`. Boxes that keep their size
   fire no resize observer and persist no bogus width; the toolbar row is the one that has to
   go for the strip to be a single row.

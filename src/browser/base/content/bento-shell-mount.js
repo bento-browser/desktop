@@ -2483,13 +2483,6 @@
     // opacity:0 and hidden=true already set by ensureOverlayHost defaults.
   }
 
-  // The Bookmarks view host stays laid out too, so its frame is created and laid out at the
-  // window's size while the view is closed, and nothing resizes at the reveal: the view appears at
-  // once with the chrome beneath hidden in the same frame. bento-shell-mount.css keeps the closed
-  // host visibility:hidden (out of focus, hit-testing and the accessibility tree).
-  const bookmarksHostInit = document.getElementById('bento-bookmarks-host');
-  if (bookmarksHostInit) bookmarksHostInit.style.display = 'flex';
-
   const panelNavigatorTooltipHostInit = document.getElementById('bento-panel-navigator-tooltip-host');
   if (panelNavigatorTooltipHostInit) {
     panelNavigatorTooltipHostInit.removeAttribute('hidden');
@@ -2783,7 +2776,7 @@
   // closes, and the Library key is Firefox's again (applyChromeBookmarksEnabled).
 
   // Open from the moment its reveal sets the root attribute until its hide removes it, and while an
-  // open waits for the document. (The host stays laid out while hidden, so its layout says nothing.)
+  // open waits for the document.
   function isBookmarksViewOpen() {
     return (
       document.documentElement.hasAttribute(BOOKMARKS_VIEW_ATTR) ||
@@ -2913,9 +2906,9 @@
     });
   }
 
-  // Every close is at once: the host has no transition, so hideOverlayHostAfterFade commits the
-  // hidden state now. `immediate` is for a dialog in the page area under the view, which takes the
-  // focus: no focus move, unless `dialogOpening` says the dialog opens now (below).
+  // Every close is at once: the host has no transition, so hideOverlayHostAfterFade commits
+  // display:none and `hidden` now. `immediate` is for a dialog in the page area under the view,
+  // which takes the focus: no focus move, unless `dialogOpening` says the dialog opens now (below).
   function hideBookmarksView({ immediate = false, dialogOpening = false } = {}) {
     overlays.cancel('bookmarks');
     const root = document.documentElement;
@@ -2926,10 +2919,8 @@
     if (!host) return;
     // Read before the host goes: whether the focus is still in the view.
     const viewHasFocus = document.activeElement === document.getElementById('bento-bookmarks-frame');
-    // Removing the attribute above made the host visibility:hidden; it stays laid out (see
-    // bookmarksHostInit), like the workspace layers host.
     host.style.opacity = '0';
-    hideOverlayHostAfterFade(host, null, true);
+    hideOverlayHostAfterFade(host);
     // The document stays loaded, so it is told: an open inline editor or search is dropped now.
     dispatchBookmarksViewHide();
     // A dialog gives the focus back, when it closes, to the element that had it when it opened
