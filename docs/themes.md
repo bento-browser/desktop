@@ -128,8 +128,8 @@ pnpm theme:import sunset ~/Desktop/sunset.css \
 ```
 
 `<id>` must be lowercase kebab-case (`/^[a-z][a-z0-9-]*$/`). `default` is
-refused: Default follows Harbour (see below). Package ids and their legacy
-monochromatic aliases are reserved and cannot be shadowed by a repo-local theme.
+refused: Default follows Harbour (see below). Package ids are reserved and cannot
+be shadowed by a repo-local theme.
 
 The script ([scripts/import-theme.mjs](../scripts/import-theme.mjs))
 does two things:

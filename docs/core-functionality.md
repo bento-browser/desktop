@@ -1049,6 +1049,8 @@ unchanged.
   Bookmarks Toolbar folder shows one hint line.
 
 
+## Primary user flows
+
 ### Build a persona workspace
 
 1. Create or switch to a workspace for the current task.

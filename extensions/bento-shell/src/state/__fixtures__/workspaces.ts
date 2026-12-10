@@ -72,17 +72,28 @@ export function seedEmpty(): void {
   seedWorkspaces([], null);
 }
 
-/** The command palette's workspaces: each in its own theme, with an emoji, a letter or no
- * icon (the mark then shows the initial). Work is active. */
+/** The command palette's workspaces: each in its own theme, with an emoji or no icon (the
+ * mark then shows the initial). Work is active. */
 export function seedPaletteWorkspaces(): Workspace[] {
   const workspaces: Workspace[] = [
-    makeWorkspace({ id: 'w-work', name: 'Work', themeId: 'teal', icon: '💼', createdAt: 1 }),
-    makeWorkspace({ id: 'w-personal', name: 'Personal', themeId: 'terracotta', createdAt: 2 }),
+    makeWorkspace({
+      id: 'w-work',
+      name: 'Work',
+      themeId: 'monochrome-teal',
+      icon: '💼',
+      createdAt: 1,
+    }),
+    makeWorkspace({
+      id: 'w-personal',
+      name: 'Personal',
+      themeId: 'monochrome-terracotta',
+      createdAt: 2,
+    }),
     makeWorkspace({
       id: 'w-research',
       name: 'Research',
-      themeId: 'rosewater',
-      icon: 'R',
+      themeId: 'monochrome-rosewater',
+      icon: '🔬',
       createdAt: 3,
     }),
   ];

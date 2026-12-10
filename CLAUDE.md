@@ -158,6 +158,7 @@ When adding, removing, or changing working core implementation behavior:
 | Flat layout geometry, splitters, choosers, subdivisions | `flat-panel-layout.md` |
 | Panel cycling, BentoKey actor, favicon navigator, focus rings | `panel-traversal-focus.md` |
 | Pinned panels, saved panels, add-panel trailer | `panel-widgets.md` |
+| Bookmarks manager, `bento-places` experiment, save popover and bookmarks toolbar | `bookmarks.md` |
 | Color mode, themes, tokens, shell bundle | `theming.md` |
 | Manual regression checklist, submenu and palette search notes | `manual-regression-areas.md` |
 

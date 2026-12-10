@@ -129,8 +129,13 @@ export function seedDuplicates(
   seedWorkspaces(
     [
       makeWorkspace({ id: DUPLICATES_WORKSPACE_ID, name: 'Design', createdAt: 1 }),
-      makeWorkspace({ id: 'w-work', name: 'Work', themeId: 'teal', createdAt: 2 }),
-      makeWorkspace({ id: 'w-personal', name: 'Personal', themeId: 'terracotta', createdAt: 3 }),
+      makeWorkspace({ id: 'w-work', name: 'Work', themeId: 'monochrome-teal', createdAt: 2 }),
+      makeWorkspace({
+        id: 'w-personal',
+        name: 'Personal',
+        themeId: 'monochrome-terracotta',
+        createdAt: 3,
+      }),
       makeWorkspace({ id: 'w-research', name: 'Research', icon: '🔬', createdAt: 4 }),
     ],
     DUPLICATES_WORKSPACE_ID,

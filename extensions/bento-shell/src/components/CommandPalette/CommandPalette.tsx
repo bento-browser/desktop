@@ -597,10 +597,6 @@ function workspaceInitial(name: string): string {
   return trimmed.length > 0 ? trimmed[0]!.toUpperCase() : '?';
 }
 
-function looksLikeEmojiValue(value: string): boolean {
-  return /[\p{Extended_Pictographic}\p{Regional_Indicator}️]/u.test(value);
-}
-
 /** A row's leading mark: favicon, workspace mark or icon. */
 function RowMark({ command, colorScheme }: { command: BentoCommand; colorScheme: string }) {
   if (command.kind === 'tab' || command.kind === 'panel') {
@@ -614,7 +610,8 @@ function RowMark({ command, colorScheme }: { command: BentoCommand; colorScheme:
         size="sm"
         className="bento-command-palette__workspace-mark"
         {...getThemeScopeAttributes(themeId, colorScheme)}
-        data-bento-emoji-icon={icon && looksLikeEmojiValue(icon) ? 'true' : undefined}
+        // WorkspaceStore keeps only emoji icons.
+        data-bento-emoji-icon={icon ? 'true' : undefined}
       >
         <Avatar.Fallback>{icon || workspaceInitial(name)}</Avatar.Fallback>
       </Avatar.Root>

@@ -450,5 +450,5 @@ in a folder, one asleep) and the current tab open twice:
    tab menu's Also open in lists both workspaces. With that workspace shown in another window,
    choosing it brings that window forward with the copy selected. Open Also open in, navigate
    the listed copy to another address in its workspace, then choose the item: nothing happens.
-6. Collapse the sidebar with the view open: it closes and the rail shows no numbers; the
-   numbers fade with the row text during the collapse.
+6. Collapse the sidebar with the view open: the view closes, and the rail shows nothing for
+   duplicates.

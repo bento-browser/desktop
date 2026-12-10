@@ -1,8 +1,8 @@
 // The notice after the duplicates view closed tabs: "Closed N duplicate tabs" with Undo, as a
 // card in SidebarCards. It appears when tools reports the close finished (N is what really
 // closed; nothing shows for none), and its time starts then. It goes on Undo, when a newer close
-// replaces it, or after the Bookmarks toasts' time with nothing on it (the pointer or the
-// focus holds it). Hidden in the rail.
+// replaces it, or after NOTICE_MS with nothing on it (the pointer or the focus holds it). Hidden
+// in the rail.
 
 import { useEffect, useRef } from 'react';
 import { Button, Text } from '@muxui/react';
@@ -10,10 +10,11 @@ import { dispatch } from '../../bridge/useToolsPort';
 import { useDuplicatesViewStore } from '../../state/duplicatesView';
 import { useInvertedThemeScope } from '../../theme/useInvertedThemeScope';
 import { createDismissTimer, type DismissTimer } from '../BookmarksView/dismissTimer';
-import { TOAST_MS } from '../BookmarksView/Toasts';
 import { useCardPresence } from '../SidebarCards/useCardPresence';
 import { noticeLabel } from './reviewModel';
 import './DuplicatesView.css';
+
+const NOTICE_MS = 6000;
 
 export function DuplicatesNotice({ rail = false }: { rail?: boolean }) {
   const notice = useDuplicatesViewStore((s) => s.notice);
@@ -25,7 +26,7 @@ export function DuplicatesNotice({ rail = false }: { rail?: boolean }) {
   const operationId = notice?.operationId;
   useEffect(() => {
     if (!operationId) return;
-    const countdown = createDismissTimer(TOAST_MS, () =>
+    const countdown = createDismissTimer(NOTICE_MS, () =>
       useDuplicatesViewStore.getState().clearNotice(),
     );
     timer.current = countdown;

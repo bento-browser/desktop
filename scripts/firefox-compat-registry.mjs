@@ -3476,7 +3476,7 @@ export const MEMBERS = [
     how: 'listens',
     probe: 'E',
     sites: ['patches/core-ui/12-center-native-preferences.patch#DOMFrameContentLoaded', 'bridgePreferenceDialog'],
-    use: "Chrome-only event fired on a top window, capture phase, when a frame's document has parsed; SubDialog injects its sheets on the same event. On the about:preferences window gSubDialog's dialogOptions.styleSheets carries bento-chrome-tokens.css and preferences.js copies the page root's data-bento-theme and data-color-mode onto a .dialogFrame document's root. On the browser window the mount script does the same for a .dialogFrame whose document links preferences.css (Clear recent history through gDialogBox): it inserts the token sheet before preferences.css and sets the Default theme and the window's mode. Either way the token sheet's aliases resolve in the dialog from its first paint.",
+    use: "Chrome-only event fired on a top window, capture phase, when a frame's document has parsed; SubDialog injects its sheets on the same event. On the about:preferences window gSubDialog's dialogOptions.styleSheets carries bento-chrome-tokens.css and preferences.js copies the page root's data-bento-theme and data-color-mode onto a .dialogFrame document's root. On the browser window the mount script does the same for a .dialogFrame whose document links preferences.css (Clear recent history through gDialogBox): it inserts the token sheet before preferences.css and sets the Default theme and the window's mode. Either way the token sheet's Mux tokens resolve in the dialog from its first paint.",
     at: [FF.subDialog, 'this\\._window\\.addEventListener\\("DOMFrameContentLoaded", this, true\\)', 857],
   },
   {

@@ -1555,8 +1555,7 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   writes, which a crash mid-publish could leave behind. Measured on the 158.0 dev build with a throwaway profile:
   the `resource://app/` instance listed the sidebar, the `resource:///` instance
   listed none and held the only background binding. The shell manifest version was
-  bumped because the experiment schema lost functions and events. `bento-tools`
-  deletes the retired `bento.graphPublication.v1` storage key at startup.
+  bumped because the experiment schema lost functions and events.
 - Bento functionality: shell documents in a private window reach the shell
   background through a JSWindowActor pair and a parent-process hub, because
   `BroadcastChannel` is partitioned by `privateBrowsingId`. The actor attaches to
@@ -3673,7 +3672,7 @@ var(--ext-theme-background-transition)` on `#nav-bar` only matters if a theme ch
   rendering preferences cards and box groups as borderless neutral-5 tiles. The
   document root carries `data-bento-theme="default"` and a `data-color-mode`
   that `preferences.js` copies from the root of the window hosting the page,
-  because the token sheet's aliases and mode blocks apply only to elements with
+  because the token sheet's Mux tokens and mode blocks apply only to elements with
   those attributes; `color-scheme` follows the same attribute so Firefox's
   `light-dark()` tokens agree. Settings subdialogs load `preferences.css` too:
   `gSubDialog` injects the token sheet into them and `preferences.js` copies
@@ -3769,8 +3768,7 @@ var(--ext-theme-background-transition)` on `#nav-bar` only matters if a theme ch
   later the same day (see the Shell Bus Relay entry); bento-tools numbers its own
   run for durable-operation ownership.
 - Bento functionality: none; Bento's settings live in the Settings palette
-  (entry above). `bento-tools` deletes the retired `bento.nativeSessions.v1`
-  storage key at startup and keeps `bento.nativeOperations.v1`, the durable
+  (entry above). `bento-tools` keeps `bento.nativeOperations.v1`, the durable
   operation records the palette still uses. The `BentoOpenMergePalette` window
   listener of the mount script was removed with the pane's Merge button.
 - Vanilla Firefox surface no longer touched: config-backed preferences panes
@@ -5309,7 +5307,7 @@ below is generated; edit the registry, then run
 | `JSActor.sendQuery` | source (engine only) | Waits for the overlay actor to apply parent-owned presentation state synchronously before native reveal or focus. | `src/browser/base/content/bento-shell-mount.js#setOverlayPresentation`, `src/browser/actors/BentoShellBusParent.sys.mjs#sendQuery`, `src/browser/actors/BentoShellBusChild.sys.mjs#sendQuery` | `dom/chrome-webidl/JSActor.webidl:16` |
 | `JSWindowActorChild.document` | source (engine only) | Binds presentation updates to the actor document; a WindowProxy may already refer to a replacement page during navigation. | `src/browser/actors/BentoShellBusChild.sys.mjs#this.document` | `dom/chrome-webidl/JSWindowActor.webidl:60` |
 | `CanonicalBrowsingContext.topChromeWindow` | source (engine only) | The BentoShellBus parent actor reads it to find the browser window that hosts a shell frame, and takes the document's window id and privacy from it (embedderElement.ownerGlobal is null for these frames). preferences.js reads the window that hosts about:preferences to copy its Bento color mode onto the page root. It reads it again on every 'bento-ui-color-mode' notification, on visibilitychange and on focus, because a tab moved to another window keeps the document. | `patches/core-ui/12-center-native-preferences.patch#topChromeWindow`, `src/browser/actors/BentoShellBusParent.sys.mjs#topChromeWindow` | `dom/chrome-webidl/BrowsingContext.webidl:355` |
-| `DOMFrameContentLoaded` | source (engine only) | Chrome-only event fired on a top window, capture phase, when a frame's document has parsed; SubDialog injects its sheets on the same event. On the about:preferences window gSubDialog's dialogOptions.styleSheets carries bento-chrome-tokens.css and preferences.js copies the page root's data-bento-theme and data-color-mode onto a .dialogFrame document's root. On the browser window the mount script does the same for a .dialogFrame whose document links preferences.css (Clear recent history through gDialogBox): it inserts the token sheet before preferences.css and sets the Default theme and the window's mode. Either way the token sheet's aliases resolve in the dialog from its first paint. | `patches/core-ui/12-center-native-preferences.patch#DOMFrameContentLoaded`, `bridgePreferenceDialog` | `toolkit/modules/SubDialog.sys.mjs:857` |
+| `DOMFrameContentLoaded` | source (engine only) | Chrome-only event fired on a top window, capture phase, when a frame's document has parsed; SubDialog injects its sheets on the same event. On the about:preferences window gSubDialog's dialogOptions.styleSheets carries bento-chrome-tokens.css and preferences.js copies the page root's data-bento-theme and data-color-mode onto a .dialogFrame document's root. On the browser window the mount script does the same for a .dialogFrame whose document links preferences.css (Clear recent history through gDialogBox): it inserts the token sheet before preferences.css and sets the Default theme and the window's mode. Either way the token sheet's Mux tokens resolve in the dialog from its first paint. | `patches/core-ui/12-center-native-preferences.patch#DOMFrameContentLoaded`, `bridgePreferenceDialog` | `toolkit/modules/SubDialog.sys.mjs:857` |
 | `dialogFrame` | source (engine only) | Class of the <browser> in the about:preferences dialog template that SubDialog clones into #dialogStack for each Settings subdialog. preferences.js matches it on DOMFrameContentLoaded and queries #dialogStack .dialogFrame on each color mode change to copy the mode onto open subdialog roots. | `patches/core-ui/12-center-native-preferences.patch#dialogFrame` | `browser/components/preferences/preferences.xhtml:279` |
 | `window-modal-dialog-template` | source (engine only) | The browser window's gDialogBox clones this template's <browser class="dialogFrame"> into #window-modal-dialog for each window-modal dialog (Clear recent history among them). The mount script matches .dialogFrame on DOMFrameContentLoaded and queries every .dialogFrame in the window on each color mode write (writeGrantedChromeMode), bridging only those whose document links preferences.css; tab-modal frames from #dialogStackTemplate carry the same class. | `bridgePreferenceDialog` | `browser/base/content/browser.xhtml:142` |
 | `JSWindowActorParent.manager` | source (engine only) | The BentoShellBus parent actor reads its WindowGlobalParent to check which document a relayed message comes from. | `src/browser/actors/BentoShellBusParent.sys.mjs#manager` | `dom/chrome-webidl/JSWindowActor.webidl:26` |
