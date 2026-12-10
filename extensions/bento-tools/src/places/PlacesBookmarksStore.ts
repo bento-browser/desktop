@@ -733,6 +733,7 @@ export class PlacesBookmarksStore {
 
   /** Reads whether the clipboard holds something to paste. Never rejects. */
   async #refreshClipboard(): Promise<void> {
+    if (!this.#active) return;
     try {
       const canPaste = await browser.bentoPlaces.canPaste();
       this.#setClipboard({ ...this.#clipboard, canPaste });

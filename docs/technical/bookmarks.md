@@ -888,9 +888,10 @@ store's `active` is the gate): a file action answers `bookmarks/fileResult` with
 `requestSnapshot`, `clipboard/refresh` and `favicons/request` get no answer (an empty snapshot would
 show the view as failed); every other action answers a `bookmarks/notice` "the Bookmarks manager is
 off". A write that was queued at the switch is refused by the store with the same notice; one
-already inside Places completes but sends nothing. The connect snapshot is not sent, and the
-experiment's parent script is never loaded in a session where the manager stays off (it has no
-`startup` event). The only bookmark work left at startup is the removal of the prototype's
+already inside Places completes but sends nothing. The connect snapshot is not sent. Tools makes no
+`bentoPlaces` call while off; the experiment declares no `startup` event, so in a session where the
+manager stays off its parent script is expected not to load at all (Firefox loads an experiment's
+parent script on first use; not yet checked in the Browser Toolbox). The only bookmark work left at startup is the removal of the prototype's
 `bento.bookmarks.v1` key.
 
 The shell drops its copy too: `bridge/useToolsPort.ts` resets `state/bookmarks.ts` when a settings
@@ -1141,7 +1142,9 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
     turn Bookmarks manager Off: the view closes and Settings stays. `Cmd+Shift+O` opens the Library,
     the star and toolbar are Firefox's.
     Turn it On: the Bento ones return without a restart. Quit and relaunch with it Off: the
-    setting and the Library key hold.
+    setting and the Library key hold. **Browser Toolbox Console**, with it Off: no `bentoPlaces`
+    call runs (a breakpoint in the experiment's `canPaste` and `getTree` is never hit while pages
+    load and the star is used), and turning it On and Off again needs no restart.
 26. **Bento window**: check the macOS window buttons stay visible and the window still drags from the
     top strip while the view, the popover and the toolbar menus are open and after they close.
 27. **Bento window**, clipboard, with a Library window open beside it: select two bookmarks and
@@ -1291,9 +1294,9 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
 - `getVisits` and `getUndoState` are part of the full read but must not fail it: a failed read is
   logged and leaves them empty.
 - The default folder is refreshed only by a full read, by `bookmarks/setDefaultFolder` and by
-  `bookmarks/requestSnapshot`. Firefox's own star panel (a private window, or the manager off) changes
-  the pref without an event, so a popup document that was not asked since then can save into the
-  older folder. The view asks on every show, so opening it refreshes the folder for everyone.
+  `bookmarks/requestSnapshot`. Firefox's own star panel (a private window) changes the pref without an
+  event, so a popup document that was not asked since then can save into the older folder. A change
+  made while the manager is off is read when it is turned on, because that start reads the whole tree. The view asks on every show, so opening it refreshes the folder for everyone.
 - Every `requestSnapshot` reply is a full snapshot to the regular audience, so each view show rebuilds
   the indexes in every shell document that reads bookmarks. Deltas keep the rest of the time cheap.
 - `bookmarks/open` does not wait for earlier opens, and `panel/openAt` reads the insert position
@@ -1502,7 +1505,7 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
   Cmd+V on the body created bookmarks in the shown folder.
 - Keep an explicit scheme in a typed address. Treating any `word:digits` as host and port turned
   `tel:123` into `https://tel:123/`.
-- Refuse late manager-only actions while the manager is off. An Undo, Redo or tag rename sent just
+- Refuse every `bookmarks/*` action while the manager is off. An Undo, Redo or tag rename sent just
   before the switch still changed Places.
 
 ### Popover and toolbar
