@@ -272,8 +272,10 @@ describe('portable backup snapshots', () => {
     expect(validateExportSchema(withPanel({ panelKey: 'p0' }))).toBeNull();
   });
 
-  it('gives a chooser whose owner was dropped to the panel left in its top', () => {
-    // Panel A was subdivided, then split: A and B side by side over A's unfilled chooser.
+  it("gives a chooser whose dropped owner is in another root node to its top's first panel", () => {
+    // Saved by a build before the chooser-owner fix: A owned the unfilled chooser under A and B,
+    // then was broken out, and the chooser still names it. Removing A touches only A's own root
+    // node, so only the normalizer's owner pass can repair the chooser.
     const snapshot = snapshotOf([
       workspaceOf({
         panels: [
@@ -288,19 +290,11 @@ describe('portable backup snapshots', () => {
               id: 'v',
               ratio: 0.5,
               children: [
-                {
-                  kind: 'group',
-                  axis: 'horizontal',
-                  id: 'h',
-                  ratio: 0.5,
-                  children: [
-                    { kind: 'panel', panelKey: 'a' },
-                    { kind: 'panel', panelKey: 'b' },
-                  ],
-                },
+                { kind: 'panel', panelKey: 'b' },
                 { kind: 'chooser', id: 'c', ownerPanelKey: 'a' },
               ],
             },
+            { kind: 'panel', panelKey: 'a' },
           ],
         },
       }),

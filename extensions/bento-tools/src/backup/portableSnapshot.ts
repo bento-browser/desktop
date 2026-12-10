@@ -51,8 +51,11 @@ function portablePanel(panel: BentoExportPanel): BentoExportPanel | null {
 
 /**
  * Gives a chooser whose owner panel was dropped to the first panel of its top, as a read of the
- * layout (fromPersistenceRootNode) does. removePersistedPanel keeps the old owner when it takes
- * that panel out of a split top, and the validator refuses an owner that is not a kept panel.
+ * layout (fromPersistenceRootNode) does; the validator refuses an owner that is not a kept panel.
+ * removePersistedPanel hands the chooser on itself when the owner leaves the chooser's own top.
+ * This covers data saved by builds before that fix, where moving or breaking out the owner left
+ * the chooser naming a panel in another root node: removing that panel there does not reach the
+ * chooser. Stored automatic backups keep such layouts.
  */
 function withChooserOwners(layout: PanelLayoutExport, panelKeys: Set<string>): PanelLayoutExport {
   return {

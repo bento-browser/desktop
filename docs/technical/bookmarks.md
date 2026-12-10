@@ -1520,6 +1520,13 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
   `tel:123` into `https://tel:123/`.
 - Refuse every `bookmarks/*` action while the manager is off. An Undo, Redo or tag rename sent just
   before the switch still changed Places.
+- Open: the focus is lost after some dialogs close the view. Only a page prompt of the shown tab
+  (`DOMWillOpenModalDialog`) closes the view before `SubDialogManager.open` records the focused
+  element, so the prompt gives the focus back where it was. A dialog without that event (print
+  preview, share, screenshots) and a background tab's "Leave page" prompt (the view closes on the
+  `TabSelect` path) record the hidden `bento-bookmarks-frame`, and when the dialog closes nothing has
+  the focus until the user clicks. Fixing it means changing Firefox's record or refocusing on
+  `dialogclose`; see [overlay-documents.md](overlay-documents.md#bookmarks-view).
 
 ### Popover and toolbar
 

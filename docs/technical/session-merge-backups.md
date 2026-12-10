@@ -361,11 +361,14 @@ whose limits the normalizer imports) and a restore can open it:
   `panelLayout` through `removePersistedPanel`, as a closed panel does, and its
   pin goes with it unless the pin's own URL can be opened.
 - A chooser whose owner panel was dropped is given to the first panel of its
-  top, as a read of the layout (`fromPersistenceRootNode`) does. Pitfall:
-  `removePersistedPanel` keeps the old owner when it takes that panel out of a
-  split top (panel A subdivided, then split into A and B over A's chooser, with
-  A dropped), and the validator refuses a chooser owner that is not a kept
-  panel, so without this step the whole backup fails to restore.
+  top, as a read of the layout (`fromPersistenceRootNode`) does
+  (`withChooserOwners`). `removePersistedPanel` hands the chooser on itself when
+  the owner leaves the chooser's own top ([panel-state.md](panel-state.md#panel-state-pitfalls)).
+  Pitfall: builds before that fix left the chooser naming its owner after the
+  owner was moved or broken out into another root node, and stored automatic
+  backups keep such layouts. Removing that panel from its own root node does not
+  reach the chooser, and the validator refuses a chooser owner that is not a
+  kept panel, so without this step the whole backup fails to restore.
 - Over-limit counts are cut, keeping the first entries in order: 256
   workspaces, 5,000 tabs per workspace and 20,000 in all (taken workspace by
   workspace), 512 panels per workspace (a panel past the limit leaves the

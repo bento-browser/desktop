@@ -911,8 +911,10 @@ opens and are back the moment it closes. "Back to browser" at the top left, Esc
 (after any active menu, dialog or inline edit has handled it; from a nonempty search field the first
 Esc clears the search) or the shortcut again return to the browser with focus back where it was. Each
 open puts the cursor in the search field, unless a palette or menu opened above the view has the focus.
-The view does not open over a page prompt or dialog, and closes when one appears; once the prompt is
-answered the focus is where it was before the view opened.
+The view does not open over a page prompt or dialog, and closes when one appears. Once a prompt of the
+shown tab is answered, the focus is where it was before the view opened. After print preview, a share
+or screenshot dialog, or a "Leave page" prompt of a background tab, nothing has the focus until the
+user clicks.
 
 The view has three regions:
 
