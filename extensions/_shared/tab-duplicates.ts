@@ -3,6 +3,7 @@
 // query and fragment included. The caller chooses the set: one workspace's regular (non-panel)
 // tabs in one window, in sidebar order.
 
+import { isEmptyPanelUrl } from './panel-newtab';
 import type { TabSnapshot } from './protocol';
 
 /** What a new or empty tab shows. Copies of these are never duplicates. */
@@ -13,9 +14,15 @@ const NEVER_DUPLICATE_URLS: ReadonlySet<string> = new Set([
   'about:privatebrowsing',
 ]);
 
-/** Whether tabs showing `url` can be duplicates: a URL that is not a blank or new-tab page. */
+/** Whether tabs showing `url` can be duplicates: a URL that is not a blank or new-tab page, Bento's
+ * empty-panel page included (a sidebar tab keeps it when its panel is promoted or broken out). */
 export function isDedupableUrl(url: string | undefined): url is string {
-  return typeof url === 'string' && url.length > 0 && !NEVER_DUPLICATE_URLS.has(url);
+  return (
+    typeof url === 'string' &&
+    url.length > 0 &&
+    !NEVER_DUPLICATE_URLS.has(url) &&
+    !isEmptyPanelUrl(url)
+  );
 }
 
 /**

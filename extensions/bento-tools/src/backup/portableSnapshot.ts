@@ -18,24 +18,11 @@ import {
   isValidBentoSettingsPatch,
 } from '@shared/export-schema';
 import type { BentoExportPanel, BentoExportSchema, PanelLayoutExport } from '@shared/protocol';
+import { isEmptyPanelUrl } from '@shared/panel-newtab';
 import { removePersistedPanel } from '../panels/PanelLayout';
 
 type ExportedWorkspace = BentoExportSchema['workspaces'][number];
 type ExportedPin = ExportedWorkspace['pinnedPanels'][number];
-
-const PANEL_NEW_TAB_PATH = '/dist/panel-newtab.html';
-
-/** The page an empty panel shows: Firefox's new tab, or bento-shell's new-tab page, whose
- * moz-extension origin differs per profile (the mount script's isBentoPanelNewTabUrl). */
-export function isEmptyPanelUrl(url: string): boolean {
-  if (url === 'about:newtab') return true;
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'moz-extension:' && parsed.pathname === PANEL_NEW_TAB_PATH;
-  } catch {
-    return false;
-  }
-}
 
 function clip(text: string, maxLength: number): string {
   return text.length > maxLength ? text.slice(0, maxLength) : text;

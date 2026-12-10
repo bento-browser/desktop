@@ -1505,7 +1505,10 @@ workspaces.
 A duplicate is another sidebar tab (a tab with a `workspaceId` that is not one of that
 workspace's panels) of the same workspace and window with exactly the same `url` string,
 query and fragment included. Tabs with no URL, `about:blank`, `about:newtab`, `about:home`
-and `about:privatebrowsing` never count. The rules are shared by both extensions in
+and `about:privatebrowsing` never count, nor does Bento's empty-panel page
+(`moz-extension://<uuid>/dist/panel-newtab.html`, `isEmptyPanelUrl` in
+`extensions/_shared/panel-newtab.ts`), which a sidebar tab keeps when its empty panel is
+promoted or broken out. The rules are shared by both extensions in
 `extensions/_shared/tab-duplicates.ts`: `groupDuplicates` returns one group per address open
 twice or more, with `keep` and `close`; `pickSurvivors` keeps every pinned copy when there
 is one, otherwise one copy: the active tab, else a copy in a folder, else the highest

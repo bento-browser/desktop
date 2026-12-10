@@ -780,7 +780,12 @@ tree's current row when it was asked from the tree; else the content listbox. On
   There is no sidebar footer button: the footer keeps exactly five buttons
   ([sidebar-native-surfaces.md](sidebar-native-surfaces.md#footer-buttons)).
 - **Close.** "Back to browser", Esc ([Esc order](#esc-order)), the key again, and opening a bookmark
-  (the actions close the view after sending the open).
+  (the actions close the view after sending the open). The command palette's "Review duplicate
+  tabs" closes it too: the duplicates view opens in the sidebar the Bookmarks view covers, so
+  `closeForDuplicatesReview` (`src/bookmarks/`) hears the same `ui/reviewDuplicates` bus action as
+  the sidebar and, while the view is shown, sends `BENTO_CLOSE_BOOKMARKS` (chrome hears that close
+  only from the view's frame). Before this, the review opened unseen under the view and a collapsed
+  or hidden sidebar was saved as expanded.
 - **No Library hand-off.** The view used to leave for Firefox's Library for import, export and
   backups (`BENTO_OPEN_LIBRARY`, `openLibraryFromBookmarksView`). Those run in the view now
   ([Clipboard and files](#clipboard-and-files)), so the title, its chrome handler and the

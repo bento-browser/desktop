@@ -420,7 +420,7 @@ close: every copy but one, and never a pinned copy, so an address open only as p
 tabs adds nothing to the line.
 Review, the tab menu's Review duplicates and the command palette's Review duplicate tabs
 open the duplicates view in place of the tab list (opened from the rail, it expands the
-sidebar first). Its header has Back and a This space / All spaces switch. Each
+sidebar first; run from the command palette over the Bookmarks view, it closes that view). Its header has Back and a This space / All spaces switch. Each
 duplicated address is a group: the page title with its copy count, then one row per
 copy saying where it is (Pinned, In a folder, Loose, This tab, and "sleeping" for an
 unloaded copy) and whether it stays (Keep) or closes (Close). By default every pinned

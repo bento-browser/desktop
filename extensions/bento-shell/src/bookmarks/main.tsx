@@ -26,6 +26,7 @@ import { useOverlayReadySignal } from '../bridge/overlayReady';
 import { useBookmarksStore } from '../state/bookmarks';
 import { usePrivateWindow } from '../state/privateWindow';
 import { useActiveWorkspaceIdForWindow } from '../state/workspaces';
+import { closeForDuplicatesReview } from './closeForDuplicatesReview';
 import { closeBookmarksView } from './titles';
 import { shouldRequestBookmarksSnapshot, useBookmarkManagerOn } from './useBookmarkManager';
 import { useOpenTabs } from './useOpenTabs';
@@ -59,6 +60,9 @@ function BookmarksApp() {
   useEffect(() => {
     if (shouldRequestBookmarksSnapshot(ready, on)) requestSnapshot();
   }, [ready, on]);
+
+  // A duplicates review asked for over the view (from the command palette) closes it.
+  useEffect(() => closeForDuplicatesReview(window, closeBookmarksView), []);
 
   // After the effects that subscribe: chrome reveals the view, and sends its show, on this.
   useOverlayReadySignal('bookmarks');

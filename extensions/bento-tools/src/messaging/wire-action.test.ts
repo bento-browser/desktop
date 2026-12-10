@@ -369,6 +369,18 @@ describe('parseWireAction: malformed messages', () => {
     expect(parse(withFields('tab/rename', { title: 't'.repeat(4_096) }))).not.toBeNull();
   });
 
+  it('takes only a lowercase UUID as a duplicates close operationId', () => {
+    // Tools parses the close binding `${operationId}:${tabId}` by prefix, so a loose id could make
+    // one close's binding read as another's.
+    const valid = '7b1e2c4a-9f3d-4e5a-8b6c-1d2e3f4a5b6c';
+    for (const type of ['tabs/closeDuplicates', 'tabs/undoCloseDuplicates'] as const) {
+      for (const operationId of ['', valid.toUpperCase(), `${valid}0`, 'op-1', 42]) {
+        expect(parse(withFields(type, { operationId })), `${type} ${operationId}`).toBeNull();
+      }
+      expect(parse(withFields(type, { operationId: crypto.randomUUID() }))).not.toBeNull();
+    }
+  });
+
   it('rejects oversized arrays and bad elements', () => {
     const ids = Array.from({ length: 20_001 }, (_, index) => index);
     expect(parse(withFields('tabs/close', { ids }))).toBeNull();

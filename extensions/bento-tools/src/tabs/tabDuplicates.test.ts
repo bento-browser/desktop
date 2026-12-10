@@ -23,6 +23,19 @@ describe('isDedupableUrl', () => {
     expect(isDedupableUrl('https://a.test/')).toBe(true);
     expect(isDedupableUrl('about:preferences')).toBe(true);
   });
+
+  it("rejects Bento's empty-panel page under any extension origin", () => {
+    expect(
+      isDedupableUrl('moz-extension://0f1e2d3c-aaaa-bbbb-cccc-000000000001/dist/panel-newtab.html'),
+    ).toBe(false);
+    expect(
+      isDedupableUrl('moz-extension://9a8b7c6d-aaaa-bbbb-cccc-000000000002/dist/panel-newtab.html'),
+    ).toBe(false);
+    expect(
+      isDedupableUrl('moz-extension://0f1e2d3c-aaaa-bbbb-cccc-000000000001/dist/shell.html'),
+    ).toBe(true);
+    expect(isDedupableUrl('https://a.test/dist/panel-newtab.html')).toBe(true);
+  });
 });
 
 describe('groupDuplicates', () => {

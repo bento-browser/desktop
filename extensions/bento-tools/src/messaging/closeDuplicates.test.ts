@@ -498,6 +498,42 @@ describe('tabs/closeDuplicates', () => {
     expect(ctx.tabs.unmarkClosing).toHaveBeenCalledWith(3);
   });
 
+  it('puts every copy back, unmarked and in its space, when every retry fails', async () => {
+    // Only the retry delays are faked; the fake Firefox and vi.waitFor run on real time.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const tabs = [tab(1, A), tab(2, A, { folderId: 'f-1' }), tab(3, A)];
+      const ctx = createContext(tabs);
+      const firefox = createFirefox(tabs);
+      vi.mocked(browser.tabs.remove).mockRejectedValue(new Error('busy'));
+
+      closeDuplicates(ctx, [group(A, [2, 3], [1])]);
+      await vi.waitFor(() => expect(browser.tabs.remove).toHaveBeenCalled());
+      // Past the three retry delays (150, 500 and 1200 ms).
+      await vi.advanceTimersByTimeAsync(1850);
+
+      expect(await closedCount(ctx)).toBe(0);
+      // The first call and one retry after each delay.
+      expect(browser.tabs.remove).toHaveBeenCalledTimes(4);
+      expect(ctx.tabs.unmarkClosing).toHaveBeenCalledWith(2);
+      expect(ctx.tabs.unmarkClosing).toHaveBeenCalledWith(3);
+      expect(ctx.tabs.assignWorkspace).toHaveBeenCalledWith(2, 'ws-1', {
+        preserveFolderId: 'f-1',
+      });
+      expect(ctx.tabs.assignWorkspace).toHaveBeenCalledWith(3, 'ws-1', {});
+      expect(firefox.values.get(2)?.['bento.duplicateClose']).toBeUndefined();
+      expect(firefox.values.get(3)?.['bento.duplicateClose']).toBeUndefined();
+
+      // No undo record is left: an undo reopens nothing.
+      handle({ type: 'tabs/undoCloseDuplicates', operationId: OP }, asHandler(ctx));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(browser.sessions.restore).not.toHaveBeenCalled();
+      expect(browser.tabs.create).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not count a copy something else closed before the retry', async () => {
     const tabs = [tab(1, A), tab(2, A), tab(3, A)];
     const ctx = createContext(tabs);
