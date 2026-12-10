@@ -38,8 +38,8 @@ import type { PanelRestoreLocation } from '../panels/PanelLayout';
 import { livePanelIds } from '../panels/PanelPromotion';
 import type { TabFolderStore } from '../tabFolders/TabFolderStore';
 import type { SavedPanelsStore } from '../saved-panels/SavedPanelsStore';
-import type { BookmarksStore } from '../bookmarks/BookmarksStore';
-import { handleBookmarksAction, isBookmarksAction } from '../bookmarks/bookmarksActions';
+import type { PlacesBookmarksStore } from '../places/PlacesBookmarksStore';
+import { handleBookmarksAction, isBookmarksAction } from '../places/placesActions';
 import type { SettingsDomainService } from '../settings-domain/SettingsDomainService';
 import {
   clearDevtoolsPanelMarker,
@@ -1723,6 +1723,66 @@ function finishAddedPanel(ctx: HandlerContext, workspaceId: string, tabId: numbe
   });
 }
 
+/** Opens `action.url` as a new panel of the asking window's active workspace. The position is
+ * decided when this is called; the returned promise settles once the panel is in place (or the
+ * open failed and was logged), which is what a caller opening several panels in order waits for. */
+async function openPanelAt(
+  ctx: HandlerContext,
+  action: Extract<Action, { type: 'panel/openAt' }>,
+): Promise<void> {
+  const wsId = ctx.workspaces.getActiveId(ctx.sourceWindowId);
+  if (!wsId) {
+    console.warn('[bento-tools] panel/openAt: no active workspace — bailing');
+    return;
+  }
+  // Compute insert position from sourceTabId and the optional
+  // position hint:
+  //   position 'end' → currentPanels.length (append). Used by the
+  //     Add-panel trailer ("+" button and saved-panel favicon
+  //     buttons) where "after which panel" doesn't apply — the
+  //     trailer always inserts at the rightmost slot.
+  //   null sourceTabId, no position hint → 0 (immediately right
+  //     of main panel). Used by link context-menu "Open in new
+  //     panel" when the right-click happened in the main panel.
+  //   id sourceTabId → that panel's index + 1 (immediately right
+  //     of it).
+  //   not-a-panel id → append (defensive: shouldn't normally happen
+  //     because the menu item only shows when the right-click was
+  //     inside a known panel)
+  let position: number;
+  if (action.position === 'end') {
+    position = ctx.panels.getRootNodeIds(wsId).length;
+  } else if (action.sourceTabId === null) {
+    position = 0;
+  } else {
+    position = ctx.panels.getRootNodeIds(wsId).length;
+  }
+  try {
+    // createInactiveTab treats `about:newtab` as the user's configured
+    // new-tab page by omitting the URL, avoiding tabs.create's illegal
+    // URL rejection for most about:* pages.
+    const tabId = await createInactiveTab(ctx, action.url);
+    if (tabId === null) {
+      console.warn('[bento-tools] panel/openAt: tab.id not a number — bailing');
+      return;
+    }
+    const inserted =
+      action.position === 'after' || action.position === undefined
+        ? insertPanelAfterSource(ctx, wsId, tabId, action.sourceTabId)
+        : ctx.panels.insertAt(wsId, tabId, position);
+    if (!inserted) {
+      console.warn(
+        '[bento-tools] panel/openAt: insertAt returned false (tab already in panel list?) — bailing without sync',
+      );
+      return;
+    }
+    ctx.tabs.assignWorkspaceEagerly(tabId, wsId);
+    finishAddedPanel(ctx, wsId, tabId);
+  } catch (err) {
+    console.warn('[bento-tools] panel/openAt failed:', err);
+  }
+}
+
 async function splitPanel(
   ctx: HandlerContext,
   workspaceId: string,
@@ -2023,7 +2083,7 @@ export interface HandlerContext {
   pinnedPanels: PinnedPanelsStore;
   tabFolders: TabFolderStore;
   savedPanels: SavedPanelsStore;
-  bookmarks: BookmarksStore;
+  bookmarks: PlacesBookmarksStore;
   send: (event: Event) => void;
   /** Broadcast cross-document UI events to every connected shell document.
    * Falls back to `send` in tests and non-background callers. */
@@ -2108,7 +2168,8 @@ const PRIVATE_WINDOW_REFUSED_PREFIXES = [
   'externalMerge/',
   'tabFolder/',
   'pinnedPanel/',
-  // The Bookmarks manager is stored and, like the saved panels, shared with the regular windows.
+  // The Bookmarks manager reads and writes Firefox's bookmarks, which, like the saved panels, are
+  // shared with the regular windows.
   'bookmarks/',
 ] as const;
 const PRIVATE_WINDOW_REFUSED_TYPES = new Set<Action['type']>([
@@ -2155,6 +2216,7 @@ function namedTabIds(action: Action): number[] {
     case 'tab/goToCopy':
       return [action.sourceId, action.copyId];
     case 'tabFolder/create':
+    case 'bookmarks/saveTabs':
       return action.tabIds;
     default:
       return [];
@@ -2208,8 +2270,17 @@ export function handle(wireAction: WireAction, ctx: HandlerContext): void {
   if (isBookmarksAction(action)) {
     handleBookmarksAction(action, {
       bookmarks: ctx.bookmarks,
+      managerEnabled: () => ctx.settings.snapshot().bookmarksEnabled === true,
+      windowId: typeof ctx.sourceWindowId === 'number' ? ctx.sourceWindowId : null,
       reply: (event) => replyToSource(ctx, event),
-      run: (next) => handle(next, ctx),
+      // The same paths the address bar and the saved-panel favicons use.
+      openPanel: (url) =>
+        openPanelAt(ctx, { type: 'panel/openAt', url, sourceTabId: null, position: 'end' }),
+      openTab: (url, active) => handle({ type: 'tab/openUrl', url, active }, ctx),
+      // A new window gets its workspace when its shell document says hello.
+      openWindow: async (urls, incognito) => {
+        await browser.windows.create({ url: urls, incognito });
+      },
     });
     return;
   }
@@ -2716,62 +2787,9 @@ export function handle(wireAction: WireAction, ctx: HandlerContext): void {
       }
       return;
     }
-    case 'panel/openAt': {
-      const wsId = ctx.workspaces.getActiveId(ctx.sourceWindowId);
-      if (!wsId) {
-        console.warn('[bento-tools] panel/openAt: no active workspace — bailing');
-        return;
-      }
-      // Compute insert position from sourceTabId and the optional
-      // position hint:
-      //   position 'end' → currentPanels.length (append). Used by the
-      //     Add-panel trailer ("+" button and saved-panel favicon
-      //     buttons) where "after which panel" doesn't apply — the
-      //     trailer always inserts at the rightmost slot.
-      //   null sourceTabId, no position hint → 0 (immediately right
-      //     of main panel). Used by link context-menu "Open in new
-      //     panel" when the right-click happened in the main panel.
-      //   id sourceTabId → that panel's index + 1 (immediately right
-      //     of it).
-      //   not-a-panel id → append (defensive: shouldn't normally happen
-      //     because the menu item only shows when the right-click was
-      //     inside a known panel)
-      let position: number;
-      if (action.position === 'end') {
-        position = ctx.panels.getRootNodeIds(wsId).length;
-      } else if (action.sourceTabId === null) {
-        position = 0;
-      } else {
-        position = ctx.panels.getRootNodeIds(wsId).length;
-      }
-      void (async () => {
-        try {
-          // createInactiveTab treats `about:newtab` as the user's configured
-          // new-tab page by omitting the URL, avoiding tabs.create's illegal
-          // URL rejection for most about:* pages.
-          const tabId = await createInactiveTab(ctx, action.url);
-          if (tabId === null) {
-            console.warn('[bento-tools] panel/openAt: tab.id not a number — bailing');
-            return;
-          }
-          const inserted =
-            action.position === 'after' || action.position === undefined
-              ? insertPanelAfterSource(ctx, wsId, tabId, action.sourceTabId)
-              : ctx.panels.insertAt(wsId, tabId, position);
-          if (!inserted) {
-            console.warn(
-              '[bento-tools] panel/openAt: insertAt returned false (tab already in panel list?) — bailing without sync',
-            );
-            return;
-          }
-          ctx.tabs.assignWorkspaceEagerly(tabId, wsId);
-          finishAddedPanel(ctx, wsId, tabId);
-        } catch (err) {
-          console.warn('[bento-tools] panel/openAt failed:', err);
-        }
-      })();
+    case 'panel/openAt':
+      void openPanelAt(ctx, action);
       return;
-    }
     case 'panel/focusedChanged':
       // Names a tab and a window, so it goes to the asking window's audience only.
       replyToSource(ctx, {

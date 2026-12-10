@@ -92,10 +92,7 @@ describe('control rows', () => {
   });
 
   it('puts the Bookmarks manager switch under Workspaces with its description, in a regular window only', () => {
-    const off = controlRows({
-      ...REGULAR_MODEL,
-      settings: { ...FIXTURE_SETTINGS, bookmarksEnabled: false },
-    });
+    const off = controlRows(REGULAR_MODEL);
     expect(find(off, 'setting:bookmarksEnabled')).toMatchObject({
       group: 'Workspaces',
       label: 'Bookmarks manager',
@@ -104,10 +101,11 @@ describe('control rows', () => {
       description: TOGGLE_DESCRIPTIONS.bookmarksEnabled,
       intent: { type: 'toggle', key: 'bookmarksEnabled' },
     });
-    expect(find(controlRows(REGULAR_MODEL), 'setting:bookmarksEnabled')).toMatchObject({
-      value: 'On',
-      switchOn: true,
+    const on = controlRows({
+      ...REGULAR_MODEL,
+      settings: { ...FIXTURE_SETTINGS, bookmarksEnabled: true },
     });
+    expect(find(on, 'setting:bookmarksEnabled')).toMatchObject({ value: 'On', switchOn: true });
     // The switch is a named state, and the description stays a description.
     expect(rowAriaLabel(find(off, 'setting:bookmarksEnabled'))).toBe('Bookmarks manager, Off');
     // The view is never available in a private window, so the switch is not offered there.

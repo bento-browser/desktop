@@ -67,12 +67,11 @@ describe('titles to chrome', () => {
 });
 
 describe('parseBookmarkPopupRequest', () => {
-  it('accepts the four kinds with their fields', () => {
+  it('accepts the three kinds with their fields', () => {
     const requests = [
       { kind: 'edit', tabId: 1, url: 'https://a.test/', title: 'A', anchor: ANCHOR },
-      { kind: 'group', groupId: 'g1', anchor: ANCHOR },
-      { kind: 'spaces', anchor: ANCHOR },
-      { kind: 'overflow', groupIds: ['g1', 'g2'], anchor: ANCHOR },
+      { kind: 'folder', guid: 'folderGuid01', anchor: ANCHOR },
+      { kind: 'overflow', guids: ['guidAAAAAAA1', 'guidAAAAAAA2'], anchor: ANCHOR },
     ];
     for (const request of requests) expect(parseBookmarkPopupRequest(request)).toEqual(request);
   });
@@ -81,12 +80,17 @@ describe('parseBookmarkPopupRequest', () => {
     for (const bad of [
       null,
       'edit',
-      { kind: 'spaces' },
-      { kind: 'spaces', anchor: { left: 1, top: 2, width: 3 } },
-      { kind: 'spaces', anchor: { ...ANCHOR, top: Number.NaN } },
-      { kind: 'group', anchor: ANCHOR },
+      { kind: 'folder', guid: 'folderGuid01' },
+      { kind: 'folder', guid: 'folderGuid01', anchor: { left: 1, top: 2, width: 3 } },
+      { kind: 'folder', guid: 'folderGuid01', anchor: { ...ANCHOR, top: Number.NaN } },
+      { kind: 'folder', anchor: ANCHOR },
+      { kind: 'folder', guid: '', anchor: ANCHOR },
       { kind: 'edit', tabId: '1', url: 'u', title: 't', anchor: ANCHOR },
-      { kind: 'overflow', groupIds: [1], anchor: ANCHOR },
+      { kind: 'overflow', guids: [1], anchor: ANCHOR },
+      { kind: 'overflow', anchor: ANCHOR },
+      // The kinds of the earlier manager no longer exist.
+      { kind: 'group', groupId: 'g1', anchor: ANCHOR },
+      { kind: 'spaces', anchor: ANCHOR },
       { kind: 'unknown', anchor: ANCHOR },
     ]) {
       expect(parseBookmarkPopupRequest(bad), JSON.stringify(bad)).toBeNull();
@@ -96,9 +100,10 @@ describe('parseBookmarkPopupRequest', () => {
 
 describe('popupKey', () => {
   it('names the button a popup belongs to', () => {
-    expect(popupKey({ kind: 'group', groupId: 'g1', anchor: ANCHOR })).toBe('group:g1');
-    expect(popupKey({ kind: 'spaces', anchor: ANCHOR })).toBe('spaces');
-    expect(popupKey({ kind: 'overflow', groupIds: [], anchor: ANCHOR })).toBe('overflow');
+    expect(popupKey({ kind: 'folder', guid: 'folderGuid01', anchor: ANCHOR })).toBe(
+      'folder:folderGuid01',
+    );
+    expect(popupKey({ kind: 'overflow', guids: [], anchor: ANCHOR })).toBe('overflow');
     expect(
       popupKey({ kind: 'edit', tabId: 1, url: 'https://a.test/', title: 'A', anchor: ANCHOR }),
     ).toBe('edit');
@@ -111,7 +116,7 @@ describe('subscribeToBookmarkPopupOpen', () => {
     action: {
       type: 'ui/bookmarkPopup/open',
       popupId: 'p1',
-      request: { kind: 'spaces', anchor: ANCHOR },
+      request: { kind: 'overflow', guids: ['guidAAAAAAA1'], anchor: ANCHOR },
       ...overrides,
     },
   });
@@ -127,7 +132,7 @@ describe('subscribeToBookmarkPopupOpen', () => {
     postRaw('bento-shell-bus', action({ __windowId: 1, popupId: '' }));
     postRaw(
       'bento-shell-bus',
-      action({ __windowId: 1, request: { kind: 'group', anchor: ANCHOR } }),
+      action({ __windowId: 1, request: { kind: 'folder', anchor: ANCHOR } }),
     );
     postRaw('bento-shell-bus', {
       kind: 'action',
@@ -138,7 +143,7 @@ describe('subscribeToBookmarkPopupOpen', () => {
     postRaw('bento-shell-bus', action({ __windowId: 1 }));
     expect(handler).toHaveBeenCalledExactlyOnceWith({
       popupId: 'p1',
-      request: { kind: 'spaces', anchor: ANCHOR },
+      request: { kind: 'overflow', guids: ['guidAAAAAAA1'], anchor: ANCHOR },
     });
   });
 });

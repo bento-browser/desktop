@@ -2,10 +2,11 @@
 // window under the toolbar strip (docs/technical/bookmarks.md); chrome owns its visibility and this
 // document asks to be hidden with a BENTO_CLOSE_BOOKMARKS title.
 //
-// Data comes over the shell bus like any other document: tools sends the `bookmarks/snapshot` to
-// regular windows only, this document asks for one when it connects and on every show, and every
-// change is a `bookmarks/*` action. The open tabs of the drawer are the tabs mirror of the window's
-// active workspace.
+// Data comes over the shell bus like any other document: tools sends the `bookmarks/snapshot` (and
+// the `bookmarks/changed` deltas after it) to regular windows only, this document asks for one when
+// it connects and on every show, and every change is a `bookmarks/*` action. The view reads the
+// whole bookmarks mirror. The open tabs of the drawer are the tabs mirror of the window's active
+// workspace.
 
 import { StrictMode, useCallback, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -39,7 +40,7 @@ function BookmarksApp() {
   useFirefoxTheme({ preferStoredSystemResolution: true });
   useWorkspaceTheme();
   const isPrivate = usePrivateWindow();
-  const snapshot = useBookmarksStore((state) => state.snapshot);
+  const mirror = useBookmarksStore();
   const ready = useToolsReady();
   const windowId = useCurrentWindowId();
   const workspaceId = useActiveWorkspaceIdForWindow(windowId);
@@ -71,7 +72,7 @@ function BookmarksApp() {
   }
   return (
     <BookmarksView
-      snapshot={snapshot}
+      mirror={mirror}
       openTabs={openTabs}
       send={dispatch}
       onClose={closeBookmarksView}

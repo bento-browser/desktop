@@ -8,13 +8,14 @@ import { ALLOWED_URL_SCHEMES } from '@shared/export-schema';
 import type { OpenTab } from '../components/BookmarksView/types';
 import { useTabsStore } from '../state/tabs';
 
-/** A page worth saving: a web or file address, not one of Firefox's own about: pages (tools skips
- * those, and every privileged scheme, so the drawer does not offer them). */
+/** A page worth saving: a web or file address. The shell offers no about: pages (tools' `isPageUrl`
+ * would accept them), no ftp: (a bookmark create refuses it) and no privileged scheme (tools skips
+ * those too). */
 export function isSavableUrl(url: string | undefined): url is string {
   if (!url) return false;
   try {
     const { protocol } = new URL(url);
-    return protocol !== 'about:' && ALLOWED_URL_SCHEMES.has(protocol);
+    return protocol !== 'about:' && protocol !== 'ftp:' && ALLOWED_URL_SCHEMES.has(protocol);
   } catch {
     return false;
   }

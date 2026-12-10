@@ -136,6 +136,12 @@ export class SavedPanelsStore {
     });
   }
 
+  /** GUID of the "Saved panels" folder (a WebExtension bookmark id is the Places GUID), or
+   * null while the folder is unresolved or was deleted. */
+  get folderGuid(): string | null {
+    return this.#folderId;
+  }
+
   /** Subscribe to list-changed notifications. The callback receives the
    * full new list; subscribers replace their mirror state. */
   onChange(listener: Listener): () => void {

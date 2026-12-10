@@ -324,6 +324,8 @@
       'resource://gre/modules/AddonManager.sys.mjs': 'AddonManager',
       'resource://gre/modules/ExtensionPermissions.sys.mjs': 'ExtensionPermissions',
       'resource://gre/modules/Timer.sys.mjs': 'setTimeout',
+      'resource://gre/modules/PlacesUtils.sys.mjs': 'PlacesUtils',
+      'resource://gre/modules/ExtensionUtils.sys.mjs': 'ExtensionError',
       'chrome://devtools-startup/content/DevToolsShim.sys.mjs': 'DevToolsShim',
     },
     // members that need more than the owner path
@@ -2283,8 +2285,8 @@
   // factory.
   //
   // The host fades on an inline modal transition unless `inlineFade` is false: the Bookmarks view
-  // host takes its enter and exit roles from bento-shell-mount.css, where the colour-mode fade
-  // can twin them (an inline transition loses to the fade's catch-all).
+  // host takes its (lack of) motion from bento-shell-mount.css, where the colour-mode fade can twin
+  // it (an inline transition loses to the fade's catch-all).
   function ensureOverlayHost(opts) {
     const { hostId, zIndex, parentId = 'browser', inlineFade = true } = opts;
     if (document.getElementById(hostId)) return;
@@ -2396,8 +2398,8 @@
   // The Bookmarks view: a full-window view, not a modal. Its host is the lowest overlay of the
   // stack on purpose, so the palettes, the menu, the address bar, confirm and the tooltip still
   // open above it. It fills #browser; the toolbar strip above it stays Firefox's own (the window
-  // controls), see the :root[bento-bookmarks-view] block in bento-shell-mount.css. Its fade is in
-  // that stylesheet too (modal in, modal-dismiss out), so no inline transition.
+  // controls), see the :root[bento-bookmarks-view] block in bento-shell-mount.css. It appears and
+  // goes at once, with no transition (also set in that stylesheet, so none inline).
   ensureOverlayHost({
     hostId: 'bento-bookmarks-host',
     zIndex: 99000,
@@ -2774,8 +2776,7 @@
   // closes, and the Library key is Firefox's again (applyChromeBookmarksEnabled).
 
   // Open from the moment its reveal sets the root attribute until its hide removes it, and while an
-  // open waits for the document. (The host stays visible through the fade-out, so a reopen or a
-  // toggle during it must not count it as open.)
+  // open waits for the document.
   function isBookmarksViewOpen() {
     return (
       document.documentElement.hasAttribute(BOOKMARKS_VIEW_ATTR) ||
@@ -2790,8 +2791,8 @@
   let bookmarksViewSelectedBrowser = null;
 
   // Whether the Bookmarks manager is on in Settings. BENTO_PANELS carries it; until the first one
-  // arrives the window assumes the setting's default (on).
-  let currentBookmarksEnabled = true;
+  // arrives the window assumes the setting's default (off).
+  let currentBookmarksEnabled = false;
 
   // The overlays whose hosts stack above the view: all of them but the view and the tooltip, whose
   // host stays laid out and never takes the focus. scripts/overlay-surfaces.test.mjs keeps this
@@ -2883,12 +2884,16 @@
       cancelMotion(host, 'hide');
       host.style.display = 'flex';
       host.removeAttribute('hidden');
-      void host.getBoundingClientRect();
-      // The root attribute goes with the opacity, in one style flush: the stylesheet gives the
-      // fade-in the modal role while the attribute is set and the fade-out modal-dismiss when it is
-      // not, and the chrome beneath hides when the fade-in ends (a visibility transition there).
+      // The root attribute goes with the opacity, in one style flush, and nothing transitions: the
+      // view (made visible by the attribute) and the hidden chrome beneath it land in one frame.
       host.style.opacity = '1';
       document.documentElement.setAttribute(BOOKMARKS_VIEW_ATTR, 'true');
+      // Lay the host out before the show goes. The closed host is display:none, and Gecko tells the
+      // frame's document that its embedder is hidden; that document's elements cannot take the
+      // focus until the frame is laid out again and the change reaches its process. Laying out
+      // now sends that change ahead of the show, so the search field can take the focus the show
+      // gives it. Without it the show arrives first after a tab change, and the field stays blank.
+      void host.getBoundingClientRect();
       // The show goes out with the reveal, to a document that is listening.
       dispatchBookmarksViewShow(focus);
       // The focus lands on the next tick; an overlay that opened in between keeps it.
@@ -2901,9 +2906,10 @@
     });
   }
 
-  // `immediate` is for a dialog about to open in the page area under the view: the host goes at
-  // once, with no fade and no focus move (the dialog takes the focus).
-  function hideBookmarksView({ immediate = false } = {}) {
+  // Every close is at once: the host has no transition, so hideOverlayHostAfterFade commits
+  // display:none and `hidden` now. `immediate` is for a dialog in the page area under the view,
+  // which takes the focus: no focus move, unless `dialogOpening` says the dialog opens now (below).
+  function hideBookmarksView({ immediate = false, dialogOpening = false } = {}) {
     overlays.cancel('bookmarks');
     const root = document.documentElement;
     // An open that was cancelled before its reveal never set the attribute and moved no focus.
@@ -2911,13 +2917,19 @@
     root.removeAttribute(BOOKMARKS_VIEW_ATTR);
     const host = document.getElementById('bento-bookmarks-host');
     if (!host) return;
+    // Read before the host goes: whether the focus is still in the view.
+    const viewHasFocus = document.activeElement === document.getElementById('bento-bookmarks-frame');
     host.style.opacity = '0';
-    // No display, no transition: hideOverlayHostAfterFade hides a host that is already gone now.
-    if (immediate) host.style.display = 'none';
     hideOverlayHostAfterFade(host);
     // The document stays loaded, so it is told: an open inline editor or search is dropped now.
     dispatchBookmarksViewHide();
-    restoreBookmarksViewFocus(wasShown && !immediate);
+    // A dialog gives the focus back, when it closes, to the element that had it when it opened
+    // (SubDialogManager records document.activeElement in open()). DOMWillOpenModalDialog, which
+    // every page prompt fires, comes before that record, so the focus still in the view goes back
+    // now, as a usual close gives it: left in the hidden frame, it would be handed back to nothing.
+    // A dialog that already has the focus keeps it. dialogopen comes after the record: a dialog
+    // without the first event (print preview) still gets the focus, but its close finds the frame.
+    restoreBookmarksViewFocus(wasShown && (!immediate || (dialogOpening && viewHasFocus)));
   }
 
   function toggleBookmarksView() {
@@ -2988,7 +3000,7 @@
       '.browserSidebarContainer',
     );
     if (!container) return;
-    if (isPageContainerShown(container)) hideBookmarksView({ immediate: true });
+    if (isPageContainerShown(container)) hideBookmarksView({ immediate: true, dialogOpening: true });
     else recheckBookmarksViewDialogLater();
   }
 
@@ -3049,7 +3061,7 @@
   }
 
   // The Bookmarks manager turned on or off in Settings (BENTO_PANELS, handlePanelsTitle). Off closes
-  // a view that is open or waiting for its document, with the usual fade, and gives the Library its
+  // a view that is open or waiting for its document, as a usual close does, and gives the Library its
   // key back; showBookmarksView refuses from then on. On points the key at the view again. Stored
   // bookmarks are not touched: bento-tools keeps serving them.
   function applyChromeBookmarksEnabled(enabled) {
@@ -3116,8 +3128,16 @@
     return { left: anchor.left + dx, top: anchor.top + dy, width: anchor.width, height: anchor.height };
   }
 
+  // A Places GUID: 12 characters of base64url (PlacesUtils.isValidGuid).
+  const BOOKMARK_GUID_PATTERN = /^[A-Za-z0-9_-]{12}$/;
+  function isBookmarkGuid(value) {
+    return typeof value === 'string' && BOOKMARK_GUID_PATTERN.test(value);
+  }
+
   // The payload of BENTO_BOOKMARK_POPUP_OPEN (extensions/bento-shell/src/bridge/bookmarkPopup.ts)
-  // as { request, requestId }, or null for anything that is not one. Only the fields of the
+  // as { request, requestId }, or null for anything that is not one. The kinds are 'edit' (the
+  // save/edit popover of a page), 'folder' (the menu of a Bookmarks toolbar folder) and 'overflow'
+  // (the toolbar items that do not fit); any other kind is refused. Only the fields of the
   // request's kind are kept. The anchor is still the sender frame's.
   function readBookmarkPopupRequest(payload) {
     if (!payload || typeof payload !== 'object') return null;
@@ -3132,15 +3152,11 @@
       ) {
         request = { kind: 'edit', tabId: payload.tabId, url: payload.url, title: payload.title, anchor };
       }
-    } else if (payload.kind === 'group') {
-      if (typeof payload.groupId === 'string' && payload.groupId) {
-        request = { kind: 'group', groupId: payload.groupId, anchor };
-      }
-    } else if (payload.kind === 'spaces') {
-      request = { kind: 'spaces', anchor };
+    } else if (payload.kind === 'folder') {
+      if (isBookmarkGuid(payload.guid)) request = { kind: 'folder', guid: payload.guid, anchor };
     } else if (payload.kind === 'overflow') {
-      if (Array.isArray(payload.groupIds) && payload.groupIds.every((id) => typeof id === 'string')) {
-        request = { kind: 'overflow', groupIds: [...payload.groupIds], anchor };
+      if (Array.isArray(payload.guids) && payload.guids.every(isBookmarkGuid)) {
+        request = { kind: 'overflow', guids: [...payload.guids], anchor };
       }
     }
     if (!request) return null;
@@ -3152,12 +3168,12 @@
     return `bp_${Date.now().toString(36)}_${bookmarkPopupIdSeq}`;
   }
 
-  // Whether Bento's store would save a page at this (normalized) spec: web and file pages, not
-  // Firefox's own pages or a privileged scheme. The same allowlist as bento-tools'
-  // isSavableTabUrl and the shell's isSavableUrl (http, https, file, ftp), kept in step by hand:
-  // chrome must not open the full-window popup for a page the store would refuse.
+  // Whether the Bookmarks manager would save a page at this (normalized) spec: web and file pages,
+  // not Firefox's own pages or a privileged scheme. The same allowlist as the shell's
+  // isSavableUrl (http, https, file), kept in step by hand: chrome must not open the full-window
+  // popup for a page that bento-tools would refuse to bookmark (its create check refuses ftp).
   function isBentoSavableUrlSpec(spec) {
-    return /^(?:https?|file|ftp):/.test(spec);
+    return /^(?:https?|file):/.test(spec);
   }
 
   // Whether the selected tab is still the page an edit request names: its WebExtension id and
@@ -5176,7 +5192,8 @@
   // Settings and show the command palette again, which still holds its query.
   const SETTINGS_BACK_TO_PALETTE_PREFIX = 'BENTO_SETTINGS_BACK_TO_PALETTE';
   const FIREFOX_SEARCH_SETTINGS_OPEN_PREFIX = 'BENTO_OPEN_FIREFOX_SEARCH_SETTINGS';
-  // The Bookmarks view: opened by the sidebar and the command palette, closed by its own document.
+  // The Bookmarks view: opened by the sidebar and the command palette, closed by its own document
+  // (only the view's own frame is heard for the close).
   const BOOKMARKS_OPEN_PREFIX = 'BENTO_OPEN_BOOKMARKS';
   const BOOKMARKS_CLOSE_PREFIX = 'BENTO_CLOSE_BOOKMARKS';
   // The bookmark popup (showBookmarkPopup): opened by the sidebar and the Bookmarks toolbar,
@@ -19160,6 +19177,11 @@
             // Open in Bookmarks: the popup goes first, so the view does not record its frame.
             hideBookmarkPopup();
             showBookmarksView();
+          } else if (title.startsWith(CONFIRM_OPEN_PREFIX)) {
+            // A folder menu's Open all in panels at Firefox's warning count: the question comes
+            // once tools has counted, after the menu has closed.
+            const requestId = parseLayerOpenTitle(title, CONFIRM_OPEN_PREFIX);
+            if (requestId) showConfirm(requestId);
           }
         },
       ],

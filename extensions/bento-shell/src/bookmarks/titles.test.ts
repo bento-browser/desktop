@@ -1,7 +1,16 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CLOSE_TITLE_PREFIX, OPEN_TITLE_PREFIX, titleFor } from './titles';
+const sendChromeTitle = vi.hoisted(() => vi.fn());
+vi.mock('../bridge/chromeTitle', () => ({ sendChromeTitle }));
+
+import {
+  CLOSE_TITLE_PREFIX,
+  OPEN_TITLE_PREFIX,
+  closeBookmarksView,
+  openBookmarksView,
+  titleFor,
+} from './titles';
 
 const mount = readFileSync(
   new URL('../../../../src/browser/base/content/bento-shell-mount.js', import.meta.url),
@@ -12,6 +21,8 @@ function mountConstant(name: string): string | undefined {
   return new RegExp(`const ${name} = '([A-Z_]+)';`).exec(mount)?.[1];
 }
 
+beforeEach(() => sendChromeTitle.mockClear());
+
 describe('Bookmarks view title requests', () => {
   it('match the prefixes the chrome mount script listens for', () => {
     expect(mountConstant('BOOKMARKS_OPEN_PREFIX')).toBe(OPEN_TITLE_PREFIX);
@@ -20,5 +31,14 @@ describe('Bookmarks view title requests', () => {
 
   it('puts a timestamp after the prefix so each request is a new title', () => {
     expect(titleFor(CLOSE_TITLE_PREFIX)).toMatch(new RegExp(`^${CLOSE_TITLE_PREFIX}_\\d+$`));
+  });
+
+  it('sends one title per request: open and close', () => {
+    openBookmarksView();
+    closeBookmarksView();
+    const titles = sendChromeTitle.mock.calls.map(([title]) => String(title));
+    expect(titles).toHaveLength(2);
+    expect(titles[0]).toMatch(/^BENTO_OPEN_BOOKMARKS_\d+$/);
+    expect(titles[1]).toMatch(/^BENTO_CLOSE_BOOKMARKS_\d+$/);
   });
 });

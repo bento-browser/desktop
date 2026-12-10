@@ -1,7 +1,7 @@
 // Bookmark popup overlay entry. One chrome <browser> frame that covers the whole window and is
 // transparent, so a click anywhere outside the popup lands in this document and dismisses it.
 // It draws whatever chrome opened (components/BookmarkPopup): the save popover for the star and
-// Cmd+D, or a toolbar menu (a group's links, the Spaces switcher, the overflow).
+// Cmd+D, or a toolbar menu (a folder's contents, the items that did not fit).
 //
 // Lifecycle:
 //   - A shell document sends BENTO_BOOKMARK_POPUP_OPEN with a request anchored to its button.
@@ -18,8 +18,9 @@
 //     at once.
 //   - The popup also tells the other shell documents which popup is up (and when it is gone), so
 //     the button that opened it shows its pressed state.
-//   - Data comes over the shell bus like any other document: the `bookmarks/snapshot` mirror, and
-//     every change a `bookmarks/*` action.
+//   - Data comes over the shell bus like any other document: the `bookmarks/snapshot` mirror
+//     (state/bookmarks), which the popup components read themselves, and every change a
+//     `bookmarks/*` action.
 
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -54,7 +55,8 @@ observeHostPresentation();
 function BookmarkPopupApp() {
   useFirefoxTheme({ preferStoredSystemResolution: true });
   useWorkspaceTheme();
-  const snapshot = useBookmarksSnapshot();
+  // Asks tools for the snapshot; the popup components read the mirror it fills.
+  useBookmarksSnapshot();
   const [popup, setPopup] = useState<OpenBookmarkPopup | null>(null);
   // What chrome has shown and not yet been told is closed; state lags a synchronous close.
   const current = useRef<OpenBookmarkPopup | null>(null);
@@ -99,7 +101,6 @@ function BookmarkPopupApp() {
     <BookmarkPopup
       key={popup.popupId}
       request={popup.request}
-      snapshot={snapshot}
       send={dispatch}
       onClose={close}
       onOpenBookmarks={openBookmarksView}

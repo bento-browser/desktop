@@ -47,4 +47,14 @@ describe('committing the name', () => {
     expect(names.commit('Alpha', 'Alpha')).toEqual({ kind: 'keep' });
     expect(names.commit('   ', 'Alpha')).toEqual({ kind: 'restore' });
   });
+
+  it('sends nothing for a reverted edit, however it is committed, until the text changes again', () => {
+    const names = createNameCommitter();
+    // Type, then Esc: blur and the close that follow must not save the text.
+    names.revert();
+    expect(names.commit('Beta', 'Alpha')).toEqual({ kind: 'keep' });
+    expect(names.commit('   ', 'Alpha')).toEqual({ kind: 'keep' });
+    names.edited();
+    expect(names.commit('Gamma', 'Alpha')).toEqual({ kind: 'send', title: 'Gamma' });
+  });
 });

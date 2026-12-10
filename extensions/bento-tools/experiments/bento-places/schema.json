@@ -1,0 +1,292 @@
+[
+  {
+    "namespace": "bentoPlaces",
+    "events": [
+      {
+        "name": "onChanged",
+        "type": "function",
+        "parameters": [
+          {
+            "name": "event",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "tags",
+                  "keyword",
+                  "added",
+                  "favicon",
+                  "time",
+                  "restore",
+                  "resync",
+                  "visit",
+                  "visitsChanged",
+                  "mobile",
+                  "clipboard"
+                ]
+              },
+              "guid": { "type": "string", "optional": true },
+              "url": { "type": "string", "optional": true },
+              "tags": { "type": "array", "items": { "type": "string" }, "optional": true },
+              "keywords": {
+                "type": "array",
+                "optional": true,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "keyword": { "type": "string" },
+                    "postData": { "type": "string", "optional": true }
+                  }
+                }
+              },
+              "charset": { "type": "string", "optional": true },
+              "dateAdded": { "type": "number", "optional": true },
+              "lastModified": { "type": "number", "optional": true },
+              "visitCount": { "type": "number", "optional": true },
+              "lastVisitDate": {
+                "choices": [{ "type": "number" }, { "type": "null" }],
+                "optional": true
+              },
+              "show": { "type": "boolean", "optional": true },
+              "phase": {
+                "type": "string",
+                "enum": ["begin", "success", "failed"],
+                "optional": true
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "functions": [
+      { "name": "getTree", "type": "function", "async": true, "parameters": [] },
+      { "name": "fetchTags", "type": "function", "async": true, "parameters": [] },
+      {
+        "name": "getVisits",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "urls", "type": "array", "items": { "type": "string" }, "optional": true }
+        ]
+      },
+      {
+        "name": "create",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "info",
+            "type": "object",
+            "properties": {
+              "parentGuid": { "type": "string" },
+              "index": { "type": "integer", "minimum": 0, "optional": true },
+              "type": { "type": "string", "enum": ["bookmark", "folder", "separator"] },
+              "title": { "type": "string", "optional": true },
+              "url": { "type": "string", "optional": true },
+              "tags": { "type": "array", "items": { "type": "string" }, "optional": true },
+              "keyword": { "type": "string", "optional": true }
+            }
+          }
+        ]
+      },
+      {
+        "name": "createBookmarks",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "parentGuid", "type": "string" },
+          { "name": "index", "type": "integer", "minimum": -1 },
+          {
+            "name": "items",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": { "type": "string" },
+                "url": { "type": "string" }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "edit",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "guid", "type": "string" },
+          {
+            "name": "changes",
+            "type": "object",
+            "properties": {
+              "title": { "type": "string", "optional": true },
+              "url": { "type": "string", "optional": true }
+            }
+          }
+        ]
+      },
+      {
+        "name": "remove",
+        "type": "function",
+        "async": true,
+        "parameters": [{ "name": "guids", "type": "array", "items": { "type": "string" } }]
+      },
+      {
+        "name": "move",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "guids", "type": "array", "items": { "type": "string" } },
+          { "name": "parentGuid", "type": "string" },
+          { "name": "index", "type": "integer", "minimum": -1 }
+        ]
+      },
+      {
+        "name": "sortByName",
+        "type": "function",
+        "async": true,
+        "parameters": [{ "name": "guid", "type": "string" }]
+      },
+      {
+        "name": "setTags",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "url", "type": "string" },
+          { "name": "tags", "type": "array", "items": { "type": "string" } }
+        ]
+      },
+      {
+        "name": "tag",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "urls", "type": "array", "items": { "type": "string" } },
+          { "name": "tags", "type": "array", "items": { "type": "string" } }
+        ]
+      },
+      {
+        "name": "untag",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "urls", "type": "array", "items": { "type": "string" } },
+          { "name": "tags", "type": "array", "items": { "type": "string" } }
+        ]
+      },
+      {
+        "name": "renameTag",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "from", "type": "string" },
+          { "name": "to", "type": "string" }
+        ]
+      },
+      {
+        "name": "setKeyword",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "guid", "type": "string" },
+          { "name": "url", "type": "string" },
+          { "name": "keyword", "type": "string", "optional": true },
+          { "name": "previous", "type": "string", "optional": true }
+        ]
+      },
+      {
+        "name": "undo",
+        "type": "function",
+        "async": true,
+        "parameters": [{ "name": "expectId", "type": "integer", "optional": true }]
+      },
+      { "name": "redo", "type": "function", "async": true, "parameters": [] },
+      { "name": "getUndoState", "type": "function", "async": true, "parameters": [] },
+      {
+        "name": "fetchUrlMeta",
+        "type": "function",
+        "async": true,
+        "parameters": [{ "name": "url", "type": "string" }]
+      },
+      { "name": "getOpenOptions", "type": "function", "async": true, "parameters": [] },
+      { "name": "getDefaultFolder", "type": "function", "async": true, "parameters": [] },
+      {
+        "name": "setDefaultFolder",
+        "type": "function",
+        "async": true,
+        "parameters": [{ "name": "guid", "type": "string" }]
+      },
+      {
+        "name": "getFavicons",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "urls", "type": "array", "items": { "type": "string" } },
+          { "name": "width", "type": "integer" }
+        ]
+      },
+      {
+        "name": "copy",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "guids", "type": "array", "items": { "type": "string" } },
+          { "name": "cut", "type": "boolean" }
+        ]
+      },
+      {
+        "name": "paste",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "parentGuid", "type": "string" },
+          { "name": "index", "type": "integer", "minimum": -1 }
+        ]
+      },
+      { "name": "canPaste", "type": "function", "async": true, "parameters": [] },
+      {
+        "name": "exportHtml",
+        "type": "function",
+        "async": true,
+        "parameters": [{ "name": "windowId", "type": "integer" }]
+      },
+      {
+        "name": "importHtml",
+        "type": "function",
+        "async": true,
+        "parameters": [{ "name": "windowId", "type": "integer" }]
+      },
+      {
+        "name": "backup",
+        "type": "function",
+        "async": true,
+        "parameters": [{ "name": "windowId", "type": "integer" }]
+      },
+      {
+        "name": "chooseRestoreFile",
+        "type": "function",
+        "async": true,
+        "parameters": [{ "name": "windowId", "type": "integer" }]
+      },
+      {
+        "name": "restore",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "confirmed", "type": "boolean" },
+          { "name": "backupName", "type": "string", "optional": true },
+          { "name": "fileToken", "type": "string", "optional": true },
+          { "name": "windowId", "type": "integer", "optional": true }
+        ]
+      },
+      { "name": "listBackups", "type": "function", "async": true, "parameters": [] },
+      {
+        "name": "openMigrationWizard",
+        "type": "function",
+        "async": true,
+        "parameters": [{ "name": "windowId", "type": "integer" }]
+      }
+    ]
+  }
+]

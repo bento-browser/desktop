@@ -9,6 +9,8 @@ type ActionOf<T extends ActionType> = Extract<Action, { type: T }>;
 /** A valid https URL of exactly `length` characters. */
 const urlOfLength = (length: number) => 'https://example.com/'.padEnd(length, 'a');
 
+const GUID_A = 'aaaaaaaaaaaa';
+const GUID_B = 'BBBB_bbb-123';
 /** One valid message per Action type; the mapped type fails to compile if a type is missing. */
 const VALID: { [T in ActionType]: ActionOf<T> } = {
   'shell/hello': { type: 'shell/hello', windowId: 3 },
@@ -127,47 +129,80 @@ const VALID: { [T in ActionType]: ActionOf<T> } = {
   },
   'savedPanels/requestSnapshot': { type: 'savedPanels/requestSnapshot' },
   'bookmarks/requestSnapshot': { type: 'bookmarks/requestSnapshot' },
-  'bookmarks/space/create': { type: 'bookmarks/space/create', name: 'Work' },
-  'bookmarks/space/update': {
-    type: 'bookmarks/space/update',
-    id: 's-1',
-    name: 'Work',
-    color: 'blue',
+  'bookmarks/create': {
+    type: 'bookmarks/create',
+    requestId: GUID_A,
+    parentGuid: 'toolbar_____',
+    index: 0,
+    nodeType: 'bookmark',
+    title: 'Example',
+    url: 'https://example.com/',
+    tags: ['design'],
+    keyword: 'ex',
   },
-  'bookmarks/space/delete': { type: 'bookmarks/space/delete', id: 's-1' },
-  'bookmarks/space/select': { type: 'bookmarks/space/select', id: 's-1' },
-  'bookmarks/group/create': { type: 'bookmarks/group/create', spaceId: 's-1', name: 'Reading' },
-  'bookmarks/group/update': { type: 'bookmarks/group/update', id: 'g-1', color: 'purple' },
-  'bookmarks/group/delete': { type: 'bookmarks/group/delete', id: 'g-1' },
-  'bookmarks/group/move': {
-    type: 'bookmarks/group/move',
-    id: 'g-1',
-    spaceId: 's-2',
-    beforeId: null,
+  'bookmarks/update': { type: 'bookmarks/update', guid: GUID_A, title: 'Renamed' },
+  'bookmarks/move': {
+    type: 'bookmarks/move',
+    guids: [GUID_A, GUID_B],
+    parentGuid: 'menu________',
+    index: null,
   },
-  'bookmarks/item/create': {
-    type: 'bookmarks/item/create',
-    groupId: 'g-1',
-    beforeId: 'i-2',
-    item: { kind: 'link', url: 'https://example.com/', title: 'Example', favIconUrl: '' },
+  'bookmarks/remove': { type: 'bookmarks/remove', guids: [GUID_A], requestId: GUID_B },
+  'bookmarks/setTags': { type: 'bookmarks/setTags', url: 'https://example.com/', tags: ['a', 'b'] },
+  'bookmarks/tag': { type: 'bookmarks/tag', urls: ['https://example.com/'], tags: ['a'] },
+  'bookmarks/untag': { type: 'bookmarks/untag', urls: ['javascript:void(0)'], tags: ['a'] },
+  'bookmarks/renameTag': { type: 'bookmarks/renameTag', from: 'a', to: 'B' },
+  'bookmarks/setKeyword': {
+    type: 'bookmarks/setKeyword',
+    url: 'https://example.com/',
+    keyword: 'ex',
+    previous: 'old',
   },
-  'bookmarks/item/update': {
-    type: 'bookmarks/item/update',
-    id: 'i-1',
-    text: 'Buy milk',
-    done: true,
+  'bookmarks/sortByName': { type: 'bookmarks/sortByName', parentGuid: 'toolbar_____' },
+  'bookmarks/undo': { type: 'bookmarks/undo', requestId: GUID_B },
+  'bookmarks/redo': { type: 'bookmarks/redo' },
+  'bookmarks/setSort': {
+    type: 'bookmarks/setSort',
+    sort: { key: 'visitCount', direction: 'descending' },
   },
-  'bookmarks/item/delete': { type: 'bookmarks/item/delete', id: 'i-1' },
-  'bookmarks/item/move': { type: 'bookmarks/item/move', id: 'i-1', groupId: 'g-2', beforeId: null },
-  'bookmarks/item/open': { type: 'bookmarks/item/open', id: 'i-1', where: 'panel' },
-  'bookmarks/tabs/save': {
-    type: 'bookmarks/tabs/save',
-    spaceId: 's-1',
-    groupId: null,
+  'bookmarks/prepareOpen': { type: 'bookmarks/prepareOpen', requestId: GUID_A, guids: [GUID_B] },
+  'bookmarks/setDefaultFolder': { type: 'bookmarks/setDefaultFolder', guid: 'unfiled_____' },
+  'bookmarks/setViewMode': { type: 'bookmarks/setViewMode', mode: 'list' },
+  'bookmarks/setListColumns': { type: 'bookmarks/setListColumns', columns: ['address', 'tags'] },
+  'bookmarks/open': { type: 'bookmarks/open', guid: GUID_A, where: 'panel' },
+  'bookmarks/openAll': { type: 'bookmarks/openAll', parentGuid: GUID_A, where: 'tab' },
+  'bookmarks/saveTabs': {
+    type: 'bookmarks/saveTabs',
+    parentGuid: 'toolbar_____',
+    index: null,
     tabIds: [3, 4],
+    requestId: GUID_A,
   },
-  'bookmarks/import/firefox': { type: 'bookmarks/import/firefox' },
-  'bookmarks/import/dismiss': { type: 'bookmarks/import/dismiss' },
+  'bookmarks/favicons/request': {
+    type: 'bookmarks/favicons/request',
+    urls: ['https://example.com/', 'ftp://example.com/'],
+  },
+  'bookmarks/copy': { type: 'bookmarks/copy', guids: [GUID_A, GUID_B] },
+  'bookmarks/cut': { type: 'bookmarks/cut', guids: [GUID_A] },
+  'bookmarks/paste': {
+    type: 'bookmarks/paste',
+    parentGuid: 'toolbar_____',
+    index: 2,
+    requestId: GUID_A,
+  },
+  'bookmarks/clipboard/refresh': { type: 'bookmarks/clipboard/refresh' },
+  'bookmarks/exportHtml': { type: 'bookmarks/exportHtml', requestId: GUID_A },
+  'bookmarks/importHtml': { type: 'bookmarks/importHtml', requestId: GUID_A },
+  'bookmarks/backup': { type: 'bookmarks/backup', requestId: GUID_A },
+  'bookmarks/chooseRestoreFile': { type: 'bookmarks/chooseRestoreFile', requestId: GUID_A },
+  'bookmarks/restoreBackup': {
+    type: 'bookmarks/restoreBackup',
+    requestId: GUID_A,
+    confirmed: true,
+    backup: 'bookmarks-2026-12-01_42_abcDEF-_1234567890abcdef+12=.jsonlz4',
+  },
+  'bookmarks/listBackups': { type: 'bookmarks/listBackups', requestId: GUID_A },
+  'bookmarks/importFromBrowser': { type: 'bookmarks/importFromBrowser' },
   'externalMerge/requestSources': { type: 'externalMerge/requestSources', requestId: 'r-1' },
   'externalMerge/merge': {
     type: 'externalMerge/merge',
@@ -420,120 +455,161 @@ describe('parseWireAction: malformed messages', () => {
   });
 
   it('validates Bookmarks manager actions', () => {
-    const create = (item: unknown) => withFields('bookmarks/item/create', { item });
-    for (const item of [
-      { kind: 'link', url: 'https://example.com/', title: '' },
-      { kind: 'link', url: 'file:///tmp/a.html', title: 'Local' },
-      { kind: 'link', url: 'about:config', title: 'Config' },
-      { kind: 'note', text: 'n'.repeat(32_768) },
-      { kind: 'todo', text: 'Ship it' },
-      { kind: 'todo', text: 'Ship it', done: true },
-      { kind: 'todo', text: 't'.repeat(32_768), done: false },
-      { kind: 'link', url: 'https://example.com/', title: 't'.repeat(4_096) },
-    ]) {
-      expect(parse(create(item))).not.toBeNull();
+    // GUID shape: exactly 12 characters of base64url.
+    for (const guid of ['', 'short', 'aaaaaaaaaaaaa', 'aaaaaaaaaaa!', 'aaaaaaaaaa a', 5, null]) {
+      expect(parse(withFields('bookmarks/update', { guid }))).toBeNull();
+      expect(parse(withFields('bookmarks/sortByName', { parentGuid: guid }))).toBeNull();
     }
-    for (const item of [
-      null,
-      'link',
-      {},
-      { kind: 'folder', text: 'x' },
-      { kind: 'toString' },
-      { kind: 'link', url: 'javascript:alert(1)', title: 'x' },
-      { kind: 'link', url: 'view-source:https://example.com/', title: 'x' },
-      { kind: 'link', url: 'moz-extension://abc/dist/settings.html', title: 'x' },
-      { kind: 'link', url: '', title: 'x' },
-      { kind: 'link', url: urlOfLength(MAX_URL_LENGTH + 1), title: 'x' },
-      { kind: 'link', url: 'https://example.com/' },
-      { kind: 'link', url: 'https://example.com/', title: 'x', favIconUrl: 'javascript:alert(1)' },
-      { kind: 'link', url: 'https://example.com/', title: 'x', extra: true },
-      { kind: 'note', text: 'n'.repeat(32_769) },
-      { kind: 'note', text: 5 },
-      { kind: 'todo', text: 'x', done: 'yes' },
-      { kind: 'todo', text: 't'.repeat(32_769) },
-      { kind: 'link', url: 'https://example.com/', title: 't'.repeat(4_097) },
-    ]) {
-      expect(parse(create(item))).toBeNull();
-    }
-    expect(parse(withFields('bookmarks/item/create', { beforeId: undefined }))).toBeNull();
-    expect(parse(withFields('bookmarks/item/create', { groupId: '' }))).toBeNull();
+    expect(parse(withFields('bookmarks/remove', { guids: ['bad'] }))).toBeNull();
+    expect(parse(withFields('bookmarks/create', { requestId: 'bad' }))).toBeNull();
+    expect(parse(withFields('bookmarks/create', { guid: GUID_A }))).toBeNull();
+    expect(parse({ ...VALID['bookmarks/create'], requestId: undefined })).not.toBeNull();
 
-    // Colors, names, ids and the nullable drop position.
-    for (const color of ['pink', '', 5, null, 'toString']) {
-      expect(parse(withFields('bookmarks/space/update', { color }))).toBeNull();
-      expect(parse(withFields('bookmarks/group/update', { color }))).toBeNull();
+    // create: the node type key is nodeType (type names the action); schemes and caps.
+    expect(parse(withFields('bookmarks/create', { nodeType: 'tag' }))).toBeNull();
+    expect(parse(withFields('bookmarks/create', { type: 'folder' }))).toBeNull();
+    expect(parse(withFields('bookmarks/create', { index: -1 }))).toBeNull();
+    expect(parse(withFields('bookmarks/create', { title: 't'.repeat(4_097) }))).toBeNull();
+    expect(parse(withFields('bookmarks/create', { title: 't'.repeat(4_096) }))).not.toBeNull();
+    // Any address Places takes, bookmarklets included; only text that is no URL is refused.
+    for (const url of ['', 'not a url', 'https://']) {
+      expect(parse(withFields('bookmarks/create', { url }))).toBeNull();
+      expect(parse(withFields('bookmarks/update', { url }))).toBeNull();
     }
-    expect(parse({ type: 'bookmarks/space/update', id: 's-1' })).not.toBeNull();
-    expect(parse(withFields('bookmarks/space/create', { name: 'n'.repeat(1_025) }))).toBeNull();
-    expect(parse(withFields('bookmarks/group/create', { spaceId: '' }))).toBeNull();
-    expect(parse(withFields('bookmarks/group/move', { beforeId: 7 }))).toBeNull();
-    expect(parse(withFields('bookmarks/item/move', { beforeId: undefined }))).toBeNull();
-    expect(parse(withFields('bookmarks/item/open', { where: 'window' }))).toBeNull();
-    expect(parse(withFields('bookmarks/item/open', { where: 'tab' }))).not.toBeNull();
+    for (const url of [
+      'javascript:alert(1)',
+      'view-source:https://example.com/',
+      'ftp://a/',
+      'file:///tmp/a.html',
+      'about:config',
+      'moz-extension://abc/page.html',
+      'place:parent=toolbar_____',
+      'data:',
+      urlOfLength(65_536),
+    ]) {
+      expect(parse(withFields('bookmarks/create', { url }))).not.toBeNull();
+    }
+    expect(parse(withFields('bookmarks/create', { url: urlOfLength(65_537) }))).toBeNull();
 
-    // item/update: bounded optional fields, link URLs held to the same schemes.
-    expect(parse({ type: 'bookmarks/item/update', id: 'i-1' })).not.toBeNull();
-    expect(parse(withFields('bookmarks/item/update', { url: 'javascript:alert(1)' }))).toBeNull();
+    // Tags: trimmed, 1 to 100 characters, no comma, at most 64 per bookmark.
+    for (const tags of [[''], [' a'], ['a '], ['a,b'], ['t'.repeat(101)], [5], 'a']) {
+      expect(parse(withFields('bookmarks/setTags', { tags }))).toBeNull();
+      expect(parse(withFields('bookmarks/create', { tags }))).toBeNull();
+    }
+    expect(parse(withFields('bookmarks/setTags', { tags: [] }))).not.toBeNull();
+    expect(parse(withFields('bookmarks/setTags', { tags: ['t'.repeat(100)] }))).not.toBeNull();
     expect(
-      parse(withFields('bookmarks/item/update', { url: 'https://example.com/b' })),
+      parse(
+        withFields('bookmarks/setTags', { tags: Array.from({ length: 64 }, (_, i) => `t${i}`) }),
+      ),
     ).not.toBeNull();
-    expect(parse(withFields('bookmarks/item/update', { title: 't'.repeat(4_097) }))).toBeNull();
-    expect(parse(withFields('bookmarks/item/update', { done: 'yes' }))).toBeNull();
+    expect(
+      parse(
+        withFields('bookmarks/setTags', { tags: Array.from({ length: 65 }, (_, i) => `t${i}`) }),
+      ),
+    ).toBeNull();
 
-    // One cap per field: whatever update accepts, create accepts, so undo is never refused.
-    expect(parse(withFields('bookmarks/item/update', { text: 't'.repeat(32_768) }))).not.toBeNull();
-    expect(parse(withFields('bookmarks/item/update', { text: 't'.repeat(32_769) }))).toBeNull();
-    expect(parse(withFields('bookmarks/space/create', { name: 'n'.repeat(1_024) }))).not.toBeNull();
-    expect(parse(withFields('bookmarks/space/update', { name: 'n'.repeat(1_025) }))).toBeNull();
-    expect(parse(withFields('bookmarks/group/create', { name: 'n'.repeat(1_025) }))).toBeNull();
-
-    // tabs/save: tab ids are non-negative integers, groupId may be null.
-    expect(parse(withFields('bookmarks/tabs/save', { tabIds: [1, -1] }))).toBeNull();
-    expect(parse(withFields('bookmarks/tabs/save', { tabIds: 'all' }))).toBeNull();
-    expect(parse(withFields('bookmarks/tabs/save', { groupId: undefined }))).toBeNull();
-    expect(parse(withFields('bookmarks/tabs/save', { groupId: 'g-1', tabIds: [] }))).not.toBeNull();
-    expect(parse(withFields('bookmarks/import/firefox', { force: true }))).toBeNull();
-  });
-
-  it('validates client ids on the create actions as lowercase UUIDs', () => {
-    const uuid = crypto.randomUUID();
-    for (const type of [
-      'bookmarks/space/create',
-      'bookmarks/group/create',
-      'bookmarks/item/create',
-    ] as const) {
-      expect(parse(VALID[type])).not.toBeNull(); // optional
-      expect(parse(withFields(type, { id: uuid }))).not.toBeNull();
-      expect(parse(withFields(type, { id: undefined }))).not.toBeNull();
-      for (const bad of ['', 'g-1', uuid.toUpperCase(), `${uuid}0`, uuid.slice(1), 7, null]) {
-        expect(parse(withFields(type, { id: bad }))).toBeNull();
-      }
+    // Keyword: null removes; a string is already trimmed and lowercased.
+    expect(parse(withFields('bookmarks/setKeyword', { keyword: null }))).not.toBeNull();
+    for (const keyword of ['', ' ex', 'Ex', 'k'.repeat(101), 5, undefined]) {
+      expect(parse(withFields('bookmarks/setKeyword', { keyword }))).toBeNull();
     }
-  });
+    expect(parse(withFields('bookmarks/setKeyword', { keyword: 'k'.repeat(100) }))).not.toBeNull();
+    // A new keyword is Latin-1 only: Places' keyword event cannot carry more.
+    expect(parse(withFields('bookmarks/setKeyword', { keyword: 'café' }))).not.toBeNull();
+    expect(parse(withFields('bookmarks/setKeyword', { keyword: '書' }))).toBeNull();
+    // Tagging and keywords address a URL Firefox already has, whatever its scheme.
+    expect(parse(withFields('bookmarks/setTags', { url: 'javascript:void(0)' }))).not.toBeNull();
+    expect(parse(withFields('bookmarks/setTags', { url: '' }))).toBeNull();
 
-  it('validates the tabs/save drop position and client ids', () => {
-    const uuid = crypto.randomUUID();
-    const save = (fields: Record<string, unknown>) => withFields('bookmarks/tabs/save', fields);
-    for (const fields of [
-      { beforeId: 'i-1' },
-      { beforeId: null },
-      { beforeId: undefined },
-      { ids: [] },
-      { ids: [uuid, crypto.randomUUID()], tabIds: [1, 2] },
-      { beforeId: 'i-1', ids: [uuid], tabIds: [5] },
-    ]) {
-      expect(parse(save(fields))).not.toBeNull();
+    // previous names a keyword Firefox has, up to 1,000 characters.
+    expect(
+      parse(withFields('bookmarks/setKeyword', { previous: 'k'.repeat(1_000) })),
+    ).not.toBeNull();
+    expect(parse(withFields('bookmarks/setKeyword', { previous: 'K' }))).toBeNull();
+
+    // Tag lists, renames, undo and sort.
+    expect(parse(withFields('bookmarks/tag', { tags: ['a,b'] }))).toBeNull();
+    expect(parse(withFields('bookmarks/untag', { urls: [''] }))).toBeNull();
+    expect(parse(withFields('bookmarks/renameTag', { to: ' b' }))).toBeNull();
+    expect(parse(withFields('bookmarks/undo', { requestId: 'bad' }))).toBeNull();
+    expect(parse({ type: 'bookmarks/undo' })).not.toBeNull();
+    expect(parse(withFields('bookmarks/setSort', { sort: { key: 'name' } }))).toBeNull();
+    expect(
+      parse(withFields('bookmarks/setSort', { sort: { key: 'title', direction: 'up' } })),
+    ).toBeNull();
+
+    // move: GUID list capped at 5,000, index a non-negative integer or null (append).
+    const many = (n: number) => Array.from({ length: n }, () => GUID_A);
+    expect(parse(withFields('bookmarks/move', { guids: many(5_000) }))).not.toBeNull();
+    expect(parse(withFields('bookmarks/move', { guids: many(5_001) }))).toBeNull();
+    expect(parse(withFields('bookmarks/remove', { guids: many(5_001) }))).toBeNull();
+    expect(parse(withFields('bookmarks/move', { index: 2 }))).not.toBeNull();
+    expect(parse(withFields('bookmarks/move', { index: -1 }))).toBeNull();
+    expect(parse(withFields('bookmarks/move', { index: undefined }))).toBeNull();
+
+    // open: a panel, a tab, a new window or a new private window.
+    expect(parse(withFields('bookmarks/open', { where: 'window' }))).not.toBeNull();
+    expect(parse(withFields('bookmarks/open', { where: 'privateWindow' }))).not.toBeNull();
+    expect(parse(withFields('bookmarks/open', { where: 'elsewhere' }))).toBeNull();
+    expect(parse(withFields('bookmarks/open', { where: 'containerTab' }))).toBeNull();
+
+    // openAll and prepareOpen: a folder or a list of at most 500 GUIDs, exactly one of the two.
+    const list = (guids: unknown) => ({ type: 'bookmarks/openAll', where: 'panel', guids });
+    expect(parse(list([GUID_A, GUID_B]))).not.toBeNull();
+    expect(parse(list(Array.from({ length: 500 }, () => GUID_A)))).not.toBeNull();
+    expect(parse(list(Array.from({ length: 501 }, () => GUID_A)))).toBeNull();
+    expect(parse(withFields('bookmarks/prepareOpen', { parentGuid: GUID_A }))).toBeNull(); // both
+    expect(parse({ type: 'bookmarks/prepareOpen', requestId: GUID_A })).toBeNull(); // neither
+    expect(parse(list(['bad']))).toBeNull();
+    expect(parse(list(GUID_A))).toBeNull();
+    expect(parse(withFields('bookmarks/openAll', { guids: [GUID_B] }))).toBeNull(); // both
+    expect(parse({ type: 'bookmarks/openAll', where: 'tab' })).toBeNull(); // neither
+    expect(parse(withFields('bookmarks/openAll', { parentGuid: undefined }))).toBeNull();
+    // A confirmed open says the user agreed to Firefox's question; nothing else stands for it.
+    expect(parse(withFields('bookmarks/openAll', { confirmed: true }))).not.toBeNull();
+    expect(parse(withFields('bookmarks/openAll', { confirmed: false }))).toBeNull();
+    expect(parse(withFields('bookmarks/setViewMode', { mode: 'columns' }))).toBeNull();
+    expect(parse(withFields('bookmarks/setListColumns', { columns: ['name'] }))).toBeNull();
+    expect(parse(withFields('bookmarks/open', { background: true }))).not.toBeNull();
+    expect(parse(withFields('bookmarks/open', { background: false }))).toBeNull();
+    expect(parse(withFields('bookmarks/saveTabs', { tabIds: [1, -1] }))).toBeNull();
+    expect(parse(withFields('bookmarks/saveTabs', { index: undefined }))).toBeNull();
+    expect(
+      parse(withFields('bookmarks/saveTabs', { tabIds: Array.from({ length: 500 }, (_, i) => i) })),
+    ).not.toBeNull();
+    expect(
+      parse(withFields('bookmarks/saveTabs', { tabIds: Array.from({ length: 501 }, (_, i) => i) })),
+    ).toBeNull();
+    expect(parse({ ...VALID['bookmarks/saveTabs'], requestId: undefined })).not.toBeNull();
+    const urls = (n: number) => Array.from({ length: n }, (_, i) => `https://example.com/${i}`);
+    expect(parse(withFields('bookmarks/favicons/request', { urls: urls(64) }))).not.toBeNull();
+    expect(parse(withFields('bookmarks/favicons/request', { urls: urls(65) }))).toBeNull();
+    expect(parse(withFields('bookmarks/requestSnapshot', { force: true }))).toBeNull();
+
+    // Clipboard: GUID lists capped like remove; paste appends with a null index.
+    expect(parse(withFields('bookmarks/copy', { guids: many(5_001) }))).toBeNull();
+    expect(parse(withFields('bookmarks/cut', { guids: ['bad'] }))).toBeNull();
+    expect(parse(withFields('bookmarks/paste', { index: null }))).not.toBeNull();
+    expect(parse(withFields('bookmarks/paste', { index: -1 }))).toBeNull();
+
+    // A restore replaces every bookmark: refused unless confirmed is exactly true, and a backup
+    // is a file name, never a path.
+    const restore = VALID['bookmarks/restoreBackup'];
+    // Exactly one of an automatic backup and a picked file's token.
+    expect(parse({ ...restore, backup: undefined })).toBeNull();
+    expect(parse({ ...restore, backup: undefined, file: 'file-12' })).not.toBeNull();
+    expect(parse({ ...restore, file: 'file-12' })).toBeNull();
+    for (const file of ['/tmp/a.json', 'file-', 'file-1a', 12]) {
+      expect(parse({ ...restore, backup: undefined, file })).toBeNull();
     }
-    for (const fields of [
-      { beforeId: '' },
-      { beforeId: 4 },
-      { ids: 'x' },
-      { ids: ['not-a-uuid'] },
-      { ids: [uuid, 7] },
-      { ids: Array.from({ length: 20_001 }, () => uuid) },
-    ]) {
-      expect(parse(save(fields))).toBeNull();
+    for (const confirmed of [false, 'true', 1, undefined]) {
+      expect(parse({ ...restore, confirmed })).toBeNull();
     }
+    for (const backup of ['../places.sqlite', '/tmp/a.json', '.hidden.json', '', 'a b.json']) {
+      expect(parse({ ...restore, backup })).toBeNull();
+    }
+    expect(parse(withFields('bookmarks/exportHtml', { requestId: 'r-1' }))).toBeNull();
   });
 
   it('validates settings patches, workspace changes, move targets, and advanced keys', () => {

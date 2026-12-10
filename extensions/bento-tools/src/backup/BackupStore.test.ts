@@ -78,7 +78,7 @@ describe('BackupStore privacy safety', () => {
     expect(JSON.stringify(snapshot)).not.toContain('private.example');
   });
 
-  it('exports the Bookmarks manager setting only when it is Off', async () => {
+  it('exports the Bookmarks manager setting only when it is On', async () => {
     const collect = (settings: typeof DEFAULT_SETTINGS) =>
       new BackupStore({
         workspaces: { snapshot: () => ({ workspaces: [] }) },
@@ -88,8 +88,8 @@ describe('BackupStore privacy safety', () => {
       } as unknown as BackupContext).collectSnapshot();
 
     await expect(collect(DEFAULT_SETTINGS)).resolves.toMatchObject({ settings: undefined });
-    await expect(collect({ ...DEFAULT_SETTINGS, bookmarksEnabled: false })).resolves.toMatchObject({
-      settings: { bookmarksEnabled: false },
+    await expect(collect({ ...DEFAULT_SETTINGS, bookmarksEnabled: true })).resolves.toMatchObject({
+      settings: { bookmarksEnabled: true },
     });
   });
 

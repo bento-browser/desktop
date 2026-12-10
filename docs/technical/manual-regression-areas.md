@@ -150,6 +150,14 @@ When changing core functionality, manually verify at least the affected subset:
 - video fullscreen from the main content slot and from a side panel while side
   panels are present, with the side-panel video visible and no Bento loading
   overlay, spinner, or neutral chrome background replacing it;
+- the Bookmarks manager against Firefox's Library (full steps in
+  [bookmarks.md](bookmarks.md#manual-verification)): Cmd+C, Cmd+X and Cmd+V both ways between
+  the view and the Library, a cut dimmed until pasted, paste before the selected item and at
+  the end when sorted, the clipboard keys inert in the search and inspector fields; Export,
+  Import, Back up and Restore from the "..." menu with their toasts, Restore asking first and
+  Cancel changing nothing; Import from another browser closing the view onto the wizard;
+  Cmd+Z and Shift+Cmd+Z; a middle-click opening a background tab; the list's columns and sort
+  surviving a relaunch;
 - theme switch and sidebar footer UI light/dark/Auto switch;
 - the Firefox app menu from the sidebar footer button: "Bento Settings" sits
   directly above "Settings", once after repeated opens and in a second window;

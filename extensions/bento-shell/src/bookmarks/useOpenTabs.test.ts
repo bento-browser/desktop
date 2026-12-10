@@ -8,6 +8,7 @@ describe('isSavableUrl', () => {
     expect(isSavableUrl('https://example.com/')).toBe(true);
     expect(isSavableUrl('file:///tmp/a.html')).toBe(true);
     expect(isSavableUrl('about:blank')).toBe(false);
+    expect(isSavableUrl('ftp://files.example.com/a.txt')).toBe(false);
     expect(isSavableUrl('moz-extension://abc/page.html')).toBe(false);
     expect(isSavableUrl('view-source:https://example.com')).toBe(false);
     expect(isSavableUrl(undefined)).toBe(false);

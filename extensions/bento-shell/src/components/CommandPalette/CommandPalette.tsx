@@ -242,7 +242,7 @@ export function usePinnedTiles(): TabSnapshot[] {
 export function useCommands(query: string): BentoCommand[] {
   const data = usePaletteData();
   const isPrivate = usePrivateWindow();
-  const bookmarksEnabled = useSettingsStore((s) => s.current?.bookmarksEnabled ?? true);
+  const bookmarksEnabled = useSettingsStore((s) => s.current?.bookmarksEnabled ?? false);
   const searching = query.trim() !== '';
   return useMemo(
     () => buildCommands({ ...data, isPrivate, bookmarksEnabled, searching }),
@@ -527,7 +527,7 @@ export function buildCommands({
       kind: 'command',
       actionLabel: 'Open',
       icon: commandIcon(BookmarkIcon),
-      keywords: ['bookmarks', 'links', 'boards', 'saved', 'spaces', 'notes', 'to-dos'],
+      keywords: ['bookmarks', 'folders', 'tags', 'library', 'saved'],
       action: () => openBookmarksView(),
     });
   }

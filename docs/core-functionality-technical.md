@@ -33,7 +33,7 @@ renamed, or removed.
 - [Chrome panel rendering](technical/chrome-panel-rendering.md): How chrome renders panels through Firefox split view, the compatibility shims, and rendering pitfalls.
 - [Flat panel layout and subdivisions](technical/flat-panel-layout.md): Flat layout geometry, subdivisions and choosers, splitters, and flat layout pitfalls.
 - [Panel traversal and focus](technical/panel-traversal-focus.md): Keyboard and wheel traversal, the favicon navigator, and focus indicators.
-- [Bookmarks view](technical/bookmarks.md): The Bookmarks manager document: the snapshot mirror, board, drawer, drag and drop, undo toasts, and its entry points.
+- [Bookmarks manager](technical/bookmarks.md): The opt-in Bookmarks manager on Firefox's Places: the bento-places experiment, the tools mirror and its deltas, the view (clipboard, import, export and backups included), the save popover and toolbar.
 - [Panel widgets, saved panels, and pinned panels](technical/panel-widgets.md): Pinned panels, saved panels, and the add-panel trailer.
 - [Theming and color mode](technical/theming.md): Color mode, themes, tokens, the shell stylesheet bundle, the interface scale, and theme pitfalls.
 - [Manual regression areas](technical/manual-regression-areas.md): The manual checklist of regression areas, with submenu placement and palette search notes.

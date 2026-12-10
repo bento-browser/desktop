@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import apiSource from '../../experiments/bento-tab-state/api.js?raw';
+import { loadExperiment, takeMissingGlobals } from '../experimentSandbox';
 
 // Runs the experiment's real api.js against stand-ins for the Firefox objects it touches, to
 // check what it reports: the mapping from a tab's document to a pageError, the events, and each
@@ -109,7 +110,7 @@ function setup() {
       },
     },
   };
-  new Function(...Object.keys(globals), apiSource)(...Object.values(globals));
+  loadExperiment(apiSource, globals);
   const Api = scope.bentoTabState as new () => {
     getAPI(context: unknown): {
       bentoTabState: {
@@ -195,6 +196,9 @@ function setup() {
     stop,
   };
 }
+
+// A web global the real sandbox lacks fails there, even where the experiment catches it.
+afterEach(() => expect(takeMissingGlobals()).toEqual([]));
 
 describe('bentoTabState document mapping', () => {
   it.each([

@@ -52,7 +52,7 @@ import { restoreParkedEntries } from './panels/ParkedRestore';
 import { PinnedPanelsStore } from './pinnedPanels/PinnedPanelsStore';
 import { TabFolderStore } from './tabFolders/TabFolderStore';
 import { SavedPanelsStore } from './saved-panels/SavedPanelsStore';
-import { BookmarksStore } from './bookmarks/BookmarksStore';
+import { PlacesBookmarksStore } from './places/PlacesBookmarksStore';
 import { BackupStore } from './backup/BackupStore';
 import {
   clearDevtoolsPanelMarker,
@@ -98,7 +98,10 @@ const pinnedPanels = new PinnedPanelsStore({
 });
 const tabFolders = new TabFolderStore();
 const savedPanels = new SavedPanelsStore();
-const bookmarks = new BookmarksStore();
+const bookmarks = new PlacesBookmarksStore({
+  savedPanelsFolderGuid: () => savedPanels.folderGuid,
+  managerEnabled: () => settings.snapshot().bookmarksEnabled === true,
+});
 const backup = new BackupStore({ workspaces, tabs, panels, pinnedPanels, settings, savedPanels });
 const mutationCoordinator = new BentoMutationCoordinator();
 const operationRegistry = new OperationRegistry();
@@ -939,7 +942,14 @@ const storesReady = Promise.all([
   savedPanels
     .init()
     .catch((err) => console.error('[bento-tools] SavedPanelsStore init failed:', err)),
-  bookmarks.init().catch((err) => console.error('[bento-tools] BookmarksStore init failed:', err)),
+  // Never rejects: a failed read leaves the store `loadFailed` and `bookmarks/requestSnapshot`
+  // retries it.
+  bookmarks.init(),
+  // The prototype Bookmarks manager's own data (links, notes, to-dos) is discarded, not migrated:
+  // the manager now reads Firefox's bookmarks.
+  browser.storage.local
+    .remove('bento.bookmarks.v1')
+    .catch((err) => console.error('[bento-tools] removing the old bookmarks data failed:', err)),
   loadParkedWorkspaceTabs(),
 ]);
 
@@ -1531,11 +1541,9 @@ savedPanels.onChange((items) => {
   for (const wsId of workspaces.shownWorkspaceIds()) void emitPanelsSync(wsId);
 });
 
-// Bookmarks manager state reaches the documents of regular windows only: it is stored,
-// not private, so a private window never receives it.
-bookmarks.onChange((snapshot) => {
-  broadcastAudience('regular', { type: 'bookmarks/snapshot', snapshot });
-});
+// Firefox's bookmarks are shared with the regular windows and are not private, so the Bookmarks
+// manager's snapshots and deltas reach the documents of regular windows only.
+bookmarks.onEvent((event) => broadcastAudience('regular', event));
 
 // "Add panel" trailer button (bento-shell-mount.js addNewPanel) creates the
 // tab at

@@ -21,11 +21,11 @@ an overlay: see [Bookmark popup and toolbar](#bookmark-popup-and-toolbar).
 | `addrbar`                               | `address-bar.html`                                   | `Cmd/Ctrl+L/E/T`, native urlbar focus or click, sidebar `BENTO_OPEN_ADDRBAR`                                              | idle, 1st                  | Open message from chrome through the `BentoAddrbarOpen` frame script onto `bento-addrbar-bus`, named for its window; `BENTO_ADDRBAR_READY` reveals the host                            |
 | `palette`                               | `palette.html`                                       | `Cmd/Ctrl+Alt+P`, sidebar `BENTO_OPEN_PALETTE`                                                                            | idle, 2nd                  | Nothing: the dialog stays open inside the document, chrome only toggles the host                                                                                                       |
 | `menu`                                  | `menu.html`                                          | `showChromeMenu` (sidebar New button, trailer, panel and splitter menus)                                                  | idle, 3rd                  | `menu/open` on `bento-shell-bus` through the `BentoShellAction` frame script, with chrome's `__windowId`                                                                               |
-| `bookmarks-popup`                       | `bookmarks-popup.html`                               | Sidebar star and Bookmarks toolbar `BENTO_BOOKMARK_POPUP_OPEN`, `Cmd/Ctrl+D` (`PlacesCommandHook.bookmarkPage`), panel header star | first use (regular window, manager on) | `ui/bookmarkPopup/open` on `bento-shell-bus` through the `BentoShellAction` frame script, with chrome's `__windowId` and the anchor in host coordinates; never created in a private window or with the manager off |
+| `bookmarks-popup`                       | `bookmarks-popup.html`                               | Sidebar star and Bookmarks toolbar `BENTO_BOOKMARK_POPUP_OPEN` (kinds `edit`, `folder`, `overflow`), `Cmd/Ctrl+D` (`PlacesCommandHook.bookmarkPage`), panel header star | first use (regular window, manager on) | `ui/bookmarkPopup/open` on `bento-shell-bus` through the `BentoShellAction` frame script, with chrome's `__windowId` and the anchor in host coordinates; never created in a private window or with the manager off |
 | `workspace-palette`                     | `workspace-palette.html`                             | Sidebar or switcher `BENTO_OPEN_WORKSPACE_PALETTE`                                                                        | first use                  | Nothing                                                                                                                                                                                |
 | `merge-palette`                         | `merge-palette.html`                                 | Command palette, Settings button, sidebar merge card (`BENTO_OPEN_MERGE_PALETTE`)                                         | first use                  | Open and close messages through the `BentoMergePaletteLifecycle` frame script onto `bento-merge-palette`, named for its window                                                         |
 | `settings-palette`                      | `settings-palette.html`                              | App menu "Bento Settings", command palette `BENTO_OPEN_SETTINGS` and `BENTO_OPEN_SETTINGS_PRIVACY`, welcome Open Settings | first use                  | A `bento-settings-show` DOM event (stage for the privacy link) through the `BentoSettingsPaletteShow` frame script; requests and results travel the BentoShellBus relay, not a channel |
-| `bookmarks`                             | `bookmarks.html`                                     | Sidebar and command palette `BENTO_OPEN_BOOKMARKS`, `Cmd/Ctrl+Shift+O` (Firefox's Library key, retargeted)                | first use                  | A `bento-bookmarks-show` DOM event (detail `{ focus }`) through the `BentoBookmarksViewShow` frame script; never opened in a private window                                                                 |
+| `bookmarks`                             | `bookmarks.html`                                     | Sidebar and command palette `BENTO_OPEN_BOOKMARKS`, `Cmd/Ctrl+Shift+O` (Firefox's Library key, retargeted)                | first use                  | A `bento-bookmarks-show` DOM event (detail `{ focus }`) through the `BentoBookmarksViewShow` frame script; never opened in a private window or with the manager off (the default) |
 | `welcome`                               | `welcome.html`                                       | `BENTO_OPEN_WELCOME` from the sidebar and from the welcome document                                                       | first use (first run only) | Resume step hash, read from the environment at window startup; the import handoff messages through the `BentoWelcomeHandoff` frame script (see below)                                  |
 | `embedded-import`                       | `chrome://browser/content/bento-migration-host.html` | Welcome import step                                                                                                       | first use                  | None: a non-remote chrome page with no handshake, src set on every open (its `BENTO_EMBEDDED_IMPORT_READY` title only gates the onboarding handoff)                                    |
 | `panel-navigator-tooltip`               | `panel-navigator-tooltip.html`                       | Hover or focus on a panel navigator button                                                                                | first hover                | Label payload through the `BentoPanelNavigatorTooltip` frame script (`content.postMessage` into this frame's own window), sent again on readiness                                      |
@@ -115,7 +115,8 @@ page with no handshake (`embedded-import`).
   palette, merge palette, address bar, welcome and embedded import hosts fade on the
   Mux `modal` role (inline for hosts `ensureOverlayHost` creates,
   `bento-shell-mount.css` for the two the patch declares); the workspace layers host
-  fades out on it from `bento-shell-mount.css` and appears at once. Each `hide*`
+  fades out on it from `bento-shell-mount.css` and appears at once, and the Bookmarks view host
+  has no transition at all (see [Bookmarks view](#bookmarks-view)). Each `hide*`
   sets opacity 0 and calls `hideOverlayHostAfterFade(host)`, which reads the host's
   computed opacity transition (`measureMotion`) and commits `display: none` and
   `hidden` on the `transitionend` or the measured time plus slack, only if the host
@@ -376,19 +377,20 @@ Its host `bento-bookmarks-host` is a child of `#browser` like the others, create
 use, at `z-index: 99000`: the lowest of the stack, so the palettes, the menu, the address
 bar, confirm and the tooltip (99994 and up) open above it and never close it.
 `scripts/overlay-manager.test.mjs` fails if a host stacks below it. Source of truth: none
-here; the document's data is `bento-tools`' bookmarks store, which chrome never reads.
+here; the document's data is Firefox's bookmarks (Places) through `bento-tools`, which chrome never reads.
 
 - **Opening.** `BENTO_OPEN_BOOKMARKS_<ts>` from the sidebar shell frame and the command
   palette frame, or `Cmd/Ctrl+Shift+O`. `showBookmarksView` refuses in a private window and
   while the Bookmarks manager is off in Settings (below), records the focused element and selected tab (unless the view is already open, which the
-  root attribute or a waiting open says; the host stays visible through the fade-out),
+  root attribute or a waiting open says),
   dismisses the command palette, merge palette, workspace palette and Settings, and goes
   through `openOverlay` like every other overlay.
-  The reveal (on the document's readiness announcement) fades the host in, sets
-  `bento-bookmarks-view` on `documentElement`, sends `BentoBookmarksViewShow` (a frame script
-  that dispatches `bento-bookmarks-show` in the document, as Settings does) and focuses the
-  frame. A repeated request while it is open shows it again and keeps the first request's
-  focus record.
+  The reveal (on the document's readiness announcement) removes the host's `hidden`, sets its
+  `display: flex`, its opacity to 1 and `bento-bookmarks-view` on `documentElement` in one style
+  flush, so it shows at once, lays the host out (`getBoundingClientRect`, see Pitfalls), sends
+  `BentoBookmarksViewShow` (a frame script that dispatches `bento-bookmarks-show` in the
+  document, as Settings does) and focuses the frame on the next tick. A repeated request while
+  it is open shows it again and keeps the first request's focus record.
 - **Refused under a prompt.** `showBookmarksView` returns, before it dismisses or records
   anything, while `isTabDialogShowing`: a browser the window shows (`gBrowser.selectedBrowsers`,
   so every panel of a split view) has the `tabDialogShowing` attribute, which Firefox's
@@ -418,10 +420,12 @@ here; the document's data is `bento-tools`' bookmarks store, which chrome never 
   next tick through `focusOverlayFrame(frame, mayFocus)`, is skipped if an overlay above has
   appeared by then.
 - **Closing.** `BENTO_CLOSE_BOOKMARKS_<ts>` from the bookmarks frame, `Cmd/Ctrl+Shift+O`
-  again, or Esc (below). `hideBookmarksView` removes the attribute at once, so the chrome is
-  visible under the host's fade-out, sends `BentoBookmarksViewHide` (`bento-bookmarks-hide`;
-  not sent before the first show, and a Show and a Hide share a generation counter, as in
-  Settings), fades the host out with `hideOverlayHostAfterFade`, and returns the focus: to the
+  again, or Esc (below). `hideBookmarksView` removes the attribute and sets the host's opacity
+  to 0, so the chrome is back in the frame the view goes; `hideOverlayHostAfterFade(host)`
+  measures no transition and commits `display: none`, `hidden` and the presentation false at
+  once. It sends
+  `BentoBookmarksViewHide` (`bento-bookmarks-hide`; not sent before the first show, and a Show
+  and a Hide share a generation counter, as in Settings), and returns the focus: to the
   element that had it when the view opened, or to the selected tab when that changed (a tab
   opened from the view) or when the opener was an overlay frame (the command palette, which
   the open closed). The focus moves only if no overlay above the view is on screen
@@ -457,10 +461,19 @@ here; the document's data is `bento-tools`' bookmarks store, which chrome never 
     tab with a dialog. `dialogopen` follows once the dialog has loaded and closes the view
     if the look has not. A page `alert()` of a background tab that Firefox does not select
     (`tabForEvent.attention`) leaves the view open; selecting that tab runs `TabSelect`.
-  Closing is `hideBookmarksView({ immediate: true })`: a pending open is cancelled, the root
-  attribute goes, the host is set `display: none` with no fade (so `hideOverlayHostAfterFade`
-  finishes at once and the document is told it is no longer presented), the document gets its
-  hide, and no focus moves (the dialog takes it).
+  Closing is `hideBookmarksView({ immediate: true })`: the usual close (a pending open is
+  cancelled, the root attribute and the host go at once, the document is told it is no longer
+  presented and gets its hide), except that no focus moves (the dialog takes it). For
+  `DOMWillOpenModalDialog` and `dialogopen` (`closeBookmarksViewForDialog`, `dialogOpening:
+  true`) one exception: if the focus is still on `bento-bookmarks-frame`, it goes back as a usual
+  close gives it (the opener, or the selected tab). `SubDialogManager.open` records
+  `document.activeElement` when the first dialog opens and focuses it again when the last one
+  closes. `DOMWillOpenModalDialog`, which every page prompt fires, comes before that record, so
+  the prompt gives the focus back to that element. `dialogopen` comes after it: a dialog that
+  opens without the first event (print preview, share, screenshots) has recorded the frame
+  already, and when it closes the focus ends on nothing (open; fixing it would mean changing
+  Firefox's record). A focus the dialog already has is left alone, and so is the `TabSelect` path
+  (the dialog there was opened earlier, in a background tab).
 - **Esc.** The document owns it (an inline editor closes before the view). Like Settings,
   `attachPaletteEscListener` returns for a key whose target is `bento-bookmarks-frame` (or a
   delivered menu above it, which handles its own), and consumes Esc only for an open that
@@ -475,9 +488,9 @@ here; the document's data is `bento-tools`' bookmarks store, which chrome never 
   accelerator text. A private window keeps the stock key.
 - **Bookmarks manager off.** `BentoSettings.bookmarksEnabled` arrives on every `BENTO_PANELS`
   payload and `handlePanelsTitle` passes it to `applyChromeBookmarksEnabled`, which acts only
-  on a change of `currentBookmarksEnabled` (default `true`, so a window that has not heard from
-  tools yet behaves as before). Off: a view that is open or waiting for its document closes
-  through the usual `hideBookmarksView()` (fade, the document's hide, the focus returned unless
+  on a change of `currentBookmarksEnabled` (default `false`, so a window that has not heard from
+  tools yet behaves as with the manager off). Off: a view that is open or waiting for its document closes
+  through the usual `hideBookmarksView()` (the host goes at once, the document's hide, the focus returned unless
   an overlay above the view, such as the Settings palette the switch was flipped in, is on
   screen), and `restoreLibraryKey` removes the listener and the stock attribute and sets the
   `command` attribute back to its saved value, so the key is the stock Library key (the mount
@@ -497,54 +510,30 @@ here; the document's data is `bento-tools`' bookmarks store, which chrome never 
   `.titlebar-buttonbox-container`, with `visibility: hidden` (the `*` half covers children
   with their own visibility). `#PersonalToolbar` is `display: none`. The toolbar strip is one
   surface: both stops of the toolbar gradient take `--bento-brand-bg` (neutral-5), the colour the
-  document paints, in every window (with or without side panels). The hidden chrome flips on a `visibility` transition of the
-  `modal` role, so it hides when the host's fade-in ends and the view cross-fades over the
-  browser (the strip's controls are the exception, see Top-bar motion). Entering the view fades
-  both strip stops with it; leaving it does not (the attribute and the transition go together). Dragging the window in the strip is Firefox's
-  own nav-bar drag, because only the top-level chrome document computes drag regions.
-- **Host motion.** The host has no inline transition (`ensureOverlayHost` with
-  `inlineFade: false`): `bento-shell-mount.css` gives `#bento-bookmarks-host` an `opacity`
-  transition on the `modal-dismiss` role and `:root[bento-bookmarks-view] #bento-bookmarks-host`
-  one on the `modal` role. The reveal sets the opacity and the attribute in one style flush, and
-  a hide removes the attribute and sets the opacity in one, so the style a change arrives at
-  picks the role: modal in, modal-dismiss out. Both rules have generated twins in
-  `bento-chrome-theme.css` (`node scripts/fade-twins.mjs`), so opening or closing during a
-  colour-mode fade keeps its opacity transition (an inline transition would lose to the fade's
-  `!important` catch-all and jump). `scripts/mount-fade-css.test.mjs` checks the rules and
-  both twins.
-- **Top-bar motion.** The strip's controls are the direct children of
-  `#nav-bar-customization-target`: Back, Forward, Reload (`#stop-reload-button`) and the panel
-  navigator (`#bento-panel-nav`) on the left, the extension buttons on the right. Opening the
-  view slides each up past the window's top edge (the window clips it) and fades it out on the
-  `dismiss` role; closing slides it back and fades it in on `reveal`. The return is on the
-  resting rule, so removing the attribute is what animates it.
-  - Only these children move. The container is a sibling of `.titlebar-buttonbox-container`,
-    never an ancestor, so nothing reaches the window buttons; `#nav-bar` and the toolbox are
-    untouched.
-  - The individual `translate` property carries the slide, not `transform`: the sidebar push and
-    drag set `transform` on Back, Forward, Reload and the navigator, and a transition on it
-    would animate the reset at the end of a push. The distance is `-100%` of the control plus
-    twice `--bento-toolbar-top-inset`, so it clears the window edge at any density.
-  - Stagger: each group starts at its outer edge, each control a step of 0.08 of the role's
-    duration after the one before, up to three steps. The left controls are named by id (Back,
-    Forward, Reload, navigator); the right group is counted from the last child
-    (`:nth-last-child`), so a hidden trailing child shifts the counts but not the order. A rule
-    per step, because `lint:motion` allows only plain numbers in a `calc()`; the two halves of
-    each `:is()` never match one element (`:not()` lists the left ids), so no rule depends on
-    source order. The way out and the way back stagger the same way.
-  - The base rule still ends on `visibility: hidden` for the controls (no focus, hit-testing or
-    no-drag regions over the strip). Its flip is an entry of the slide's transition: the
-    dismiss duration with a delay of three steps, so it lands after the last control arrives. The
-    return has no visibility entry, so the controls are visible from its first frame.
-    `pointer-events: none` is on from the first frame of the way out.
-  - Anything else the strip shows (the overflow button, a private window's indicator) keeps the
-    plain `modal` visibility flip.
-  - Reduced motion (`prefers-reduced-motion: reduce`; the chrome has no Mux reduced token set):
-    no slide and no fade, the change is instant.
-  - The generated twins in `bento-chrome-theme.css` keep the slide through a colour-mode flip
-    (`node scripts/fade-twins.mjs`). `scripts/mount-fade-css.test.mjs` checks every step's
-    entries and twins; `scripts/overlay-surfaces.test.mjs` fails on a rule that moves or fades
-    anything in the strip but children of the container.
+  document paints, in every window (with or without side panels). The hiding rule sets
+  `transition: none`, which replaces any list a hidden element has, and the other rules have
+  none: the chrome hides, and the strip stops switch, in the frame the host appears, and
+  everything is back in the frame it goes. The strip's controls (Back, Forward, Reload, the
+  panel navigator, the extension buttons, all children of `#nav-bar-customization-target`) are
+  covered by the `#nav-bar > :not(.titlebar-buttonbox-container) *` half: hidden, they take no
+  focus, no hit-testing and leave no no-drag regions over the strip. The panel navigator keeps
+  only its own workspace-switch fade (the plain `#bento-panel-nav` rule). Dragging the window in
+  the strip is Firefox's own nav-bar drag, because only the top-level chrome document computes
+  drag regions.
+- **Host motion and layout.** The host has no transition: `ensureOverlayHost` gets
+  `inlineFade: false`, and `bento-shell-mount.css` gives `#bento-bookmarks-host`
+  `transition: none`. Its generated twin in `bento-chrome-theme.css`
+  (`node scripts/fade-twins.mjs`) carries only the colour-mode fade's colours, so a flip during
+  an open or close changes nothing about it. While the view is closed (before the first open,
+  while an open waits for its document, after a close) the host has `hidden` and computes
+  `display: none` (Firefox's `:where([hidden]) { display: none !important }` in
+  `global-shared.css` wins over an inline `display`), so its frame is out of the focus order
+  (Tab, Shift+Tab, F6), hit-testing and the accessibility tree, and is laid out again at each
+  reveal. `scripts/mount-fade-css.test.mjs` checks that every `:root[bento-bookmarks-view]` rule
+  has no transition or `transition: none`, that the host's rule is `transition: none` alone and
+  that its twin keeps only the colours. The document resets itself on the hide (`hideToken` in
+  `BookmarksView.tsx`: search, editors, menus, toasts), so a reopen paints the reset view on its
+  first frame.
 - **Address bar.** While the view is open the sidebar is hidden, so `Cmd+L` opens the centered
   address bar (`canAnchorAddrbarToSidebarRow`) instead of anchoring it to an invisible row.
 - **Dev reload.** `overlayEntry`'s `suspend` removes the attribute for `bookmarks`, so the
@@ -561,15 +550,31 @@ Pitfalls:
   `scripts/overlay-surfaces.test.mjs` reads the stylesheet and fails on such a rule, and on
   any `opacity` or transform-like declaration in a view rule that touches the toolbar outside
   `#nav-bar-customization-target`.
-- The top-bar slide must stay on the children of `#nav-bar-customization-target`. A `#nav-bar >
-  *` or `:not(.titlebar-buttonbox-container)` rule with `translate` or `opacity` would also
-  select the button box, or an ancestor of it, and the traffic lights would leave the window.
-- Do not put the slide on `transform`, and do not add a resting `transition` for `transform` to
-  Back, Forward, Reload or the navigator: the sidebar push and drag set `transform` there and the
-  transition would animate its reset.
-- `lint:motion` rejects `var(--bento-...)` in a `transition-delay` or a `calc()` in a
-  `transition`, so a stagger index cannot come from a custom property; each step has its own
-  rule and its own twin.
+- Opening and closing are instant. The view used to fade in on `modal` and out on
+  `modal-dismiss`, hide the chrome beneath when the fade-in ended, fade the strip's gradient
+  stops and slide the top-bar controls out and back with a stagger; the transition felt slow.
+  Do not add a transition to the host or to a `:root[bento-bookmarks-view]` rule
+  (`scripts/mount-fade-css.test.mjs` fails on one other than `none`). A `#nav-bar > *` or
+  `:not(.titlebar-buttonbox-container)` rule with `translate` or `opacity` would also select the
+  button box, or an ancestor of it, and the traffic lights would leave the window.
+- Lay the host out before the show goes out. While the host is `display: none`, Gecko marks the
+  frame's browsing context as under a hidden embedder (`isUnderHiddenEmbedderElement`), and no
+  element of its document is focusable until the frame is laid out again and that change reaches
+  the document's process (`nsSubDocumentFrame::Init`, `nsIFrame::IsVisibleConsideringAncestors`).
+  Without the flush the show could arrive first: the search field's `focus()` did nothing, the
+  frame then took the chrome focus with `body` active, and the field stayed blank. It showed
+  after a tab change since the previous open (2026-12-10 runtime run: blank on 5 of 5 opens after
+  a tab change, on none of 3 without), where the document handled the show before chrome focused
+  the frame. The flush sends the change ahead of the show on the same channel.
+  14a06db9 removed an earlier `getBoundingClientRect` there with the fade.
+- Do not leave the focus in the frame when the view closes for a prompt that is opening
+  (`DOMWillOpenModalDialog`). The dialog gives the focus back, when it closes, to the element
+  that had it when it opened; the hidden frame cannot take it, and the focus ended on nothing
+  after an `alert()` was answered.
+- The host is not kept laid out while closed. 14a06db9 and 0de76166 tried (inline
+  `display: flex` with `hidden`, plus a `visibility: hidden` rule), but `hidden` wins and the
+  host computed `display: none` anyway, so that code did nothing and was removed. The workspace
+  layers host still has the same inline `display: flex` with `hidden` after a close.
 - Hide with `visibility`, not `display`, except `#PersonalToolbar`. Boxes that keep their size
   fire no resize observer and persist no bogus width; the toolbar row is the one that has to
   go for the strip to be a single row.
@@ -600,23 +605,24 @@ Pitfalls:
   meanwhile, and a `Cmd+Shift+O` close gave it to the page under a visible palette. Any new
   overlay joins `BOOKMARKS_VIEW_HIGHER_OVERLAYS`.
 - An inline `transition` on a host loses to the colour-mode fade's `!important` catch-all, so an
-  open or close during a flip jumps. The view's host fades from the stylesheet, where the twins
-  generator can see the rules; do not add `transition` to its `ensureOverlayHost` call.
+  open or close during a flip would pick up the catch-all's list. The view's host takes its
+  `transition: none` from the stylesheet, where the twins generator can see the rule; do not add
+  `transition` to its `ensureOverlayHost` call.
 - A page can still intercept Cmd+Shift+O (the key is not reserved), as it could the Library.
 
 Manual verification (macOS, regular window, `--jsdebugger` for the Browser Toolbox): open the
 view from the sidebar and from the command palette (the palette closes), and with
 `Cmd+Shift+O` with a web page focused (the Library window must not open; Bookmarks > Manage
 Bookmarks still opens it). The traffic lights stay visible and in place, and clickable, while
-it is open and after it closes, also while the top-bar controls slide; dragging the empty strip
-moves the window. Opening: Back, Forward, Reload, the panel navigator and the extension buttons
-slide up past the top edge, fading, each group from its outer edge; nothing is left in the strip
-afterwards and no control is focusable (Tab) or clickable there. Closing: they slide back and
-fade in, from the same edges, with no jump at the end. Repeat slowed down (Browser Toolbox
-Console: set `--muxui-semantic-motion-dismiss-transition-duration` and
-`--muxui-semantic-motion-reveal-transition-duration` on `document.documentElement.style`) to see
-the order, with the sidebar dragged or pushed just before, with a colour-mode flip during the
-slide, and with reduced motion (no slide, instant). Esc closes it from
+it is open and after it closes; dragging the empty strip moves the window. Opening and closing
+change in one frame, with no fade, slide or blank frame: the first open after startup, a reopen,
+and a reopen after a search or an inline edit was left open (the page shows its reset state on
+its first frame). Back, Forward, Reload, the panel navigator and the extension buttons are gone from the
+strip at once and back at once; while the view is open no control is focusable (Tab) or
+clickable there, and with the view closed Tab, Shift+Tab and F6 never land in the hidden view's
+frame and VoiceOver does not read it. Repeat
+during a colour-mode flip, and switch workspaces after closing it (the panel navigator still
+fades on the switch). Esc closes it from
 its first screen and leaves an open inline editor first. `Cmd+L`, `Cmd+T` and `Cmd+Alt+P` open
 their overlays above it, and Esc closes only those. Close it: the sidebar, panels and
 bookmarks toolbar return without a shift, and the focus is back where it was. Repeat in light
@@ -649,13 +655,13 @@ focused, the frame script's `content.wrappedJSObject.Object` detail is not reach
 ## Bookmark popup and toolbar
 
 The popup (`bookmarks-popup`, `bookmarks-popup.html`) is the save/edit popover of the star and
-`Cmd+D`, and the group, space and overflow menus of the Bookmarks toolbar: one document, one
+`Cmd+D`, and the folder and overflow menus of the Bookmarks toolbar: one document, one
 kind of request. Its host `bento-bookmarks-popup-host` is transparent, covers the whole window
 (a child of the chrome root, like the tooltip's, so the toolbar strip is under it too, which
 makes any click outside the popover land in the document, which closes itself), and sits at
 `z-index: 99993`: above the Bookmarks view (99000), below every other overlay (the lowest is the
 address bar's 99994). `scripts/overlay-manager.test.mjs` fails if that order changes. Source of
-truth: `bento-tools`' Bookmarks store; chrome reads no bookmark. Regular windows with the
+truth: Firefox's bookmarks (Places) through `bento-tools`; chrome reads no bookmark. Regular windows with the
 Bookmarks manager on only: `canCreate` (`isBentoBookmarksActive`) keeps the frame from being
 created in a private window and with the manager off, and every entry point below refuses there.
 The document is not prewarmed: the first open creates it and waits for its
@@ -675,11 +681,15 @@ handles before the shell document or the panel header star acts on the press; a 
 press cancels the waiting open and its click asks again, so one popup appears.
 
 - **Open.** Shell documents write `BENTO_BOOKMARK_POPUP_OPEN:<ts>:<json>`: the sidebar frame
-  (star) and `bento-bookmarks-toolbar-frame` (group, space and overflow buttons). The payload
-  is a `BookmarkPopupRequest` (`edit`, `group`, `spaces`, `overflow`; the shell's
-  `bridge/bookmarkPopup.ts`) with the anchor in the sender frame's CSS pixels and an optional
-  `requestId`. `readBookmarkPopupRequest` keeps a request only if its fields are those of its
-  kind and the anchor numbers are finite. `handleBookmarkPopupOpenTitle` moves the anchor by the
+  (star) and `bento-bookmarks-toolbar-frame` (folder and overflow buttons). The payload
+  is a `BookmarkPopupRequest` (the shell's `bridge/bookmarkPopup.ts`) with the anchor in the
+  sender frame's CSS pixels and an optional `requestId`. The kinds are `edit` (`tabId`, `url`,
+  `title`), `folder` (`guid`: a toolbar folder's menu) and `overflow` (`guids`: the toolbar items
+  that do not fit); `folder` and `overflow` pass through to `ui/bookmarkPopup/open` unchanged,
+  and any other kind (the prototype's `group` and `spaces` among them) is refused.
+  `readBookmarkPopupRequest` keeps a request only if its fields are those of its kind (a GUID is
+  12 base64url characters, `isBookmarkGuid`) and the anchor numbers are finite; only an `edit`
+  can answer a `Cmd+D` request (`requestId`). `handleBookmarkPopupOpenTitle` moves the anchor by the
   sender frame's rect into chrome-window coordinates; `showBookmarkPopup` moves it again by the
   host's rect inside the reveal and sends the document
   `dispatchShellAction({ type: 'ui/bookmarkPopup/open', popupId, request })`, stamped with
@@ -701,8 +711,8 @@ press cancels the waiting open and its click asks again, so one popup appears.
   check runs again in the reveal, which can come after a cold document loads, together with the
   request's own `isCurrent` check (for an edit: the page is still the one it names). A reveal
   that fails either hides the popup and shows nothing.
-- **Which page.** The store saves what bento-tools' `isSavableTabUrl` and the shell's
-  `isSavableUrl` accept: http, https, file and ftp (`isBentoSavableUrlSpec`, kept in step by hand).
+- **Which page.** The manager saves what the shell's `isSavableUrl` accepts: http, https and file
+  (`isBentoSavableUrlSpec`, kept in step by hand; bento-tools' create check refuses `ftp:`).
   Chrome opens nothing for any other page (`about:`, `data:`, `moz-extension:`, `view-source:`,
   `blob:`...) from any of its entry points: the `Cmd+D` request, its fallback and the panel header
   star. An `edit` from the sidebar is acted on only if its tab id is the selected tab's
@@ -715,7 +725,9 @@ press cancels the waiting open and its click asks again, so one popup appears.
   that had it, or to the selected tab if that changed, unless an overlay above is on screen). A
   close that names an older `popupId` is dropped. `BENTO_OPEN_BOOKMARKS_<ts>` from the popup
   frame (Open in Bookmarks) hides the popup, then opens the view; `showBookmarksView` also hides
-  the popup itself, so `Cmd+Shift+O` closes it.
+  the popup itself, so `Cmd+Shift+O` closes it. `BENTO_OPEN_CONFIRM` from the popup frame opens
+  the window's confirmation layer (`showConfirm`): a folder menu's Open all in panels at
+  Firefox's warning count asks once tools has counted, by then after the menu closed.
 - **Chrome-initiated close.** `attachBookmarkPopupListeners` closes it, without moving the
   focus, on `TabSelect`, `DOMWillOpenModalDialog`, `dialogopen`, the window's own `resize`, and
   a change of the root attributes `bento-sidebar-push`, `bento-sidebar-rail` and
@@ -811,9 +823,9 @@ Pitfalls:
 - Never trust the sidebar's `edit` snapshot for identity: compare its tab id and URL with
   chrome's selected tab, in the open and again in the reveal. The row can answer one tab switch
   late.
-- Chrome's savable-page test is the Bento store's allowlist, not Firefox's bookmarkable test:
-  `about:config`, `data:` and `moz-extension:` pages pass Places' rules but the store refuses
-  them, and the popup would wait forever for a save that never lands.
+- Chrome's savable-page test is the manager's allowlist, not Firefox's bookmarkable test:
+  `about:config`, `data:`, `moz-extension:` and `ftp:` pages pass Places' rules but the manager
+  does not offer them, and the popup would wait forever for a save that never lands.
 - The `skipintoolbarset` attribute on the toolbar host keeps CustomizableUI from treating it as a
   placement; do not give it an id that is a widget id.
 

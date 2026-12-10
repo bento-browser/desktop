@@ -3,8 +3,8 @@
  * The save popover and the toolbar's menus. They render in the popup overlay document, which
  * covers the window and is transparent, and anchor to an invisible button placed at the rect of
  * the button that asked. Mux's own styles sit in the low-precedence `muxui` layer, so the
- * overrides here are layered rules scoped by a Bento class. The dot and icon classes are shared
- * with the bookmarks toolbar. */
+ * overrides here are layered rules scoped by a Bento class. The favicon class is shared with the
+ * bookmarks toolbar. */
 
 @layer bento.components {
   .bento-bookmark-popup__anchor {
@@ -46,36 +46,81 @@
     font-size: var(--muxui-semantic-typography-label-xs-font-size);
   }
 
-  .bento-bookmark-dot {
+  /* "Saved to <folder>" with the Open in Bookmarks button at the end. The popover is narrow, so
+     a long folder name (the default, "Bookmarks Toolbar", is one) moves the button to a second
+     line instead of cutting the name short; a name wider than the popover truncates. */
+  .bento-bookmark-popup__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--muxui-semantic-layout-tight-gap);
+  }
+
+  .bento-bookmark-popup__saved {
+    display: flex;
+    min-width: 0;
+    max-width: 100%;
+    flex: 1 0 auto;
+    align-items: center;
+    gap: var(--muxui-semantic-layout-tight-gap);
+  }
+
+  .bento-bookmark-popup__saved > .muxui-text {
+    min-width: 0;
+  }
+
+  /* The button is as tall as the toolbar's, not Mux's small, which would make the header taller
+     than its text needs. */
+  .bento-bookmark-popup__header > .muxui-button {
     flex: none;
-    width: var(--bento-bookmarks-dot-size);
-    height: var(--bento-bookmarks-dot-size);
-    border-radius: var(--muxui-semantic-shape-pill-radius);
-    background-color: var(--bento-bm-color, var(--bento-bookmark-color-gray));
+    box-sizing: border-box;
+    height: var(--bento-control-size-sm);
+    min-block-size: var(--bento-control-size-sm);
+    margin-inline-start: auto;
+    padding-block: 0;
+    padding-inline: var(--muxui-semantic-layout-inset-tight);
+    color: var(--muxui-semantic-content-muted);
   }
 
-  .bento-bookmark-dot[data-bm-color='gray'] {
-    --bento-bm-color: var(--bento-bookmark-color-gray);
-  }
-  .bento-bookmark-dot[data-bm-color='red'] {
-    --bento-bm-color: var(--bento-bookmark-color-red);
-  }
-  .bento-bookmark-dot[data-bm-color='orange'] {
-    --bento-bm-color: var(--bento-bookmark-color-orange);
-  }
-  .bento-bookmark-dot[data-bm-color='yellow'] {
-    --bento-bm-color: var(--bento-bookmark-color-yellow);
-  }
-  .bento-bookmark-dot[data-bm-color='green'] {
-    --bento-bm-color: var(--bento-bookmark-color-green);
-  }
-  .bento-bookmark-dot[data-bm-color='blue'] {
-    --bento-bm-color: var(--bento-bookmark-color-blue);
-  }
-  .bento-bookmark-dot[data-bm-color='purple'] {
-    --bento-bm-color: var(--bento-bookmark-color-purple);
+  /* The Tags field: input, tokens, then the tags that would complete the input. */
+  .bento-bookmark-popup__tags {
+    display: flex;
+    flex-direction: column;
+    gap: var(--muxui-semantic-layout-tight-gap);
   }
 
+  /* The current tags as tokens (the same shape as the view's), in the popover's text size. */
+  .bento-bookmark-popup__tokens {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--muxui-semantic-layout-tight-gap);
+  }
+
+  .bento-bookmark-popup__token {
+    display: inline-flex;
+    align-items: center;
+    padding-inline-start: var(--muxui-semantic-layout-inset-tight);
+    border-radius: var(--muxui-semantic-shape-radius-xs);
+    background-color: var(--bento-surface-active);
+    font-size: var(--muxui-semantic-typography-label-xs-font-size);
+  }
+
+  .bento-bookmark-popup__suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--muxui-semantic-layout-tight-gap);
+  }
+
+  /* A suggestion is a small button, sized like the toolbar's (Mux's own small is taller). */
+  .muxui-button.bento-bookmark-popup__suggestion {
+    box-sizing: border-box;
+    height: var(--bento-control-size-sm);
+    min-block-size: var(--bento-control-size-sm);
+    padding-block: 0;
+    padding-inline: var(--muxui-semantic-layout-inset-tiny);
+  }
+
+  /* A page's icon in a toolbar button or a menu row, or the globe when it has none. */
   .bento-bookmark-favicon {
     display: block;
     flex: none;
@@ -97,7 +142,7 @@
     max-width: var(--bento-bookmark-popup-menu-max-width);
   }
 
-  /* An item's content: icon or dot, a title that truncates, and a trailing check. */
+  /* An item's content: icon, and a title that truncates. */
   .bento-bookmark-popup__item {
     display: flex;
     min-width: 0;
@@ -113,10 +158,9 @@
     white-space: nowrap;
   }
 
-  .bento-bookmark-popup__check {
+  .bento-bookmark-popup__folder-icon {
     display: inline-flex;
     flex: none;
-    margin-inline-start: auto;
     color: var(--muxui-semantic-content-muted);
   }
 
@@ -128,7 +172,7 @@
   }
 
   .bento-bookmark-popup__submenu-item[data-muxui-state-focused]::after,
-  .muxui-menu__item[data-muxui-state-focused] .bento-bookmark-popup__check {
+  .muxui-menu__item[data-muxui-state-focused] .bento-bookmark-popup__folder-icon {
     color: var(--muxui-semantic-action-foreground);
   }
 }

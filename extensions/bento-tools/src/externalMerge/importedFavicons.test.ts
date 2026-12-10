@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import apiSource from '../../experiments/bento-external-sessions/api.js?raw';
+import { fakeXPCOMUtils, loadExperiment, takeMissingGlobals } from '../experimentSandbox';
 
 // Runs the experiment's real api.js against stand-ins for the Firefox objects it touches, to check
 // how applyImportedFavicons picks an icon from a source browser's store and sets it on a tab.
@@ -136,9 +137,7 @@ function setup() {
     Cr: { NS_ERROR_FILE_ACCESS_DENIED: 1, NS_ERROR_FILE_NOT_FOUND: 2 },
     Components: { Constructor: () => function FakeComponent() {} },
     ExtensionAPI: class {},
-    // The ext-*.js sandbox has neither (its wantGlobalProperties is ChromeUtils only).
-    atob: undefined,
-    TextDecoder: undefined,
+    XPCOMUtils: fakeXPCOMUtils,
     IOUtils,
     PathUtils: { join: (...parts: string[]) => parts.join('/'), tempDir: TEMP },
     Services: {
@@ -151,7 +150,7 @@ function setup() {
       },
     },
   };
-  new Function(...Object.keys(globals), apiSource)(...Object.values(globals));
+  loadExperiment(apiSource, globals);
 
   const nativeTabs = new Map<number, FakeTab>();
   const Api = scope.bentoExternalSessions as new () => {
@@ -223,6 +222,8 @@ describe('bentoExternalSessions.applyImportedFavicons', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+    // A web global the real sandbox lacks fails there, even where the experiment catches it.
+    expect(takeMissingGlobals()).toEqual([]);
   });
 
   function firefoxProfile(sessionTabs: unknown[]) {

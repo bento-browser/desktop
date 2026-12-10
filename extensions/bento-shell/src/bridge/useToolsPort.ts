@@ -117,6 +117,11 @@ const FAMILY_BY_EVENT: Partial<Record<Event['type'], ToolsFamily>> = {
   'tabFolders/changed': 'tabFolders',
   'savedPanels/snapshot': 'savedPanels',
   'bookmarks/snapshot': 'bookmarks',
+  'bookmarks/changed': 'bookmarks',
+  'bookmarks/favicons': 'bookmarks',
+  'bookmarks/openPrepared': 'bookmarks',
+  'bookmarks/fileResult': 'bookmarks',
+  'bookmarks/notice': 'bookmarks',
   'privacy/snapshot': 'privacy',
   'searchEngines/snapshot': 'searchEngines',
   'addrbar/results': 'addrbar',
@@ -580,6 +585,21 @@ function ensureConnection(): void {
         return;
       case 'bookmarks/snapshot':
         useBookmarksStore.getState().apply(event.snapshot);
+        return;
+      case 'bookmarks/changed':
+        useBookmarksStore.getState().applyChange(event.change);
+        return;
+      case 'bookmarks/favicons':
+        useBookmarksStore.getState().applyFavicons(event.entries);
+        return;
+      case 'bookmarks/openPrepared':
+        useBookmarksStore.getState().applyOpenPrepared(event.prepared);
+        return;
+      case 'bookmarks/fileResult':
+        useBookmarksStore.getState().applyFileResult(event.result);
+        return;
+      case 'bookmarks/notice':
+        useBookmarksStore.getState().applyNotice(event.notice);
         return;
       case 'externalMerge/sources':
         useExternalMergeStore.getState().applySources(event, state.windowId);

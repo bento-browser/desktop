@@ -849,46 +849,127 @@ instead, and the rules for doing it are in
 ### Bookmarks view
 
 The Bookmarks view (`components/BookmarksView/`, see [technical/bookmarks.md](technical/bookmarks.md))
-uses Mux `Button`, `IconButton`, `Text`, `SearchField`, `ToggleButton`, `Checkbox`, `Menu`
-(Root, Trigger, Popup, List, Item, Submenu, Separator), `Dialog`, `Input.Input` and
-`TextArea.TextArea`. Its conventions:
+uses Mux `Button`, `IconButton`, `Text`, `SearchField`, `TextField`, `TagGroup`, `ToggleButton`,
+`ToggleButtonGroup`, `Menu` (Root, Trigger, Popup, List, Item, Submenu, Separator), `Popover`,
+`Tree` and `Input.Input`. Its conventions:
 
 - **Layout in `bento.components`, Mux overrides unlayered.** Mux paints some control rules
-  outside a layer, so the view's overrides for a Mux control (a ghost button that left-aligns
-  its content, a row button that paints no fill because the row paints the hover) sit unlayered
-  at the end of `BookmarksView.css`, scoped by a Bento class and the Mux class
+  outside a layer, so the view's overrides for a Mux control (the Back button that left-aligns its
+  content, the search input, a suggestion chip, a `TagGroup` tag, the tag input, the selected
+  toggles) sit unlayered at the end of `BookmarksView.css`, scoped by a Bento class and the Mux class
   (`.bento-bookmarks__back.muxui-button`). Layout, surfaces and motion stay in the layer.
-- **Container query for the narrow mode.** The root is an inline-size container
-  (`bento-bookmarks`); below `75rem` (1200 px at the 16 px root; a container query cannot read
-  a token) the spaces fold to colour dots and the drawer overlays the board.
-- **Undo toasts are a Bento composite, not Mux `Toast`.** `UndoToasts` is built on `Button`,
-  `IconButton` and `Text`. Mux Toast added about 7 KB gzip to the cold start of every overlay
-  document, and the view needs one toast kind. It enters on `reveal`, leaves on `dismiss`
-  through `afterMotion`, and its countdown (`dismissTimer.ts`) holds for the pointer over it and
-  for the focus inside it as two separate holds, so leaving with the pointer does not expire a
-  toast whose Undo is focused.
-- **Confirmation is a Mux `Dialog`.** Deleting a group or space needs one question and one
-  answer, so no `AlertDialog` is used.
-- **No Mux drag.** Row, tab and column drag is a pointer hook (`useBoardDrag`) that begins in the
-  capture phase, because Mux Buttons stop `pointerdown` from bubbling. The ghost clone, insertion
-  line and autoscroll draw imperatively from one `requestAnimationFrame` loop. A Mux Button
-  fires `onActivate` from the click after the release (React Aria `usePress`), so a drag must
-  never `stopPropagation` that click: the row's `onActivate` asks `isSuppressed()` instead, which
-  stays true from the start of the drag through the release, however the drag ended.
-- **Menus use the public `Menu` parts, drawn from data.** A row's "More actions" (`ItemMenu`: for a
-  link Open in panel, Open in new tab and Copy link, then Edit, for a to-do Mark done, a Move submenu
-  of Move to group, Move up and Move down, and Delete), an open tab's "Save to group" (`TabMenu`), a
-  column's and a space's "..." (`EntityMenu`: Rename, Colour, and for a column Open all, Move left and
-  Move right) are `Menu.Root`, `Trigger`, `Popup`, `List`, `Item`, `Separator` and, for submenus (Move,
-  Colour and the group lists), `Submenu` (an item and a popup). What each offers is a `MenuEntry` list
-  built in `menuEntries.ts` and drawn by `EntryList.tsx`, so the "..." menus and the right-click menu
-  never drift: add an action to the builder, not to a menu. Their triggers carry
-  `.bento-bookmarks__more`, are sized as `--bento-control-size-sm` and show with the row's
-  actions; a menu that is open keeps its row's actions and text mask through
-  `:has([aria-expanded='true'], [data-muxui-state-open])`. An impossible direction is a disabled
-  `Menu.Item`. The popups stay modal (`modal={false}` stops them closing on an outside click), so
-  an editor a menu item opens takes the focus through `useFocusWhenReady`, not `autoFocus`: the
-  closing popup keeps the page inert.
+- **Container queries for the collapse order.** The root is an inline-size container
+  (`bento-bookmarks`; a container query cannot read a token, so the widths are rem literals at the
+  16 px root). As it narrows: at `80rem` (1,280 px) the open tabs drawer lifts out of the grid and
+  overlays the content; at `68.75rem` (1,100 px) the inspector does too, the Info toggle appears and
+  the Back, Grid, List and Sort labels hide; at `62.5rem` the list narrows its visit and date
+  columns (Most recent visit, Visit count, Added, Modified, a search's Folder) to nothing and at
+  `56rem` its Address column; at `50rem` inline tags keep their dots and drop their names. The tree keeps its width. The grid's
+  `auto-fill` of `--bento-bookmarks-tile-min-width` tiles gives 5 columns at 1,600 px (4 with the
+  drawer), 3 at 1,280, 2 at 1,101 and 3 at 900, where the inspector overlays. Tiles have no height
+  token: a row is as tall as its tallest tile and the others stretch to it, content at the top.
+- **The list's columns are track variables.** Which columns show is the user's (listColumns.ts), so
+  the head and each row get an inline `grid-template-columns` of one `var(--bm-track-<column>)` per
+  shown column, and `.bento-bookmarks__content` defines each track from a
+  `--bento-bookmarks-col-*` token. A narrow container sets a track to `0` and hides its cells with
+  `visibility: hidden` and no padding, rather than `display: none`, so the cells after it keep their
+  tracks. The space between columns is each cell's start padding, not a grid gap, so a zero track
+  leaves no gap. A heading is a ghost `Button` (`.bento-bookmarks__column-button.muxui-button`, its
+  `.muxui-button__label` part made to truncate) pulled back by its own padding so its text lines up
+  with the cells; the columns menu is an `EntryMenu` floated over the head's end.
+- **The content is a native listbox, not Mux parts.** Tiles and rows are `div role="option"` inside one
+  `role="listbox"` that holds the focus (`aria-activedescendant`): product-specific selection, drag
+  and context handlers, the native HTML the layered design system allows. Icons are per-icon
+  `lucide-react` through `BentoIcon`. A node's states are tints: `--bento-surface-hover` on hover,
+  `--bento-surface-active` when selected or a drop target, the focus ring (`--bento-focus-ring-width`
+  in the workspace accent) on the cursor node while the listbox has keyboard focus,
+  `--bento-bookmarks-readonly-opacity` for a `place:` bookmark, `--bento-bookmarks-dragging-opacity`
+  for the nodes being dragged and `--bento-bookmarks-cut-opacity` for nodes and tree rows cut to the
+  clipboard and not pasted yet (`data-cut`). Hover eases in on the `state` role (the transition sits on
+  `:hover:not([data-selected])`), so leaving a hover and every selection change, either way, are
+  instant; tree rows do the same.
+- **Folder tiles preview their bookmarks.** In the grid a folder's icon slot is a 2 by 2 mosaic of
+  its first four bookmarks' favicons (`folderPreview` in `model.ts`; not `place:` queries) on
+  `--bento-surface-hover`, and the folder glyph on the same tint when it holds no bookmark. Every
+  grid tile shares one slot (`.bento-bookmarks__tile-icon`, `--bento-bookmarks-tile-slot-size`): a
+  bookmark's 2rem favicon is centred in it and the mosaic fills it, so folder and bookmark text
+  start on one line. Each cell carries `data-bm-url`, so the visible-favicon observer asks for at
+  most four icons per folder on screen through the same batches and cache as bookmarks. The tree
+  rows and the breadcrumb keep the plain folder glyph; the four roots each have their own
+  (`folderIcon.ts`) in the tree and the inspector.
+- **Tags have a hue, drawn as a dot.** Places gives a tag no colour, so `tagHue.ts` hashes the
+  lowercased name onto the 17 hue families of Mux `TagGroupColor` (never neutral, brand or a
+  status). The colour is display only: two tags can share a hue and a rename changes it. A tag the
+  user acts on is a Mux `TagGroup` in its `dot` variant with the hue as the item `color`: the
+  header's tag filter (one removable tag and its result count) and the inspector's tag field
+  (removable). Never a fill: Mux's dot variant tints the pill in the hue, so an unlayered rule makes
+  every tag in the view transparent at rest, hovered and pressed; the header filter alone gets a
+  neutral hairline so it reads as a chip. Display-only tags are a bare dot and a `Text`: a tile's or
+  row's tags (at most two, then a bare "+N", on one line) and the tag rail under the tree. A tile's
+  tags give way without script: the box is one line (`1lh`) tall, wraps and clips; the second tag
+  and its "+N" are one flex item with a `--bento-bookmarks-tag-rest-min` basis, so with less room
+  they wrap onto the clipped line, and a fuller "+N" inside them, absolutely placed at the end and
+  lifted one line, is then the one in view (it is clipped above the box otherwise). The first
+  tag's name truncates to leave `--bento-bookmarks-tag-more-room` for it. A `TagGroup` per tile is a React Aria grid:
+  with 600 tagged tiles it took the grid to list switch from about 120 to 650 ms in a dev build, and
+  inside a listbox option it would need `inert` to keep its tags out of the tab order and the
+  pointer. The bare dot is `.bento-bookmarks__tag-dot[data-hue]`, which reads Mux's public
+  `--muxui-component-taggroup-<hue>-dot` token, one static rule per hue so `lint:tokens` can check
+  each name.
+- **Selection bar.** A selection of several in a narrow window, with the inspector closed, gets a
+  floating bar at the foot of the content (count, Open, Move, Tag, Delete, clear) on
+  `--muxui-semantic-surface-raised` with the floating elevation, like the other floating layers.
+  It is built from `Button`, `IconButton`, `Text` and an `EntryMenu` (Mux has no selection
+  toolbar), its actions are the menus' and the inspector's, and it enters on `reveal` and leaves on
+  `dismiss` through `usePresence` and `afterMotion`.
+- **One question is the toast's surface, not a `Dialog` or `AlertDialog`.** Opening more bookmarks
+  than Firefox's warning count and a tag rename that merges ask first in `ConfirmBar`: the toast's
+  surface centred at the foot of the view (`role="alertdialog"`, Cancel and the action as
+  `Button`s, the action focused, Esc cancels), entering on the toast's `reveal` animation and
+  leaving at once. The design brief rejects modals for these actions.
+- **The folder picker is a `Popover` with a `Tree`.** "Move…" opens `FolderPicker.tsx`: a
+  controlled Mux `Popover` holding a Mux `Tree` (single selection, controlled expansion) of the
+  folders under the four roots, a `TextField` for New folder and the Move and Cancel `Button`s. A
+  Popover needs a trigger, so the view places an invisible `Button`
+  (`.bento-bookmarks__picker-anchor.muxui-button`) where the Move… button or the right-click menu
+  was, as the save popover's `PopoverAnchor` does. An unscoped Popover paints Mux's strong
+  (inverted) surface, so `.muxui-popover.bento-bookmarks__picker-popover` takes
+  `--muxui-semantic-surface-raised` and the default content colour, like the save popover. Mux's
+  `Tree` draws a parent's triangle in `.muxui-tree__item-content::before` and nothing for a leaf;
+  scoped to `.bento-bookmarks__picker-tree`, every item's `::before` is a
+  `--bento-bookmarks-chevron-size` box (empty for a leaf) so sibling names line up, item rows are
+  `--bento-bookmarks-row-min-height` tall, and labels are the small text size. These read Tree's
+  item parts, which the Mux README does not list yet; check them on a Mux upgrade.
+- **Bookmarks toasts are a Bento composite, not Mux `Toast`.** `Toasts` is built on `IconButton`
+  and `Text`. Mux Toast added about 7 KB gzip to the cold start of every overlay document, and the
+  view needs one toast kind. It enters on `reveal`, leaves on `dismiss` through `afterMotion`, stays
+  10 s, and its countdown (`dismissTimer.ts`) holds for the pointer over it and for the focus inside
+  it as two separate holds, so leaving with the pointer does not expire a toast whose Dismiss is
+  focused. A toast has no Undo button (a delete's toast says Cmd+Z undoes it), and a reason wraps
+  (`wrap`) where a title would be cut to one line (`Text truncate`). Deleting needs no confirmation,
+  so the view uses no `Dialog`. The same stack is the view's only notice surface (a delete, a file
+  action's outcome, a paste's unreadable addresses, an action that failed), and it sits beside the folder tree (`--bento-bookmarks-tree-width` from the
+  left) so it never covers the tree's "..." button. A question (a large open, a tag merge, a
+  restore) is `ConfirmBar`, the one confirmation surface: the toast's look, centred over the
+  content, with Cancel and the action.
+- **No Mux drag.** Node and open-tab drag is a pointer hook (`useNodeDrag`) that begins in the capture
+  phase, because Mux buttons stop `pointerdown` from bubbling. The ghost clone, insertion line and
+  autoscroll draw imperatively from one `requestAnimationFrame` loop. A Mux `Button` fires
+  `onActivate` from the click after the release (React Aria `usePress`), so a drag must never
+  `stopPropagation` that click: the handlers ask `isSuppressed()` instead, which stays true from the
+  start of the drag through the release, however the drag ended.
+- **Menus use the public `Menu` parts, drawn from data.** The header's Sort and New menus, the
+  list's column menu, the tree footer's "..." menu and the right-click menu are `Menu.Root`,
+  `Trigger`, `Popup`, `List`, `Item`, `Separator` and, for the drawer's Save to, `Submenu`. An entry
+  may carry a `hint`, a muted second line (`.bento-bookmarks__menu-hint`, sized not to widen the
+  menu) saying why it is disabled.
+  What each offers is a `MenuEntry` list built in `menuEntries.ts` and drawn by `EntryList.tsx`, so
+  the buttons and the right-click menu never drift: add an action to the builder, not to a menu. A
+  trigger is `EntryMenu`, a native `Menu.Trigger` button styled as a quiet button
+  (`.bento-bookmarks__menu-button`, `.bento-bookmarks__more`, sized `--muxui-control-size-sm`). The
+  popups stay modal (`modal={false}` stops them closing on an outside click), so an editor a menu item
+  opens takes the focus through `focusWhenReady`, not `autoFocus`: the closing popup keeps the page
+  inert. A disabled item is a disabled `Menu.Item`, and Mux skips it when arrowing.
 - **A context menu is a controlled `Menu` at a point.** The Bookmarks view replaces the page's
   right-click menu with `ContextMenu.tsx`: `Menu.Root` with `open` and `onOpenChange`, no
   `Menu.Trigger`, and a `Menu.Popup` whose `anchorRef` is an empty, absolutely positioned
@@ -898,64 +979,68 @@ uses Mux `Button`, `IconButton`, `Text`, `SearchField`, `ToggleButton`, `Checkbo
   fields keep the native menu, an element with actions gets its list, anything else gets nothing.
   Reuse this shape for another context menu in an extension page that fills its window; a popup that
   must leave the window goes through the chrome `menu` overlay instead.
+- **Fields and tags.** The inspector's fields are Mux `TextField`s wrapped by `CommitField`, which
+  changes nothing until Enter or blur. The tag field is a bordered box (`.bento-bookmarks__tag-box`)
+  of a removable `TagGroup` (dot variant, see the tags above) and a bare `Input.Input`
+  (`.bento-bookmarks__tag-input.muxui-input`, which drops Mux's own box so the tag box draws the
+  field). Suggestions are small `ghost` `Button`s with a dashed outline: not a tag yet. The rename
+  editor (`InlineEditor`) is a bare input styled like the sidebar's rename field
+  (`.bento-bookmarks__field`). In a grid tile the editor is one title line tall (the Mux `label`
+  font size times its line height) and the field, which keeps its frame, is centred on that line
+  and overflows it evenly, so the tile keeps its height and the text its baseline.
 - **Neutral fills on a surface are colour-mix tints; the base and floating surfaces stay opaque.**
-  This holds for the view, the save popover's form and the toolbar. A row, space, "..." trigger,
-  button state, menu highlight, drop target, field, unchecked to-do box, selected toggle and note
-  bar paints a translucent `color-mix` of `--muxui-semantic-color-neutral-90` into `transparent`
-  (`neutral-100` for the toggle's hover), never a solid neutral, so it reads through whatever is
-  under it like the toolbar strip does. Rows, spaces, "..." triggers and the empty-space drop
-  target use `--bento-surface-hover` and `--bento-surface-active`, as does a column's tonal "+"
-  (`.bento-bookmarks__add-item`, a ghost `Button` whose `--muxui-button-background` is set to
-  `--bento-surface-hover` at rest, so Mux's hover and press rules still repaint it); Mux `neutral` and `ghost`
-  buttons and the menu's `.muxui-menu__focus` highlight are already tints of the neutral. The rest
-  are `--bento-bookmarks-{field,checkbox,toggle-selected,toggle-selected-hover,note-bar}-fill`
-  (and `-toolbar-fill` for the strip) in `bento-tokens.css`, each weighted so its tint over
-  `--bento-brand-bg` matches the solid it replaced within about 3 RGB steps in light and dark
-  (field: none, since the old fill was the page colour itself, so its outline alone marks it;
-  checkbox 3.5%; toggle 90% and 92%; note bar 18%, 62% in dark). Mux's own defaults are overridden
-  where Mux has a property (`--muxui-field-bg` on `.bento-bookmarks` and on the popover,
-  `--muxui-component-checkbox-indicator-background` on `.bento-bookmarks__todo-box`) and by a scoped
-  rule where it has none (the selected `ToggleButton`, the `SearchField` input, whose dark rest
-  fill ignores `--muxui-field-bg`). Opaque on purpose: the page (`--bento-brand-bg` on `html`,
-  `body`, `#root` and `.bento-bookmarks`, which must cover the browser underneath), the drawer
-  where it overlays the boards (below 1200 px), and the floating layers whose content must not show
-  what is behind them (menus, the popover, the confirmation dialog, undo toasts, the drag ghost).
-  Colour fills (space and group dots, the workspace accent, danger) are not neutral and stay solid.
-  Check a change by reading `getComputedStyle(...).backgroundColor` (and `::before` and `::after`)
-  of every element in the three components' Ladle stories at rest, hovered and pressed, in light
-  and dark: no alpha-1 neutral should be left outside that list.
-- **Colour tokens.** The seven space and group colours are `--bento-bookmark-color-{gray,red,
-  orange,yellow,green,blue,purple}` in `bento-tokens.css` (the Mux reference hues at step 60;
-  gray is the semantic neutral). Dimensions come from `--bento-bookmarks-*` tokens; the row or
-  column being dragged dims to `--bento-bookmarks-dragging-opacity`.
-- **One hover action, without a background.** A row has a single action, its "More actions"
-  trigger, never a row of buttons: five buttons covered most of a 236 px column. The trigger paints
-  no fill and ends `--bento-bookmarks-actions-inset` (twice `--bento-focus-ring-width`) short of the
-  row's edge so its focus ring is not clipped by the column. The row text under it is masked out
-  with three `mask-image` layers whose lengths come from `mask-size` and `mask-position`, not from
-  gradient stops, because the fade check (`scripts/mount-fade-css.test.mjs`) and the motion check
-  read every `var()` inside a gradient. `canvas` is an opaque system colour keyword: only the alpha
-  matters. The mask applies only to rows that declare an action with `data-bm-actions` (an item row
-  or an open tab row), so search result rows, which have none, keep their full text. The mask's
-  percentages are of the masked element's own box, so the row text, note text and to-do text each
-  fill the row; a shrink-wrapped short note would otherwise be masked from its own edge.
+  This holds for the view, the save popover's form and the toolbar. A tile, row, tree row, "..."
+  trigger, button state, menu highlight, drop target, field and selected toggle paints a translucent
+  `color-mix` of `--muxui-semantic-color-neutral-90` into `transparent` (`neutral-100` for the
+  toggle's hover), never a solid neutral, so it reads through whatever is under it like the toolbar
+  strip does. Nodes, tree rows, drawer rows and the drop target use `--bento-surface-hover` and
+  `--bento-surface-active`; Mux `neutral` and `ghost` buttons and the menu's `.muxui-menu__focus`
+  highlight are already tints of the neutral. The rest are
+  `--bento-bookmarks-{field,toggle-selected,toggle-selected-hover}-fill` (and `-toolbar-fill` for the
+  strip) in `bento-tokens.css`, each weighted so its tint over `--bento-brand-bg` matches the solid it
+  replaced within about 3 RGB steps in light and dark (field: none, since the old fill was the page
+  colour itself, so its outline alone marks it; toggle 90% and 92%). Mux's own defaults are overridden
+  where Mux has a property (`--muxui-field-bg` on `.bento-bookmarks` and on the popover) and by a
+  scoped rule where it has none (the selected `ToggleButton`, the `SearchField` input, whose dark rest
+  fill ignores `--muxui-field-bg`). Opaque on purpose: the page (`--bento-brand-bg` on `html`, `body`,
+  `#root` and `.bento-bookmarks`, which must cover the browser underneath), the inspector and the
+  drawer where they overlay the content (below 1,100 px), and the floating layers whose content must
+  not show what is behind them (menus, the popover, toasts, the drag ghost). Colour fills (the
+  workspace accent, danger) are not neutral and stay solid. Check a change by reading
+  `getComputedStyle(...).backgroundColor` (and `::before` and `::after`) of every element in the
+  three components' Ladle stories at rest, hovered and pressed, in light and dark: no alpha-1 neutral
+  should be left outside that list.
+- **Tokens.** Dimensions come from `--bento-bookmarks-*` tokens in `bento-tokens.css`, shared by the
+  view, the popover and the toolbar: `-tree-width`, `-inspector-width`, `-drawer-width`, `-bar-height`,
+  `-search-width`, `-toast-width`, `-tile-min-width`, `-tile-icon-size`,
+  `-tile-slot-size`, the list's column tracks `-col-{name,address,tags,date,count,folder}`,
+  `-favicon-size`, `-row-min-height`, `-tag-input-min`, `-tag-dot-size`, `-tag-rest-min`,
+  `-tag-more-room`, `-picker-width`, `-picker-tree-height`, `-chevron-size`, `-readonly-opacity` and
+  `-dragging-opacity`, `-cut-opacity`. The track variables replaced the fixed column templates
+  (`-list-columns*`), which are deleted. The prototype's space and group colours
+  (`--bento-bookmark-color-*`) are gone, because Places has no colours. Tag colour came back only as
+  the display-only hue dot above, read from Mux's TagGroup tokens rather than a Bento palette.
 - **Reorder settle.** `[data-bm-flipping]` carries a `transform` transition on the `reveal`
   role; `flip.ts` ends it with `afterMotion({ properties: ['transform'] })` and skips it under
-  reduced motion.
-- **Mux gradient residual.** A hovered or pressed Mux `Checkbox` (the to-do rows) tints with a
-  gradient over an unregistered custom property, so it does not cross-fade with the theme; it is
-  listed in `MUX_GRADIENT_RESIDUAL` in `scripts/mount-fade-css.test.mjs`.
+  reduced motion. This and the tree chevron's rotation and the drawer rows' save button have
+  `[data-bento-mode-fade]` twins in `theme/document-base.css`, because their own transition lists
+  would otherwise replace the document-wide colour fade.
+- **Mux gradient residual.** A selected `ToggleButton` under the pointer (the Grid and List toggle,
+  the Info toggle) tints with a gradient over an unregistered custom property, so it does not
+  cross-fade with the theme; it is listed in `MUX_GRADIENT_RESIDUAL` in
+  `scripts/mount-fade-css.test.mjs`.
 
 ### Bookmark popup and bookmarks toolbar
 
 The save popover and the toolbar's menus (`components/BookmarkPopup/`, rendered by the
 `bookmarks-popup` overlay document) and the toolbar row (`components/BookmarksToolbar/`, rendered by
-the `bookmarks-toolbar` frame) use Mux `Popover`, `Menu` (Root, Trigger, Popup, List, Item, Submenu,
-Separator), `TextField`, `SelectNative`, `Button`, `IconButton`, `Text` and `Toolbar`. Their conventions:
+the `bookmarks-toolbar` frame) use Mux `Popover`, `Menu` (Root, Popup, List, Item, Submenu,
+Separator), `TextField`, `SelectNative`, `Button`, `IconButton`, `Text`, `Toolbar` and `Separator`.
+Their conventions:
 
 - **A popup anchors to an invisible trigger at the asking button's rect.** The overlay frame covers
   the window and is transparent, so the popup document gets the rect of the button that asked
-  (already in window coordinates) and places a `Popover` `trigger` Button or a `Menu.Trigger` there
+  (already in window coordinates) and places a `Popover` `trigger` Button or a `Menu` anchor there
   (`.bento-bookmark-popup__anchor`: fixed, `opacity: 0`, `pointer-events: none`, and
   `min-block-size: 0` because a Button keeps a control-size minimum height, which would put the
   popover that much below the asking button). Mux then positions the popup against it. Popovers
@@ -968,9 +1053,15 @@ Separator), `TextField`, `SelectNative`, `Button`, `IconButton`, `Text` and `Too
   drop an unsaved name before the close (Mux's close would otherwise commit it on the way out);
   `useEscape` in `parts.tsx` is the bubble-phase fallback for an Esc that nothing inside handled,
   such as the focus still being on the page behind the overlay.
-- **Space and Group are `SelectNative`.** The popover sits in a transparent overlay frame; the
-  platform select keeps its own popup and its keyboard behaviour there, where a Mux `Select` would
-  be a second popup layer inside one. Name is a `TextField` that commits on Enter or blur.
+- **Folder is a `SelectNative`.** The popover sits in a transparent overlay frame; the platform select
+  keeps its own popup and its keyboard behaviour there, where a Mux `Select` would be a second popup
+  layer inside one. Its options are every folder in tree order, indented with non-breaking spaces
+  (a native option collapses ordinary leading spaces). Name is a `TextField` that commits on Enter or
+  blur.
+- **Tags are a `TextField` and plain tokens.** The popover's tag field is an input, the current tags as
+  removable tokens (a `Text` and an `IconButton`, `.bento-bookmark-popup__token`; the view's own tag field is now a
+  `TagGroup`) and up to five suggestion `Button`s. The rules (what adds, removes and suggests) are in
+  `tagTokens.ts`, so the component only draws them.
 - **The popover is a raised surface, not Mux's inverted one.** `.muxui-popover.bento-bookmark-popup__edit`
   repaints the surface, border and text colour as the Private band note does.
 - **Its form text is text-xs, the sidebar's tab row and address field size.** Mux has no control
@@ -982,19 +1073,22 @@ Separator), `TextField`, `SelectNative`, `Button`, `IconButton`, `Text` and `Too
 - **Mux `Toolbar` as a bare row.** `Toolbar` brings a bordered, padded surface and restyles its
   direct `Button` children with a compact intent (`.muxui-toolbar > .muxui-button`: body-size
   text, a taller box). The toolbar overrides the surface (`border`, `border-radius`, padding,
-  `background`) and puts the space button in a wrapper (`.bento-bookmarks-toolbar__end`) so every
-  button is styled alike. Mux's own small button is taller than the 30px bookmarks row, so the
-  buttons set `height` and `min-block-size` to `--bento-control-size-sm` (24px) with `padding-block: 0`.
-  The document paints nothing: chrome draws the rounded strip behind and around it (the panels'
-  corner radius, lined up with the panels; `bento-shell-mount.css`, "The Bento bookmarks toolbar")
-  and clips the row, with Firefox's own padding on the toolbar zeroed, so the row's
+  `background`) and puts the trailing "Bookmarks" button in a wrapper (`.bento-bookmarks-toolbar__end`)
+  so every button is styled alike. Mux's own small button is taller than the 30px bookmarks row, so
+  the buttons set `height` and `min-block-size` to `--bento-control-size-sm` (24px) with
+  `padding-block: 0`. The document paints nothing: chrome draws the rounded strip behind and around it
+  (the panels' corner radius, lined up with the panels; `bento-shell-mount.css`, "The Bento bookmarks
+  toolbar") and clips the row, with Firefox's own padding on the toolbar zeroed, so the row's
   `padding-inline` (`--muxui-semantic-layout-inset-tight`) is the buttons' inset from the strip's
-  rounded ends and the first dot clears the corner arc.
-- **Overflow is measured, not guessed.** The group buttons and the overflow button are always in the
-  row. A button that does not fit gets `data-bm-out`: absolutely positioned, `visibility: hidden`,
-  out of the tab order, but still laid out, so its width can be measured again when the window
-  grows. `model.ts` (`visibleGroupCount`) turns the measured widths into how many fit, a
-  `ResizeObserver` on the row re-measures, and the overflow menu lists the groups that did not.
+  rounded ends and the first icon clears the corner arc.
+- **A separator is a Mux `Separator`.** A Places separator is a vertical hairline in the row
+  (`.bento-bookmarks-toolbar__separator`) and a `Menu.Separator` in a menu.
+- **Overflow is measured, not guessed.** The entries and the overflow button are always in the row.
+  An entry that does not fit gets `data-bm-out`: absolutely positioned, `visibility: hidden`, out of
+  the tab order, but still laid out, so its width can be measured again when the window grows.
+  `model.ts` (`visibleEntryCount`) turns the measured widths into how many fit, a `ResizeObserver`
+  on the row re-measures, `splitToolbar` moves a separator that would end the row out with the rest,
+  and the overflow menu lists the entries that did not fit.
 - **Pressed state follows the popup, not the click.** The popup document tells the other shell
   documents which popup is open on `bento-bookmark-popup-bus`, and a button shows
   `data-bm-pressed` (`--bento-surface-active`) and `aria-expanded` while its popup is up, so a
@@ -1009,9 +1103,8 @@ Separator), `TextField`, `SelectNative`, `Button`, `IconButton`, `Text` and `Too
 - **Tokens.** `--bento-bookmark-popup-width`, `--bento-bookmark-popup-menu-max-width` and
   `--bento-bookmarks-toolbar-button-max-width` in `bento-tokens.css` (and
   `--bento-sidebar-top-inset` there, the sidebar's first row's top inset, shell-sized, which chrome
-  reads for the top of the strip); the colour dot and favicon
-  reuse `--bento-bookmarks-dot-size`, `--bento-bookmarks-favicon-size` and the
-  `--bento-bookmark-color-*` set.
+  reads for the top of the strip); a page icon and the folder glyph reuse
+  `--bento-bookmarks-favicon-size` (`.bento-bookmark-favicon`).
 
 ### Pruning Mux component CSS
 
@@ -1242,10 +1335,10 @@ Roles (values are the installed Mux rc.7 defaults; they change with Mux, not in 
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | `state`          | Colour, border, shadow, opacity of controls and indicators (hover, focus ring, active marker, workspace fade, sidebar card hover); the anchored address bar's result list, which fades in after the grow's visual duration; the hosted light/dark mode presentation, which uses one native old-root opacity image on the computed state pair while underlying colours/carriers settle instantly (`data-bento-mode-fade="settle"`); generated twins preserve geometry and opacity motion, including the highlight's 125 ms geometry and 250 ms opacity; standalone previews keep the local colour fade (see [theming.md](technical/theming.md#mode-flip-fade)); the sidebar action bar highlight's fade; the palettes' one row highlight sliding between rows at half duration (`RowHighlight.css`) and the Settings slider's drawn thumb and fill for key presses and track clicks, not while dragging (`SettingsPalette.css`) | 250 ms spring; palette geometry 125 ms                                                   |
 | `interaction`    | Not used by Bento CSS today (the palettes' row highlight moved to `state`); Mux's own components use it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | 150 ms, `ease`                                                   |
-| `reveal`         | Geometry and appearance that follows a layout change: sidebar collapse and expand slide, hidden-sidebar slide-over, panel enter and reorder settles, header collapse, pinned rail, workspace slide, sidebar card enter, the Bookmarks view's top-bar controls sliding back in (staggered by `calc()` fractions of its duration, `bento-shell-mount.css`); its spring pair drives the sidebar Search peek and field, the sidebar collapse, expand and hide push, the hidden-sidebar edge-hover slide-over, the onboarding-to-import card morph and the address palette's grow from the sidebar row (`clip-path`, with its elevation's `transform` and `opacity`); the Bookmarks toolbar's show and hide (its strip's `height` and top margin, the strip container's top margin that the panels follow, on the spring pair, and the buttons sliding in on the plain pair, `bento-shell-mount.css`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 200 ms, `ease-out`; spring pair 400 ms (visual 200 ms), bounce 0 |
-| `dismiss`        | Something leaving: tab row removal, panel close fade, startup veil, sidebar card exit, the Bookmarks view's top-bar controls sliding up and fading out (staggered by `calc()` fractions of its duration; their `visibility` flip waits for the slide), the Bookmarks toolbar's buttons sliding up and fading out on a hide                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 120 ms, `ease-in`                                                |
+| `reveal`         | Geometry and appearance that follows a layout change: sidebar collapse and expand slide, hidden-sidebar slide-over, panel enter and reorder settles, header collapse, pinned rail, workspace slide, sidebar card enter; its spring pair drives the sidebar Search peek and field, the sidebar collapse, expand and hide push, the hidden-sidebar edge-hover slide-over, the onboarding-to-import card morph and the address palette's grow from the sidebar row (`clip-path`, with its elevation's `transform` and `opacity`); the Bookmarks toolbar's show and hide (its strip's `height` and top margin, the strip container's top margin that the panels follow, on the spring pair, and the buttons sliding in on the plain pair, `bento-shell-mount.css`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 200 ms, `ease-out`; spring pair 400 ms (visual 200 ms), bounce 0 |
+| `dismiss`        | Something leaving: tab row removal, panel close fade, startup veil, sidebar card exit, the Bookmarks toolbar's buttons sliding up and fading out on a hide                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 120 ms, `ease-in`                                                |
 | `modal`          | Overlay hosts and scrims fading in and out, the address bar popup, and the sidebar address row's border fading with it (`SidebarAddressBar.css`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | 180 ms, `cubic-bezier(0.16, 1, 0.3, 1)`                          |
-| `modal-dismiss`  | Modal exit; the Bookmarks view host fades out on it (`bento-shell-mount.css`), and the other hosts fade in and out on `modal`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 120 ms, modal easing                                             |
+| `modal-dismiss`  | Modal exit; Bento does not use it today (the overlay hosts fade in and out on `modal`, and the Bookmarks view host has no transition)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 120 ms, modal easing                                             |
 | `content-resize` | Content that changes size; Bento does not use it today                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | 600 ms, `ease`                                                   |
 | `progress`       | Progress updates; loops use `progress-spin-duration` (1000 ms), `progress-sweep-duration` (1200 ms) and `progress-travel-duration` (1500 ms) with `progress-easing` (`ease-in-out`) or `constant-easing` (`linear`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | per token                                                        |
 
