@@ -3498,8 +3498,9 @@
   // PlacesCommandHook.bookmarkPage is the one function behind Cmd+D, the Bookmarks menu, the
   // app menu, the page context menu and Firefox's own star. In a window that uses the Bento
   // store it asks for the popup; in any other window it adds the page as the address row star
-  // does. Firefox's own is never called: its edit panel anchors to the address-bar star Bento
-  // hides and throws without it. Firefox's callers pass no arguments. PlacesCommandHook is a
+  // does, once a regular window has received the setting (until then it does nothing). Firefox's
+  // own is never called: its edit panel anchors to the address-bar star Bento hides and throws
+  // without it. Firefox's callers pass no arguments. PlacesCommandHook is a
   // global of browser-places.js, which global-scripts.js loads before this script runs.
   function patchBookmarkPageCommand() {
     const hook = window.PlacesCommandHook;
