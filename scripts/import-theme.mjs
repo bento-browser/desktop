@@ -151,7 +151,13 @@ const header =
   ' */\n\n';
 
 const outputPath = resolve(PRESETS_DIR, `${id}.css`);
-const previous = existsSync(outputPath) ? readFileSync(outputPath, 'utf-8') : null;
+// Read without an existence check first; a missing preset (a new theme) is null.
+let previous = null;
+try {
+  previous = readFileSync(outputPath, 'utf-8');
+} catch (error) {
+  if (error?.code !== 'ENOENT') throw error;
+}
 writeFileSync(outputPath, header + css.trimEnd() + '\n');
 console.log('import-theme: wrote', outputPath);
 

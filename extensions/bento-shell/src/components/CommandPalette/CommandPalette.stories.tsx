@@ -12,11 +12,21 @@ import { seedPanelsByWorkspace } from '../../state/__fixtures__/panels';
 
 const noop = () => {};
 
+/** The URL's host name, or undefined for a missing or unparsable URL. */
+function hostname(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Three themed workspaces, `pinned` pinned Work tabs, six other tabs, one of them a Work panel. */
 function seedPalette(options: Parameters<typeof seedPaletteTabs>[0] = {}): void {
   seedPaletteWorkspaces();
   const tabs = seedPaletteTabs(options);
-  const panel = tabs.find((tab) => tab.url?.includes('developer.mozilla.org'));
+  const panel = tabs.find((tab) => hostname(tab.url) === 'developer.mozilla.org');
   seedPanelsByWorkspace({ 'w-work': panel ? [panel.id] : [], 'w-personal': [], 'w-research': [] });
 }
 
