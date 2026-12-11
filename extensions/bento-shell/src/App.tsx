@@ -29,6 +29,8 @@ import { BentoIcon } from './components/primitives/BentoIcon';
 import { Row } from './components/primitives/BentoRow';
 import { MergeProgressCard } from './components/MergeProgressCard/MergeProgressCard';
 import { SidebarCards } from './components/SidebarCards/SidebarCards';
+import { DuplicatesNotice } from './components/DuplicatesView/DuplicatesNotice';
+import { copiesInOtherSpaces, duplicateCloseCount } from './state/tabDuplicates';
 import { encodeTitlePayload, sendChromeTitle } from './bridge/chromeTitle';
 import { NEW_MENU_ITEMS, trackNewMenuOpen } from './bridge/newMenu';
 import { observeRailViewport, setRailAttribute } from './sidebar/railViewport';
@@ -326,6 +328,29 @@ export function App() {
           label: workspacesById[workspaceId]?.name ?? 'Untitled workspace',
           icon: workspaceMenuIcons.current[workspaceId],
         }));
+      // Duplicates: read from the stores when the menu opens, not on every tab change. The
+      // other spaces with this address list one copy each to go to (regular workspaces only).
+      const panelsByWorkspace = usePanelsStore.getState().byWorkspace;
+      const spaceHasDuplicates =
+        duplicateCloseCount(tabsById, panelsByWorkspace, activeWorkspaceId, windowId) > 0;
+      const elsewhere =
+        !isPrivate && !isBatch && tab?.url
+          ? copiesInOtherSpaces(tabsById, panelsByWorkspace, tab.workspaceId ?? null, windowId).get(
+              tab.url,
+            )
+          : undefined;
+      const alsoOpenItems = workspaceIds.flatMap((workspaceId) => {
+        const workspace = workspacesById[workspaceId];
+        const copy = elsewhere?.get(workspaceId);
+        if (!workspace || workspace.private || !copy) return [];
+        return [
+          {
+            id: `also-open-in:${copy.id}`,
+            label: workspace.name,
+            icon: workspaceMenuIcons.current[workspaceId],
+          },
+        ];
+      });
       const tabOrderIndex = visualTabOrder.indexOf(tabId);
       closeTabsAboveIds = tabOrderIndex >= 0 ? visualTabOrder.slice(0, tabOrderIndex) : [];
       closeTabsBelowIds = tabOrderIndex >= 0 ? visualTabOrder.slice(tabOrderIndex + 1) : [];
@@ -381,9 +406,13 @@ export function App() {
           ],
         });
       }
+      if (alsoOpenItems.length > 0) {
+        items.push({ id: 'also-open-in', label: 'Also open in', items: alsoOpenItems });
+      }
       if (!isBatch) {
+        items.push({ id: 'sep-close-tab', kind: 'separator' });
+        if (spaceHasDuplicates) items.push({ id: 'review-duplicates', label: 'Review duplicates' });
         items.push(
-          { id: 'sep-close-tab', kind: 'separator' },
           {
             id: 'close-multiple-tabs',
             label: 'Close multiple tabs',
@@ -545,6 +574,7 @@ export function App() {
           />
           <SidebarCards>
             <MergeProgressCard rail={sidebarCollapsed} onOpen={openMergePalette} />
+            <DuplicatesNotice rail={sidebarCollapsed} />
           </SidebarCards>
         </div>
         <Row gap="4xs" align="center" className="bento-shell-app__footer">

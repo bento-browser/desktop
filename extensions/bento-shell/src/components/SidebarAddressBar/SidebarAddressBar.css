@@ -4,7 +4,7 @@
     z-index: 2;
     flex: 0 0 auto;
     min-width: 0;
-    padding: var(--space-3xs) var(--space-3xs) 0;
+    padding: var(--muxui-reference-dimension-space-3xs) var(--muxui-reference-dimension-space-3xs) 0;
     /* Follows the rail look's colour while the collapse choreography folds it away. */
     background: var(--bento-brand-bg);
   }
@@ -20,11 +20,11 @@
       var(--bento-sidebar-address-button-size) minmax(0, 1fr)
       var(--bento-sidebar-address-button-size) var(--bento-sidebar-address-button-size);
     align-items: center;
-    gap: var(--space-4xs);
+    gap: var(--muxui-reference-dimension-space-4xs);
     position: relative;
     height: var(--bento-sidebar-address-row-height);
-    padding-inline: var(--space-4xs);
-    border: 1px solid var(--neutral-18);
+    padding-inline: var(--muxui-reference-dimension-space-4xs);
+    border: 1px solid var(--muxui-semantic-color-neutral-18);
     border-radius: var(--bento-sidebar-address-field-radius);
     background: var(--bento-brand-bg);
     /* Chrome's host fade for the anchored palette, so the two borders cross-fade. */
@@ -53,14 +53,14 @@
 
   .bento-sidebar-address-bar__security-button,
   .bento-sidebar-address-bar__loading {
-    color: var(--neutral-70);
+    color: var(--muxui-semantic-color-neutral-70);
   }
 
   .bento-sidebar-address-bar__loading {
     position: absolute;
     inset-inline-end: calc(
-      var(--space-4xs) + var(--bento-sidebar-address-button-size) + var(--space-4xs) +
-        var(--bento-sidebar-address-button-size) + var(--space-4xs)
+      var(--muxui-reference-dimension-space-4xs) + var(--bento-sidebar-address-button-size) + var(--muxui-reference-dimension-space-4xs) +
+        var(--bento-sidebar-address-button-size) + var(--muxui-reference-dimension-space-4xs)
     );
     display: grid;
     place-items: center;
@@ -73,16 +73,16 @@
 
   .bento-sidebar-address-bar__security-button[data-security='secure'],
   .bento-sidebar-address-bar__security-button[data-security='verified'] {
-    color: var(--color-60);
+    color: var(--muxui-semantic-color-color-60);
   }
 
   .bento-sidebar-address-bar__security-button[data-security='insecure'],
   .bento-sidebar-address-bar__security-button[data-security='mixed'] {
-    color: var(--red-60);
+    color: var(--muxui-reference-color-red-60);
   }
 
   .bento-sidebar-address-bar__bookmark-button[data-bookmarked='true'] {
-    color: var(--color-60);
+    color: var(--muxui-semantic-color-color-60);
   }
 
   .bento-sidebar-address-bar__bookmark-button[data-bookmarked='true'] svg {
@@ -99,7 +99,7 @@
     min-width: 0;
     border: 0;
     background: transparent;
-    color: var(--neutral-90);
+    color: var(--muxui-semantic-color-neutral-90);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -124,11 +124,11 @@
   }
 
   .bento-sidebar-address-bar__row[data-loading='true'] .bento-sidebar-address-bar__input {
-    padding-inline-end: calc(var(--bento-sidebar-address-button-size) + var(--space-4xs));
+    padding-inline-end: calc(var(--bento-sidebar-address-button-size) + var(--muxui-reference-dimension-space-4xs));
   }
 
   .bento-sidebar-address-bar__input {
-    --bento-placeholder-fg: var(--neutral-50);
+    --bento-placeholder-fg: var(--muxui-semantic-color-neutral-50);
   }
 
   .bento-sidebar-address-bar__input::placeholder {
@@ -140,8 +140,8 @@
  * so the read-only address field matches sidebar tab labels from the same
  * cascade level as tab/folder rename inputs. */
 .bento-sidebar-address-bar__input {
-  font: var(--text-font-weight) var(--bento-tab-row-font-size) / 1 var(--text-font-family) !important;
-  letter-spacing: var(--text-letter-spacing);
+  font: var(--muxui-semantic-typography-text-font-weight) var(--bento-tab-row-font-size) / 1 var(--muxui-semantic-typography-text-font-family) !important;
+  letter-spacing: var(--muxui-semantic-typography-text-letter-spacing);
 }
 
 /* The loading affordance occupies the same 1.5rem slot as the sidebar

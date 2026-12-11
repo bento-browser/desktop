@@ -7,7 +7,10 @@
  * steady state only the incoming pane is rendered. */
 @layer bento.components {
   .bento-tab-list {
-    --bento-tab-list-row-gap: var(--bento-sidebar-section-gap, var(--space-4xs));
+    /* The sidebar's section gap: above the first row, between the New and Search
+       buttons and around the search field and its results. Not between list rows,
+       which stack flush (--bento-tab-row-slot-height in bento-tokens.css). */
+    --bento-tab-list-section-gap: var(--bento-sidebar-section-gap, var(--muxui-reference-dimension-space-4xs));
 
     display: flex;
     flex: 1;
@@ -44,9 +47,9 @@
     box-sizing: border-box;
     flex: 0 0 auto;
     min-width: 0;
-    height: calc(var(--bento-tab-row-height) + var(--space-3xs));
-    padding-block-start: var(--space-3xs);
-    padding-inline: var(--space-3xs);
+    height: calc(var(--bento-tab-row-height) + var(--muxui-reference-dimension-space-3xs));
+    padding-block-start: var(--muxui-reference-dimension-space-3xs);
+    padding-inline: var(--muxui-reference-dimension-space-3xs);
     background-color: var(--bento-brand-bg);
   }
 
@@ -62,15 +65,14 @@
        gutter held the scrollbar's width (11px) back from the rows even with nothing to scroll. */
     scrollbar-gutter: auto;
     scrollbar-width: thin;
-    padding-block-start: var(--bento-tab-list-row-gap);
-    padding-inline: var(--space-3xs);
+    padding-block-start: var(--bento-tab-list-section-gap);
+    padding-inline: var(--muxui-reference-dimension-space-3xs);
   }
 
-  /* The rail's action area holds two squares, New and Search (a slot is a row and a gap),
-     so the list starts one slot lower than it did with New alone. */
+  /* The rail's action area holds two squares, New and Search, one section gap apart. */
   html[data-bento-collapsed='true'] .bento-tab-list-pane {
     --bento-tab-list-actions-height: calc(
-      var(--bento-tab-row-height) * 2 + var(--bento-tab-list-row-gap)
+      var(--bento-tab-row-height) * 2 + var(--bento-tab-list-section-gap)
     );
   }
 
@@ -86,7 +88,7 @@
   }
 
   html[data-bento-collapsed='true'] .bento-tab-list-pane__scroller {
-    padding-block-start: var(--bento-tab-list-row-gap);
+    padding-block-start: var(--bento-tab-list-section-gap);
     padding-inline: var(--bento-sidebar-collapsed-inline-padding);
     scrollbar-gutter: auto;
     scrollbar-width: none;
@@ -122,7 +124,7 @@
     inset-inline: 1px;
     min-height: 24px;
     border-radius: var(--bento-scrollbar-radius);
-    background-color: color-mix(in srgb, var(--neutral-90) 28%, transparent);
+    background-color: color-mix(in srgb, var(--muxui-semantic-color-neutral-90) 28%, transparent);
     opacity: 0;
     transition:
       opacity var(--muxui-semantic-motion-state-transition),
@@ -137,7 +139,7 @@
 
   .bento-tab-list-pane__scrollbar:hover .bento-tab-list-pane__scrollbar-thumb,
   .bento-tab-list-pane__scrollbar--dragging .bento-tab-list-pane__scrollbar-thumb {
-    background-color: color-mix(in srgb, var(--neutral-90) 38%, transparent);
+    background-color: color-mix(in srgb, var(--muxui-semantic-color-neutral-90) 38%, transparent);
   }
 
   .bento-tab-list__viewport {
@@ -149,7 +151,7 @@
      (sidebar/railTransition.css, which paints --bento-rail-band-fill) is the same colour
      as the rail's own band. */
   .bento-tab-list__viewport--top-surface {
-    --bento-tab-list-top-surface-fill: var(--neutral-12);
+    --bento-tab-list-top-surface-fill: var(--muxui-semantic-color-neutral-12);
   }
 
   html[data-bento-collapsed='true'] .bento-tab-list__viewport--top-surface {
@@ -162,7 +164,7 @@
     top: 0;
     inset-inline: 0;
     height: var(--bento-tab-list-top-surface-height, 0px);
-    border-radius: var(--radius-s);
+    border-radius: var(--muxui-reference-dimension-radius-s);
     background-color: var(--bento-tab-list-top-surface-fill);
     pointer-events: none;
     transition: height var(--muxui-semantic-motion-reveal-transition);
@@ -197,36 +199,24 @@
     transition: transform var(--muxui-semantic-motion-reveal-transition);
   }
 
+  /* Centred both ways: the square sits in the middle of its slot, which is taller
+     than the square when --bento-tab-row-padding-block is set. */
   html[data-bento-collapsed='true'] .bento-tab-list__row {
     display: flex;
+    align-items: center;
     justify-content: center;
   }
 
-  /* Hover highlight: the single plain hover fill for tab and folder rows.
-     useRowHoverHighlight moves it with an inline translateY and toggles
-     data-visible (shown) / data-indented (folder child). It sits first in the
-     viewport so every row paints over it: active, selected and drop-target rows
-     keep their own backgrounds, and plain rows are transparent. Geometry mirrors
-     the row: full row height, row radius, the folder indent, and the centered
-     square in the collapsed rail.
-
-     The slide transition exists only while visible, so a fresh show (the hook
-     flushes the new position first) appears in place and only fades in; hiding
-     fades out. Its width and margin follow the rail at once: the sidebar slide
-     never animates a row between the expanded and rail layouts. The fill is translucent --bento-surface-hover,
-     and the row's hover actions paint no backstop of their own (TabRow masks
-     the title under them), so the highlight shows through the button area.
-
-     The action highlight is the same fill for the New and Search buttons, in
-     their own element so it never crosses into the list: the two fade in and
-     out independently at the boundary. Its geometry is CSS's, not a measured
+  /* Action highlight: the sliding hover fill for the New and Search buttons
+     (--bento-surface-hover, the fill tab and folder rows paint on their own
+     :hover, instantly; see TabRow.css). It fades in and out with the state role
+     and slides between the two buttons. Its geometry is CSS's, not a measured
      rect: useActionHoverHighlight sets data-target ('new' or 'search') and each
      target takes the button's final box from --bento-tab-list-search-trigger-width
      (set on the bar, see below), so the highlight slides and resizes with the
      peeking Search trigger and the New button instead of chasing their
      mid-transition boxes. The collapsed rail stacks the two squares, so its
      highlight is one square tall and `data-target` picks the slot. */
-  .bento-tab-list__hover-highlight,
   .bento-tab-list__action-highlight {
     position: absolute;
     top: 0;
@@ -238,18 +228,15 @@
     transition: opacity var(--muxui-semantic-motion-state-transition);
   }
 
-  .bento-tab-list__hover-highlight {
-    width: 100%;
-    height: var(--bento-tab-row-height);
-  }
-
   .bento-tab-list__action-highlight {
     height: 100%;
   }
 
   .bento-tab-list__action-highlight[data-target='new'] {
     left: 0;
-    width: calc(100% - var(--bento-tab-list-search-trigger-width) - var(--bento-tab-list-row-gap));
+    width: calc(
+      100% - var(--bento-tab-list-search-trigger-width) - var(--bento-tab-list-section-gap)
+    );
   }
 
   .bento-tab-list__action-highlight[data-target='search'] {
@@ -264,20 +251,11 @@
   }
 
   html[data-bento-collapsed='true'] .bento-tab-list__action-highlight[data-target='search'] {
-    top: calc(var(--bento-tab-row-height) + var(--bento-tab-list-row-gap));
+    top: calc(var(--bento-tab-row-height) + var(--bento-tab-list-section-gap));
   }
 
-  .bento-tab-list__hover-highlight[data-visible],
   .bento-tab-list__action-highlight[data-visible] {
     opacity: 1;
-  }
-
-  /* The slide shares the fade's state role (120 ms): a quick follow between rows,
-     chosen over reveal and interaction from a side-by-side prototype. */
-  .bento-tab-list__hover-highlight[data-visible] {
-    transition:
-      opacity var(--muxui-semantic-motion-state-transition),
-      transform var(--muxui-semantic-motion-state-transition);
   }
 
   /* Same reveal spring pair as the trigger's width and the closed field row, so
@@ -292,16 +270,6 @@
         var(--muxui-semantic-motion-reveal-transition-spring-easing);
   }
 
-  .bento-tab-list__hover-highlight[data-indented] {
-    margin-inline-start: var(--bento-tab-folder-indent);
-    width: calc(100% - var(--bento-tab-folder-indent));
-  }
-
-  html[data-bento-collapsed='true'] .bento-tab-list__hover-highlight {
-    width: var(--bento-tab-row-height);
-    margin-inline-start: calc((100% - var(--bento-tab-row-height)) / 2);
-  }
-
   /* Collapsed rail: the squares are one box wide, so the highlight only slides
      between the two slots, on the spring the expanded one uses. */
   html[data-bento-collapsed='true'] .bento-tab-list__action-highlight[data-visible] {
@@ -313,14 +281,13 @@
 
   /* Reduced motion: skip the slide. The drop indicator's instant
      reorder still reads clearly — it just snaps instead of gliding. The
-     hover highlights keep their short fade but jump between targets. */
+     action highlight keeps its short fade but jumps between the buttons. */
   @media (prefers-reduced-motion: reduce) {
     .bento-tab-list__viewport--top-surface::before,
     .bento-tab-list__row {
       transition: none;
     }
 
-    .bento-tab-list__hover-highlight[data-visible],
     .bento-tab-list__action-highlight[data-visible],
     html[data-bento-collapsed='true'] .bento-tab-list__action-highlight[data-visible] {
       transition: opacity var(--muxui-semantic-motion-state-transition);
@@ -328,14 +295,14 @@
   }
 
   /* Drop indicator: a 2px horizontal bar painted between rows during a
-     reorder drag. translateY positions it at the gap between slot N-1
-     and slot N. Workspace accent so the cue matches the active
+     reorder drag. translateY positions it on the boundary between slot
+     N-1 and slot N (rows stack flush), and the -1px margin centres it there. Workspace accent so the cue matches the active
      workspace's identity. */
   .bento-tab-list__drop-indicator {
     position: absolute;
     top: 0;
-    left: var(--space-2xs);
-    right: var(--space-2xs);
+    left: var(--muxui-reference-dimension-space-2xs);
+    right: var(--muxui-reference-dimension-space-2xs);
     height: 2px;
     margin-top: -1px;
     border-radius: 1px;
@@ -446,8 +413,8 @@
 
   /* What the open field and the parked rail Search square share: the field's ring, and the
      inset of its icon (the folded field ends as the square, so the two must match). */
-  --bento-tab-list-search-ring: inset 0 0 0 var(--bento-border-hairline) var(--color-60);
-  --bento-tab-list-search-field-inset: var(--space-2xs);
+  --bento-tab-list-search-ring: inset 0 0 0 var(--bento-border-hairline) var(--muxui-semantic-color-color-60);
+  --bento-tab-list-search-field-inset: var(--muxui-reference-dimension-space-2xs);
 
   position: relative;
   display: flex;
@@ -455,7 +422,7 @@
   min-width: 0;
   max-width: 100%;
   height: 100%;
-  gap: var(--bento-tab-list-row-gap);
+  gap: var(--bento-tab-list-section-gap);
 }
 
 /* The rail has no peek: its Search square stays a square. */
@@ -574,7 +541,7 @@ html:not([data-bento-collapsed='true'])
   z-index: 3;
   display: flex;
   flex-direction: column;
-  gap: var(--bento-tab-list-row-gap);
+  gap: var(--bento-tab-list-section-gap);
   visibility: visible;
   transition: none;
 }
@@ -596,14 +563,14 @@ html:not([data-bento-collapsed='true'])
   display: grid;
   grid-template-columns: var(--bento-favicon-size) minmax(0, 1fr) var(--bento-tab-row-height);
   align-items: center;
-  gap: var(--space-xs);
+  gap: var(--muxui-reference-dimension-space-xs);
   box-sizing: border-box;
   height: var(--bento-tab-row-height);
   margin-inline-start: 0;
   padding-inline-start: var(--bento-tab-list-search-field-inset);
   padding-inline-end: 0;
-  border-radius: var(--radius-s);
-  background-color: var(--neutral-10);
+  border-radius: var(--muxui-reference-dimension-radius-s);
+  background-color: var(--muxui-semantic-color-neutral-10);
   box-shadow: var(--bento-tab-list-search-ring);
   overflow: hidden;
   opacity: 1;
@@ -633,7 +600,7 @@ html:not([data-bento-collapsed='true'])
 }
 
 .bento-tab-list-search__field-icon {
-  color: var(--neutral-70);
+  color: var(--muxui-semantic-color-neutral-70);
 }
 
 /* min-block-size: Mux's md-control minimum (2.25rem) would outgrow the 2rem
@@ -648,9 +615,9 @@ html:not([data-bento-collapsed='true'])
   border: 0;
   outline: 0;
   background: transparent;
-  color: var(--neutral-90);
-  font: var(--text-font-weight) var(--bento-tab-row-font-size) / 1 var(--text-font-family);
-  letter-spacing: var(--text-letter-spacing);
+  color: var(--muxui-semantic-color-neutral-90);
+  font: var(--muxui-semantic-typography-text-font-weight) var(--bento-tab-row-font-size) / 1 var(--muxui-semantic-typography-text-font-family);
+  letter-spacing: var(--muxui-semantic-typography-text-letter-spacing);
   opacity: 0;
   transition: opacity var(--muxui-semantic-motion-state-transition);
 }
@@ -662,7 +629,7 @@ html:not([data-bento-collapsed='true'])
 }
 
 .bento-tab-list-search__input {
-  --bento-placeholder-fg: var(--neutral-60);
+  --bento-placeholder-fg: var(--muxui-semantic-color-neutral-60);
 }
 
 /* The clear button sits at the right end, where the Search trigger was. Its
@@ -694,19 +661,19 @@ html:not([data-bento-collapsed='true'])
   min-width: var(--bento-tab-row-height);
   height: var(--bento-tab-row-height);
   min-height: var(--bento-tab-row-height);
-  color: var(--neutral-70);
+  color: var(--muxui-semantic-color-neutral-70);
 }
 
 .bento-tab-list-search__results {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: var(--bento-tab-list-row-gap);
+  gap: var(--bento-tab-list-section-gap);
   /* The room from below the search field to the pane's bottom edge (the pane clips
      anything past it). The pane's top padding, the field row and the gap are what sits
      above the results. The end padding that clears the floating cards is set inline. */
   max-height: calc(
-    100cqh - var(--space-3xs) - var(--bento-tab-row-height) - var(--bento-tab-list-row-gap)
+    100cqh - var(--muxui-reference-dimension-space-3xs) - var(--bento-tab-row-height) - var(--bento-tab-list-section-gap)
   );
   overflow-y: auto;
 }
@@ -716,7 +683,7 @@ html:not([data-bento-collapsed='true'])
   --bento-search-result-bg: color-mix(
     in srgb,
     var(--bento-search-result-accent) 10%,
-    var(--neutral-10)
+    var(--muxui-semantic-color-neutral-10)
   );
   --bento-search-result-hover-bg: color-mix(
     in srgb,
@@ -731,7 +698,7 @@ html:not([data-bento-collapsed='true'])
   width: 100%;
   height: var(--bento-search-result-height);
   min-height: var(--bento-search-result-height);
-  border-radius: var(--radius-s);
+  border-radius: var(--muxui-reference-dimension-radius-s);
   background-color: var(--bento-search-result-bg);
   box-shadow: inset 3px 0 0 var(--bento-search-result-accent);
   overflow: hidden;
@@ -749,15 +716,15 @@ html:not([data-bento-collapsed='true'])
 .muxui-button.bento-tab-list-search__result-main {
   display: flex;
   align-items: center;
-  gap: var(--space-xs);
+  gap: var(--muxui-reference-dimension-space-xs);
   box-sizing: border-box;
   width: 100%;
   height: 100%;
   min-height: var(--bento-search-result-height);
-  padding-inline: var(--space-2xs);
-  border-radius: var(--radius-s);
+  padding-inline: var(--muxui-reference-dimension-space-2xs);
+  border-radius: var(--muxui-reference-dimension-radius-s);
   background-color: transparent;
-  color: var(--neutral-90);
+  color: var(--muxui-semantic-color-neutral-90);
 }
 
 /* Button's label part wraps the avatar, favicon, text and kind, so the grid
@@ -780,7 +747,7 @@ html:not([data-bento-collapsed='true'])
     [data-muxui-state-pending]
   ) {
   background-color: transparent;
-  color: var(--neutral-90);
+  color: var(--muxui-semantic-color-neutral-90);
 }
 
 /* The actions backing's gradient stop, registered so the mode flip fade can interpolate it
@@ -799,11 +766,11 @@ html:not([data-bento-collapsed='true'])
   inset-inline-end: 0;
   display: flex;
   align-items: center;
-  padding-inline-start: var(--space-s);
+  padding-inline-start: var(--muxui-reference-dimension-space-s);
   background: linear-gradient(
     to right,
     transparent,
-    var(--bento-search-result-actions-bg) var(--space-xs)
+    var(--bento-search-result-actions-bg) var(--muxui-reference-dimension-space-xs)
   );
   opacity: 0;
   pointer-events: none;
@@ -821,7 +788,7 @@ html:not([data-bento-collapsed='true'])
   min-width: var(--bento-tab-row-height);
   height: var(--bento-tab-row-height);
   min-height: var(--bento-tab-row-height);
-  color: var(--neutral-70);
+  color: var(--muxui-semantic-color-neutral-70);
 }
 
 .muxui-icon-button.bento-tab-list-search__result-close:hover:not([data-muxui-state-disabled], [data-muxui-state-pending]),
@@ -834,33 +801,19 @@ html:not([data-bento-collapsed='true'])
     [data-muxui-state-disabled],
     [data-muxui-state-pending]
   ) {
-  background-color: color-mix(in srgb, var(--neutral-90) 10%, transparent);
-  color: var(--neutral-90);
-}
-
-.bento-tab-list-search__workspace-avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--bento-favicon-size);
-  height: var(--bento-favicon-size);
-  border-radius: var(--radius-xs);
-  background-color: var(--bento-search-result-accent);
-  color: var(--neutral-5);
-  font-size: var(--bento-tab-row-font-size);
-  line-height: 1;
-  overflow: hidden;
+  background-color: color-mix(in srgb, var(--muxui-semantic-color-neutral-90) 10%, transparent);
+  color: var(--muxui-semantic-color-neutral-90);
 }
 
 .bento-tab-list-search__favicon {
   width: var(--bento-favicon-size);
   height: var(--bento-favicon-size);
-  border-radius: var(--radius-xs);
+  border-radius: var(--muxui-reference-dimension-radius-xs);
   display: block;
 }
 
 .bento-tab-list-search__favicon--placeholder {
-  background-color: var(--neutral-30);
+  background-color: var(--muxui-semantic-color-neutral-30);
 }
 
 /* Title, and under it the domain when the result has one. The grid centers the
@@ -896,7 +849,7 @@ html:not([data-bento-collapsed='true'])
 }
 
 .bento-tab-list-search__kind {
-  color: var(--neutral-70);
+  color: var(--muxui-semantic-color-neutral-70);
   font-size: var(--bento-tab-row-font-size);
   line-height: 1;
 }

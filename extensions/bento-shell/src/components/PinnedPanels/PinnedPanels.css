@@ -15,16 +15,16 @@
     max-width: var(--bento-pinned-panels-rail-width);
     gap: 0;
     box-sizing: border-box;
-    height: calc(100% - var(--bento-pinned-panels-block-start, var(--space-3xs)));
-    margin-block-start: var(--bento-pinned-panels-block-start, var(--space-3xs));
-    padding-block: 0 var(--space-3xs);
+    height: calc(100% - var(--bento-pinned-panels-block-start, var(--muxui-reference-dimension-space-3xs)));
+    margin-block-start: var(--bento-pinned-panels-block-start, var(--muxui-reference-dimension-space-3xs));
+    padding-block: 0 var(--muxui-reference-dimension-space-3xs);
     padding-inline: 0;
     overflow-y: auto;
     overflow-x: hidden;
     position: relative;
-    background-color: var(--bento-pinned-panels-bg, var(--neutral-14));
+    background-color: var(--bento-pinned-panels-bg, var(--muxui-semantic-color-neutral-14));
     border-right: var(--bento-border-hairline) solid var(--bento-sidebar-divider-color);
-    border-top-right-radius: var(--bento-sidebar-corner-radius, var(--radius-l));
+    border-top-right-radius: var(--bento-sidebar-corner-radius, var(--muxui-reference-dimension-radius-l));
   }
 
   .bento-pinned-panels__button.muxui-icon-button {
@@ -50,7 +50,7 @@
   }
 
   .bento-pinned-panels__favicon--placeholder {
-    background-color: var(--neutral-30);
+    background-color: var(--muxui-semantic-color-neutral-30);
   }
 
   .bento-pinned-panels--dragging,
@@ -65,10 +65,10 @@
 
   .bento-pinned-panels__drop-indicator {
     position: absolute;
-    inset-inline: var(--space-3xs);
+    inset-inline: var(--muxui-reference-dimension-space-3xs);
     height: var(--bento-focus-ring-width);
     border-radius: var(--bento-focus-ring-width);
-    background-color: var(--color-60);
+    background-color: var(--muxui-semantic-color-color-60);
     pointer-events: none;
     z-index: 1;
     animation: bento-pinned-panels-drop-fade-in var(--muxui-semantic-motion-state-transition);
@@ -101,8 +101,8 @@
 }
 
 .bento-pinned-panels__button.muxui-icon-button[data-muxui-variant='neutral'] {
-  background-color: var(--color-20);
-  border-color: color-mix(in srgb, var(--color-60) 16%, transparent);
+  background-color: var(--muxui-semantic-color-color-20);
+  border-color: color-mix(in srgb, var(--muxui-semantic-color-color-60) 16%, transparent);
   cursor: grab;
   touch-action: none;
   transition: all var(--muxui-semantic-motion-reveal-transition);
@@ -116,8 +116,8 @@
     [data-muxui-state-disabled],
     [data-muxui-state-pending]
   ) {
-  background-color: var(--color-30);
-  border-color: color-mix(in srgb, var(--color-60) 22%, transparent);
+  background-color: var(--muxui-semantic-color-color-30);
+  border-color: color-mix(in srgb, var(--muxui-semantic-color-color-60) 22%, transparent);
 }
 
 .bento-pinned-panels__button.muxui-icon-button[data-muxui-variant='neutral']:active:not(
@@ -128,8 +128,8 @@
     [data-muxui-state-disabled],
     [data-muxui-state-pending]
   ) {
-  background-color: var(--color-40);
-  border-color: color-mix(in srgb, var(--color-60) 28%, transparent);
+  background-color: var(--muxui-semantic-color-color-40);
+  border-color: color-mix(in srgb, var(--muxui-semantic-color-color-60) 28%, transparent);
 }
 
 .bento-pinned-panels__button.muxui-icon-button[data-muxui-variant='neutral'][data-bento-focused='true']:not(
@@ -152,14 +152,14 @@
     [data-muxui-state-disabled],
     [data-muxui-state-pending]
   ) {
-  background-color: var(--color-60);
-  border-color: color-mix(in srgb, var(--color-60) 28%, transparent);
-  color: var(--color-60-fg);
+  background-color: var(--muxui-semantic-color-color-60);
+  border-color: color-mix(in srgb, var(--muxui-semantic-color-color-60) 28%, transparent);
+  color: var(--muxui-semantic-color-color-60-fg);
 }
 
 .bento-pinned-panels__button--dragging.muxui-icon-button,
 .bento-pinned-panels__button--dragging.muxui-icon-button:hover {
-  background-color: var(--color-20);
-  border-color: color-mix(in srgb, var(--color-60) 16%, transparent);
+  background-color: var(--muxui-semantic-color-color-20);
+  border-color: color-mix(in srgb, var(--muxui-semantic-color-color-60) 16%, transparent);
   transform: scale(0.92);
 }

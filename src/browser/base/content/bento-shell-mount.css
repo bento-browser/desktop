@@ -24,8 +24,8 @@
      so how Gecko snaps the page's rounded clip cannot paint over it (see "Main frame
      origin" in docs/technical/chrome-panel-rendering.md). The frame itself only carries
      the elevation shadow. */
-  --bento-panel-frame-outline-shadow: 0 0 0 var(--bento-border-hairline) var(--neutral-20);
-  --bento-panel-frame-shadow: var(--shadow-l);
+  --bento-panel-frame-outline-shadow: 0 0 0 var(--bento-border-hairline) var(--muxui-semantic-color-neutral-20);
+  --bento-panel-frame-shadow: var(--muxui-reference-effect-shadow-l);
   /* Same as the BentoSettings.panelCornerRadiusPx default, until the mount script writes the setting. */
   --bento-panel-corner-radius: 12px;
   --bento-splitter-hit-size: 14px;
@@ -36,21 +36,21 @@
     var(--bento-splitter-indicator-radius) + var(--bento-splitter-indicator-radius)
   );
   --bento-scrollbar-radius: var(--bento-splitter-indicator-radius);
-  --bento-strip-scrollbar-gap: var(--space-2xs);
+  --bento-strip-scrollbar-gap: var(--muxui-reference-dimension-space-2xs);
   /* Match Firefox toolbar-button hit targets at every density and
      narrow-window breakpoint. The navigator is plain HTML, so it does
      not inherit the native toolbarbutton sizing rules automatically. */
   --bento-panel-nav-button-size: calc(16px + (var(--toolbarbutton-padding-inner) * 2));
   --bento-panel-nav-favicon-size: var(--bento-icon-size-sm);
   --bento-panel-nav-height: calc(
-    var(--bento-panel-nav-button-size) + var(--space-xs)
+    var(--bento-panel-nav-button-size) + var(--muxui-reference-dimension-space-xs)
   );
   /* The macOS titlebar controls are copied into #nav-bar while the
      native tab strip is hidden. Keep that shared control row clear of
      the window edge without introducing a second titlebar surface. */
   --bento-toolbar-top-inset: 4px;
   /* --bento-toolbar-main-bg comes from bento-tokens.css: the shell's rail look paints it too. */
-  --bento-toolbar-sidebar-bg: var(--neutral-5);
+  --bento-toolbar-sidebar-bg: var(--muxui-semantic-color-neutral-5);
   --bento-toolbar-divider-x: 100vw;
   --bento-panel-strip-bg: var(--bento-toolbar-main-bg);
   --bento-strip-scrollbar-row-height: calc(
@@ -59,7 +59,7 @@
   --bento-strip-controls-height: var(--bento-strip-scrollbar-row-height);
 }
 :root[bento-no-side-panels='true'] {
-  --bento-toolbar-main-bg: var(--neutral-5);
+  --bento-toolbar-main-bg: var(--muxui-semantic-color-neutral-5);
 }
 /* The rail (bento-sidebar-rail: the host is, or is sliding to, the collapsed rail; set
    by applyChromeSidebarCollapsed): the sidebar side of the toolbar split takes the main
@@ -75,7 +75,7 @@
    --bento-toolbar-sidebar-bg and switch at once: the host covers them. */
 /* The accent of the splitter hover indicators (gradients), registered so the indicator fades with
    the mode flip (bento-chrome-theme.css lists it). Not inherited: each splitter rule that paints
-   the indicator declares it from --color-60, and so does its ::after. */
+   the indicator declares it from the Mux color-60 step, and so does its ::after. */
 @property --bento-splitter-accent {
   syntax: '<color>';
   inherits: false;
@@ -304,10 +304,10 @@
        below the top bar, and the strip does too.
      - Left and right: the strip lines up with the panels. The offset the script writes is the
        strip container's edge; the edge variables add the panels' own gutters in it: with side
-       panels the tabpanels padding (--space-3xs at the start, --space-2xs at the end), with none
-       the main frame's margin (--space-2xs rounded, both sides, as the frame rounds them).
+       panels the tabpanels padding (Mux space-3xs at the start, space-2xs at the end), with none
+       the main frame's margin (space-2xs rounded, both sides, as the frame rounds them).
      - Below: the gap to the panels is --bento-panel-gap, the gap between panels. The panels start
-       their own top gutter (--space-3xs, rounded with no side panels) below the reserved room, so
+       their own top gutter (space-3xs, rounded with no side panels) below the reserved room, so
        the room ends that gutter short of the gap.
      - Corners: the panels' radius, so the strip reads as one more panel.
    Windows in (OS) fullscreen reserve nothing: the toolbox is pulled off screen with its toolbar,
@@ -316,18 +316,18 @@
   --bento-bookmarks-toolbar-row-height: 30px;
 }
 :root[bento-bookmarks-toolbar] {
-  --bento-bookmarks-toolbar-edge-start: var(--space-3xs);
-  --bento-bookmarks-toolbar-edge-end: var(--space-2xs);
-  --bento-bookmarks-toolbar-gap: calc(var(--bento-panel-gap) - var(--space-3xs));
+  --bento-bookmarks-toolbar-edge-start: var(--muxui-reference-dimension-space-3xs);
+  --bento-bookmarks-toolbar-edge-end: var(--muxui-reference-dimension-space-2xs);
+  --bento-bookmarks-toolbar-gap: calc(var(--bento-panel-gap) - var(--muxui-reference-dimension-space-3xs));
   --bento-bookmarks-toolbar-reserve: calc(
     var(--bento-sidebar-top-inset) + var(--bento-bookmarks-toolbar-row-height) +
       var(--bento-bookmarks-toolbar-gap)
   );
 }
 :root[bento-bookmarks-toolbar][bento-no-side-panels='true'] {
-  --bento-bookmarks-toolbar-edge-start: round(var(--space-2xs), 1px);
-  --bento-bookmarks-toolbar-edge-end: round(var(--space-2xs), 1px);
-  --bento-bookmarks-toolbar-gap: calc(var(--bento-panel-gap) - round(var(--space-3xs), 1px));
+  --bento-bookmarks-toolbar-edge-start: round(var(--muxui-reference-dimension-space-2xs), 1px);
+  --bento-bookmarks-toolbar-edge-end: round(var(--muxui-reference-dimension-space-2xs), 1px);
+  --bento-bookmarks-toolbar-gap: calc(var(--bento-panel-gap) - round(var(--muxui-reference-dimension-space-3xs), 1px));
 }
 #bento-bookmarks-toolbar-host {
   display: none;
@@ -392,9 +392,8 @@
       var(--muxui-semantic-motion-reveal-transition-spring-easing) !important;
 }
 /* The strip container's opacity fade (workspace switches) keeps its entry. Not under the
-   Bookmarks view, whose own rule gives the container a visibility transition on the modal role
-   (the view cross-fades over it) that this list would replace; the room it reserves does not
-   change there. */
+   Bookmarks view, which hides the container at once; the room it reserves does not change
+   there. */
 :root[sessionrestored][bento-sidebar-addressbar='true'][bento-bookmarks-toolbar]:not([bento-bookmarks-view])
   #bento-strip-container {
   transition:
@@ -488,8 +487,8 @@
     1fr;
   min-width: 0;
   min-height: 0;
-  background-color: var(--neutral-5);
-  color: var(--neutral-90);
+  background-color: var(--muxui-semantic-color-neutral-5);
+  color: var(--muxui-semantic-color-neutral-90);
   pointer-events: auto;
   opacity: 1;
   transition: opacity var(--muxui-semantic-motion-dismiss-transition);
@@ -504,28 +503,27 @@
   box-sizing: border-box;
   min-width: 0;
   min-height: 0;
-  background-color: var(--neutral-5);
+  background-color: var(--muxui-semantic-color-neutral-5);
 }
 .bento-startup-veil__sidebar {
   border-inline-end: 1px solid var(--bento-sidebar-divider-color);
-  padding: var(--space-xs);
+  padding: var(--muxui-reference-dimension-space-xs);
 }
 .bento-startup-veil__main {
   display: flex;
   flex-direction: column;
-  gap: var(--space-l);
-  padding: var(--space-s);
+  gap: var(--muxui-reference-dimension-space-l);
+  padding: var(--muxui-reference-dimension-space-s);
 }
 .bento-startup-veil__toolbar {
   height: 32px;
-  border-radius: var(--radius-s);
-  background-color: var(--neutral-12);
+  border-radius: var(--muxui-reference-dimension-radius-s);
+  background-color: var(--muxui-semantic-color-neutral-12);
 }
 .bento-startup-veil__content {
   flex: 1 1 auto;
   min-height: 0;
-  border-radius: var(--radius-m);
-  background-color: var(--neutral-8);
+  border-radius: var(--muxui-reference-dimension-radius-m);
   overflow: hidden;
   position: relative;
 }
@@ -536,8 +534,8 @@
   top: 42%;
   width: min(21.25rem, 46%);
   height: 2.5rem;
-  border-radius: var(--radius-s);
-  background-color: var(--neutral-14);
+  border-radius: var(--muxui-reference-dimension-radius-s);
+  background-color: var(--muxui-semantic-color-neutral-14);
   transform: translate(-50%, -50%);
 }
 .bento-startup-veil__content::after {
@@ -547,30 +545,30 @@
   top: calc(42% + 4.0625rem);
   width: min(17.5rem, 38%);
   height: 1.75rem;
-  border-radius: var(--radius-s);
-  background-color: var(--neutral-12);
+  border-radius: var(--muxui-reference-dimension-radius-s);
+  background-color: var(--muxui-semantic-color-neutral-12);
   transform: translateX(-50%);
 }
 .bento-startup-veil__workspace,
 .bento-startup-veil__row {
   display: flex;
   align-items: center;
-  gap: var(--space-xs);
+  gap: var(--muxui-reference-dimension-space-xs);
 }
 .bento-startup-veil__workspace {
   height: 2.25rem;
-  margin-block-end: var(--space-s);
+  margin-block-end: var(--muxui-reference-dimension-space-s);
 }
 .bento-startup-veil__rows {
   display: flex;
   flex-direction: column;
-  gap: var(--space-xs);
+  gap: var(--muxui-reference-dimension-space-xs);
 }
 .bento-startup-veil__dot {
   width: 1rem;
   height: 1rem;
-  border-radius: var(--radius-s);
-  background-color: var(--neutral-14);
+  border-radius: var(--muxui-reference-dimension-radius-s);
+  background-color: var(--muxui-semantic-color-neutral-14);
   flex: 0 0 auto;
 }
 .bento-startup-veil__row .bento-startup-veil__dot {
@@ -579,8 +577,8 @@
 }
 .bento-startup-veil__bar {
   height: 0.625rem;
-  border-radius: var(--radius-xs);
-  background-color: var(--neutral-14);
+  border-radius: var(--muxui-reference-dimension-radius-xs);
+  background-color: var(--muxui-semantic-color-neutral-14);
 }
 .bento-startup-veil__workspace .bento-startup-veil__bar {
   width: 4.375rem;
@@ -621,17 +619,13 @@
 #bento-workspace-layers-host[data-bento-layer] {
   transition: none;
 }
-/* The Bookmarks view host fades in on the modal role and out on modal-dismiss. A transition is
-   taken from the style a change arrives at, so the root attribute (set with the opacity that
-   shows the host, removed with the one that hides it, in the same style flush) picks the role.
-   Not inline: the colour-mode fade's catch-all would override an inline transition, and these two
-   rules have generated twins in bento-chrome-theme.css that keep the opacity fade through a
-   flip (scripts/fade-twins.mjs). */
+/* The Bookmarks view host appears and goes at once: no transition either way. Not inline: the
+   colour-mode fade's catch-all would override an inline value, and this rule has a generated twin
+   in bento-chrome-theme.css that keeps only the colours through a flip (scripts/fade-twins.mjs).
+   While the view is closed the host is display:none (its `hidden` attribute), so its frame is out
+   of the focus order, hit-testing and the accessibility tree. */
 #bento-bookmarks-host {
-  transition: opacity var(--muxui-semantic-motion-modal-dismiss-transition);
-}
-:root[bento-bookmarks-view] #bento-bookmarks-host {
-  transition: opacity var(--muxui-semantic-motion-modal-transition);
+  transition: none;
 }
 /* While the onboarding handoff owns the import host, its opacity changes are instant: the
    dialog and the import card swap at one rectangle (first-run-import.md). Removing the attribute
@@ -654,7 +648,7 @@
   z-index: 3;
 }
 #bento-shell-splitter-affordance {
-  --bento-splitter-accent: var(--color-60);
+  --bento-splitter-accent: var(--muxui-semantic-color-color-60);
   position: absolute;
   top: 0;
   bottom: 0;
@@ -689,7 +683,7 @@
   display: none;
 }
 :root[bento-sidebar-addressbar='true'] #sidebar-splitter {
-  --bento-splitter-accent: var(--color-60);
+  --bento-splitter-accent: var(--muxui-semantic-color-color-60);
   width: var(--bento-splitter-hit-size) !important;
   min-width: var(--bento-splitter-hit-size) !important;
   max-width: var(--bento-splitter-hit-size) !important;
@@ -1404,9 +1398,9 @@
      about 1px out of line with the stroke, so it paints over the stroke on the rounded
      corners. The gutters are rem tokens (fractional at the chrome's 11px rem), so round
      them. */
-  margin-block-start: round(var(--space-3xs), 1px);
-  margin-block-end: round(var(--space-2xs), 1px);
-  margin-inline: round(var(--space-2xs), 1px);
+  margin-block-start: round(var(--muxui-reference-dimension-space-3xs), 1px);
+  margin-block-end: round(var(--muxui-reference-dimension-space-2xs), 1px);
+  margin-inline: round(var(--muxui-reference-dimension-space-2xs), 1px);
   border-radius: 0;
   background-color: var(--bento-panel-strip-bg) !important;
   background-image: none !important;
@@ -1424,7 +1418,7 @@
    window resize smooth. */
 #bento-strip-container.bento-no-side-panels > #bento-side-panel-host > [data-bento-main-panel] > #tabbrowser-tabpanels > .browserSidebarContainer {
   border-radius: var(--bento-panel-corner-radius);
-  background-color: var(--neutral-5);
+  background-color: var(--muxui-semantic-color-neutral-5);
   box-shadow: var(--bento-panel-frame-shadow);
   overflow: clip;
 }
@@ -1439,8 +1433,8 @@
    lines up visually with the sidebar footer divider. */
 #bento-strip-scrollbar {
   position: absolute;
-  left: var(--space-2xs);
-  right: var(--space-2xs);
+  left: var(--muxui-reference-dimension-space-2xs);
+  right: var(--muxui-reference-dimension-space-2xs);
   bottom: var(--bento-strip-scrollbar-gap);
   z-index: 20;
   height: var(--bento-scrollbar-thickness);
@@ -1466,17 +1460,17 @@
   z-index: 1;
   height: 100%;
   min-width: var(--bento-scrollbar-thumb-min-width);
-  background-color: var(--neutral-80);
+  background-color: var(--muxui-semantic-color-neutral-80);
   border-radius: var(--bento-scrollbar-radius);
   cursor: grab;
   transition: background-color var(--muxui-semantic-motion-state-transition);
 }
 .bento-strip-scrollbar__thumb:hover {
-  background-color: var(--neutral-80);
+  background-color: var(--muxui-semantic-color-neutral-80);
 }
 .bento-strip-scrollbar__thumb--dragging,
 .bento-strip-scrollbar__thumb--dragging:hover {
-  background-color: var(--color-60);
+  background-color: var(--muxui-semantic-color-color-60);
   cursor: grabbing;
 }
 
@@ -1490,15 +1484,15 @@
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: var(--space-2xs);
+  gap: var(--muxui-reference-dimension-space-2xs);
   align-self: center;
   flex: 0 1 auto;
   min-width: 0;
   max-width: 42vw;
-  margin-inline-start: var(--space-2xs);
+  margin-inline-start: var(--muxui-reference-dimension-space-2xs);
   margin-inline-end: 0;
-  padding-block: var(--space-4xs);
-  padding-inline: var(--space-2xs);
+  padding-block: var(--muxui-reference-dimension-space-4xs);
+  padding-inline: var(--muxui-reference-dimension-space-2xs);
   box-sizing: border-box;
   min-height: var(--bento-panel-nav-height);
 }
@@ -1511,8 +1505,8 @@
   padding: 0;
   background: transparent;
   border: none;
-  border-radius: var(--radius-s);
-  color: var(--neutral-70);
+  border-radius: var(--muxui-reference-dimension-radius-s);
+  color: var(--muxui-semantic-color-neutral-70);
   cursor: pointer;
   flex: 0 0 auto;
   transition:
@@ -1524,11 +1518,11 @@
   -moz-window-dragging: no-drag;
 }
 .bento-panel-nav__btn:hover {
-  background-color: color-mix(in srgb, var(--neutral-100) 10%, transparent);
-  color: var(--neutral-90);
+  background-color: color-mix(in srgb, var(--muxui-semantic-color-neutral-100) 10%, transparent);
+  color: var(--muxui-semantic-color-neutral-90);
 }
 .bento-panel-nav__btn:active {
-  background-color: color-mix(in srgb, var(--neutral-100) 5%, transparent);
+  background-color: color-mix(in srgb, var(--muxui-semantic-color-neutral-100) 5%, transparent);
 }
 .bento-panel-nav__btn > svg {
   width: var(--bento-icon-size-sm);
@@ -1545,7 +1539,7 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: var(--space-3xs);
+  gap: var(--muxui-reference-dimension-space-3xs);
   overflow-x: auto;
   padding-block-start: 0;
   margin-block-start: 0;
@@ -1560,11 +1554,11 @@
   justify-content: center;
   width: var(--bento-panel-nav-button-size);
   height: var(--bento-panel-nav-button-size);
-  padding: var(--space-3xs);
+  padding: var(--muxui-reference-dimension-space-3xs);
   box-sizing: border-box;
   background: transparent;
   border: var(--bento-border-hairline) solid transparent;
-  border-radius: var(--radius-s);
+  border-radius: var(--muxui-reference-dimension-radius-s);
   cursor: pointer;
   flex: 0 0 auto;
   position: relative;
@@ -1580,16 +1574,16 @@
     border-color var(--muxui-semantic-motion-state-transition);
 }
 .bento-panel-nav__icon:hover {
-  background-color: color-mix(in srgb, var(--neutral-100) 5%, transparent);
+  background-color: color-mix(in srgb, var(--muxui-semantic-color-neutral-100) 5%, transparent);
   border-color: transparent;
 }
 .bento-panel-nav__icon--main {
   overflow: visible;
-  margin-inline-end: var(--space-xs);
+  margin-inline-end: var(--muxui-reference-dimension-space-xs);
   /* The list's flex gap follows this margin. Keep the divider
      centered in their combined space so it has equal clearance from
      the fixed main slot and the first draggable panel button. */
-  --bento-panel-nav-main-divider-gap: calc(var(--space-xs) + var(--space-3xs));
+  --bento-panel-nav-main-divider-gap: calc(var(--muxui-reference-dimension-space-xs) + var(--muxui-reference-dimension-space-3xs));
 }
 .bento-panel-nav__icon--main::after {
   content: '';
@@ -1604,17 +1598,16 @@
   );
   width: 1px;
   height: 16px;
-  border-radius: var(--radius-pill);
-  background-color: var(--neutral-30);
+  background-color: var(--muxui-semantic-color-neutral-30);
   transform: translateY(-50%);
   pointer-events: none;
 }
 .bento-panel-nav__icon--main:hover {
-  background-color: color-mix(in srgb, var(--neutral-100) 5%, transparent);
+  background-color: color-mix(in srgb, var(--muxui-semantic-color-neutral-100) 5%, transparent);
 }
 .bento-panel-nav__icon--active {
   border-color: transparent;
-  background-color: color-mix(in srgb, var(--neutral-100) 10%, transparent);
+  background-color: color-mix(in srgb, var(--muxui-semantic-color-neutral-100) 10%, transparent);
 }
 .bento-panel-nav__icon--discarded {
   opacity: 0.55;
@@ -1641,7 +1634,7 @@
   top: 0;
   width: 10px;
   height: 10px;
-  color: var(--color-70);
+  color: var(--muxui-semantic-color-color-70);
   opacity: 0;
   pointer-events: none;
   transform: translate(-50%, -50%) translate(0, 0) scale(0.54);
@@ -1696,7 +1689,7 @@
   }
 }
 .bento-panel-nav__icon--main.bento-panel-nav__icon--active::after {
-  background-color: var(--neutral-30);
+  background-color: var(--muxui-semantic-color-neutral-30);
 }
 /* The enter state is opacity-only so structural updates
    never animate navigator button dimensions. */
@@ -1722,7 +1715,7 @@
   height: var(--bento-panel-nav-favicon-size);
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  background-color: var(--neutral-30);
+  background-color: var(--muxui-semantic-color-neutral-30);
 }
 /* Drag-to-reorder states. Side-panel buttons (those with a tabId)
    show grab cursor on idle. While a drag is active the source
@@ -1769,7 +1762,7 @@
   top: 0;
   bottom: 0;
   width: var(--bento-focus-ring-width);
-  background-color: var(--color-60);
+  background-color: var(--muxui-semantic-color-color-60);
   border-radius: var(--bento-focus-ring-width);
   pointer-events: none;
   z-index: 1;
@@ -1787,22 +1780,21 @@
   position: fixed;
   z-index: 100000;
   min-width: max-content;
-  padding: var(--space-4xs);
-  background-color: var(--neutral-5);
-  border: var(--bento-border-hairline) solid var(--neutral-20);
-  border-radius: var(--radius-s);
-  box-shadow: var(--shadow-lg);
+  padding: var(--muxui-reference-dimension-space-4xs);
+  background-color: var(--muxui-semantic-color-neutral-5);
+  border: var(--bento-border-hairline) solid var(--muxui-semantic-color-neutral-20);
+  border-radius: var(--muxui-reference-dimension-radius-s);
 }
 .bento-panel-nav-menu__item {
   display: flex;
   align-items: center;
   width: 100%;
   min-height: var(--bento-control-size-sm);
-  padding: 0 var(--space-2xs);
-  background-color: var(--neutral-5);
+  padding: 0 var(--muxui-reference-dimension-space-2xs);
+  background-color: var(--muxui-semantic-color-neutral-5);
   border: none;
-  border-radius: var(--radius-s);
-  color: var(--neutral-90);
+  border-radius: var(--muxui-reference-dimension-radius-s);
+  color: var(--muxui-semantic-color-neutral-90);
   cursor: pointer;
   font: inherit;
   font-size: var(--bento-panel-nav-menu-font-size);
@@ -1816,7 +1808,7 @@
   border: 0;
 }
 .bento-panel-nav-menu__item:hover {
-  background-color: var(--neutral-10);
+  background-color: var(--muxui-semantic-color-neutral-10);
 }
 /* Hide the kebab 'more' button on the main panel — the menu's
    current contents (custom panel sizes) only apply to side
@@ -1859,7 +1851,7 @@
   flex-direction: column;
   flex: 0 0 auto;
   min-width: var(--bento-panel-min-width);
-  background-color: var(--neutral-5);
+  background-color: var(--muxui-semantic-color-neutral-5);
 }
 .bento-panel--discarded {
   opacity: 0.68;
@@ -1927,7 +1919,7 @@
 }
 #bento-side-panel-host > .bento-panel--focused::after,
 #bento-side-panel-host > .bento-panel--cycle-focused::after {
-  border-color: var(--color-60);
+  border-color: var(--muxui-semantic-color-color-60);
 }
 /* With no panels the main tabbox is exactly the rounded frame (its margins are the
    gutter), so its overlay carries the hairline. In panel mode the tabbox is the whole
@@ -1937,26 +1929,26 @@
 }
 .bento-panel--focused > .bento-panel-header,
 .bento-panel--cycle-focused > .bento-panel-header {
-  background-color: var(--neutral-5);
-  border-bottom-color: var(--neutral-5);
+  background-color: var(--muxui-semantic-color-neutral-5);
+  border-bottom-color: var(--muxui-semantic-color-neutral-5);
 }
 .bento-panel--focused > .bento-panel-header .bento-icon-button.bento-button,
 .bento-panel--cycle-focused > .bento-panel-header .bento-icon-button.bento-button {
-  color: var(--neutral-80);
+  color: var(--muxui-semantic-color-neutral-80);
 }
 .bento-panel--focused > .bento-panel-header .bento-icon-button.bento-button:hover:not([disabled], [data-disabled], [data-pending]),
 .bento-panel--focused > .bento-panel-header .bento-icon-button.bento-button[data-hovered]:not([disabled], [data-disabled], [data-pending]),
 .bento-panel--cycle-focused > .bento-panel-header .bento-icon-button.bento-button:hover:not([disabled], [data-disabled], [data-pending]),
 .bento-panel--cycle-focused > .bento-panel-header .bento-icon-button.bento-button[data-hovered]:not([disabled], [data-disabled], [data-pending]) {
-  background-color: color-mix(in srgb, var(--neutral-100) 10%, transparent);
-  color: var(--neutral-90);
+  background-color: color-mix(in srgb, var(--muxui-semantic-color-neutral-100) 10%, transparent);
+  color: var(--muxui-semantic-color-neutral-90);
 }
 .bento-panel--focused > .bento-panel-header .bento-icon-button.bento-button:active:not([disabled], [data-disabled], [data-pending]),
 .bento-panel--focused > .bento-panel-header .bento-icon-button.bento-button[data-pressed]:not([disabled], [data-disabled], [data-pending]),
 .bento-panel--cycle-focused > .bento-panel-header .bento-icon-button.bento-button:active:not([disabled], [data-disabled], [data-pending]),
 .bento-panel--cycle-focused > .bento-panel-header .bento-icon-button.bento-button[data-pressed]:not([disabled], [data-disabled], [data-pending]) {
-  background-color: color-mix(in srgb, var(--neutral-100) 5%, transparent);
-  color: var(--neutral-90);
+  background-color: color-mix(in srgb, var(--muxui-semantic-color-neutral-100) 5%, transparent);
+  color: var(--muxui-semantic-color-neutral-90);
 }
 #bento-side-panel-host > [data-bento-panel-tab-id] > browser {
   flex: 1 1 auto;
@@ -1969,10 +1961,10 @@
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: var(--space-3xs);
-  padding: var(--space-3xs) var(--space-2xs);
-  background-color: var(--neutral-5);
-  border-bottom: var(--bento-border-hairline) solid var(--neutral-5);
+  gap: var(--muxui-reference-dimension-space-3xs);
+  padding: var(--muxui-reference-dimension-space-3xs) var(--muxui-reference-dimension-space-2xs);
+  background-color: var(--muxui-semantic-color-neutral-5);
+  border-bottom: var(--bento-border-hairline) solid var(--muxui-semantic-color-neutral-5);
   flex: 0 0 auto;
   max-height: var(--bento-panel-header-height);
   min-height: var(--bento-panel-header-height);
@@ -2010,7 +2002,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-3xs);
+  gap: var(--muxui-reference-dimension-space-3xs);
   width: var(--bento-control-size-sm);
   height: var(--bento-control-size-sm);
   min-width: var(--bento-control-size-sm);
@@ -2021,8 +2013,8 @@
   appearance: none;
   background-color: transparent;
   border: 1px solid transparent;
-  border-radius: var(--radius-s);
-  color: var(--neutral-80);
+  border-radius: var(--muxui-reference-dimension-radius-s);
+  color: var(--muxui-semantic-color-neutral-80);
   cursor: pointer;
   flex: 0 0 auto;
   line-height: 1;
@@ -2036,18 +2028,18 @@
 }
 .bento-panel-header .bento-icon-button.bento-button:hover:not([disabled], [data-disabled], [data-pending]),
 .bento-panel-header .bento-icon-button.bento-button[data-hovered]:not([disabled], [data-disabled], [data-pending]) {
-  background-color: color-mix(in srgb, var(--neutral-100) 10%, transparent);
-  color: var(--neutral-90);
+  background-color: color-mix(in srgb, var(--muxui-semantic-color-neutral-100) 10%, transparent);
+  color: var(--muxui-semantic-color-neutral-90);
 }
 .bento-panel-header .bento-icon-button.bento-button:active:not([disabled], [data-disabled], [data-pending]),
 .bento-panel-header .bento-icon-button.bento-button[data-pressed]:not([disabled], [data-disabled], [data-pending]) {
-  background-color: color-mix(in srgb, var(--neutral-100) 5%, transparent);
+  background-color: color-mix(in srgb, var(--muxui-semantic-color-neutral-100) 5%, transparent);
 }
 .bento-panel-header .bento-icon-button.bento-button:focus-visible,
 .bento-panel-header .bento-icon-button.bento-button[data-focus-visible] {
   box-shadow:
-    0 0 0 2px var(--neutral-100),
-    0 0 0 4px var(--focus-ring-color);
+    0 0 0 2px var(--muxui-semantic-color-neutral-100),
+    0 0 0 4px var(--muxui-focus-ring-color);
 }
 .bento-panel-header .bento-icon-button.bento-button[disabled],
 .bento-panel-header .bento-icon-button.bento-button[data-disabled] {
@@ -2071,8 +2063,8 @@
 }
 .bento-panel-header-drag-handle--dragging {
   cursor: grabbing;
-  background-color: color-mix(in srgb, var(--neutral-100) 10%, transparent);
-  color: var(--color-60);
+  background-color: color-mix(in srgb, var(--muxui-semantic-color-neutral-100) 10%, transparent);
+  color: var(--muxui-semantic-color-color-60);
 }
 /* Bookmark and pin buttons: filled outline when active. Bookmark state
    tracks whether the current URL is in
@@ -2088,7 +2080,7 @@
   opacity: 0.85;
 }
 .bento-panel-drop-indicator {
-  background-color: var(--color-60);
+  background-color: var(--muxui-semantic-color-color-60);
   border-radius: 1.5px;
   pointer-events: none;
 }
@@ -2114,23 +2106,23 @@
   initial-value: transparent;
 }
 .bento-panel-header-url {
-  --bento-placeholder-fg: var(--neutral-50);
+  --bento-placeholder-fg: var(--muxui-semantic-color-neutral-50);
   flex: 1 1 auto;
   min-width: 0;
   height: var(--bento-control-size-sm);
-  padding: 0 var(--space-2xs);
-  background-color: var(--neutral-5);
+  padding: 0 var(--muxui-reference-dimension-space-2xs);
+  background-color: var(--muxui-semantic-color-neutral-5);
   border: var(--bento-border-hairline) solid transparent;
-  border-radius: var(--radius-s);
-  color: var(--neutral-90);
+  border-radius: var(--muxui-reference-dimension-radius-s);
+  color: var(--muxui-semantic-color-neutral-90);
   font-size: var(--bento-panel-url-font-size);
   font-family: inherit;
   outline: none;
   box-sizing: border-box;
 }
 .bento-panel-header-url:focus {
-  background-color: var(--neutral-5);
-  border-color: var(--color-60);
+  background-color: var(--muxui-semantic-color-neutral-5);
+  border-color: var(--muxui-semantic-color-color-60);
 }
 .bento-panel-header-url::placeholder {
   --bento-placeholder-fg: inherit;
@@ -2144,10 +2136,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: var(--neutral-5);
+  background-color: var(--muxui-semantic-color-neutral-5);
   border-end-start-radius: var(--bento-panel-corner-radius);
   border-end-end-radius: var(--bento-panel-corner-radius);
-  color: var(--color-60);
+  color: var(--muxui-semantic-color-color-60);
   pointer-events: none;
   z-index: 9;
 }
@@ -2160,7 +2152,7 @@
 .bento-panel-header-restore {
   display: none;
   position: absolute;
-  top: var(--space-3xs);
+  top: var(--muxui-reference-dimension-space-3xs);
   left: 50%;
   transform: translateX(-50%);
   z-index: 12;
@@ -2208,7 +2200,7 @@
   box-shadow:
     0 0 0 1px rgba(255, 255, 255, 0.28),
     0 1px 4px rgba(0, 0, 0, 0.45),
-    0 0 0 3px var(--focus-ring-color);
+    0 0 0 3px var(--muxui-focus-ring-color);
 }
 .bento-panel-loading-overlay .bento-spinner {
   display: inline-flex;
@@ -2223,10 +2215,10 @@
     var(--muxui-semantic-motion-constant-easing) infinite;
 }
 .bento-panel-loading-overlay .bento-spinner__track {
-  stroke: var(--neutral-20);
+  stroke: var(--muxui-semantic-color-neutral-20);
 }
 .bento-panel-loading-overlay .bento-spinner__arc {
-  stroke: var(--color-60);
+  stroke: var(--muxui-semantic-color-color-60);
   stroke-dasharray: 44, 63;
   animation: bento-spinner-dash var(--muxui-semantic-motion-progress-sweep-duration)
     var(--muxui-semantic-motion-progress-easing) infinite;
@@ -2272,12 +2264,12 @@
   flex-direction: row;
   align-items: stretch;
   gap: var(--bento-panel-gap);
-  padding-block-start: var(--space-3xs);
+  padding-block-start: var(--muxui-reference-dimension-space-3xs);
   padding-block-end: calc(
     var(--bento-strip-controls-height) + var(--bento-strip-scrollbar-gap)
   );
-  padding-inline-start: var(--space-3xs);
-  padding-inline-end: var(--space-2xs);
+  padding-inline-start: var(--muxui-reference-dimension-space-3xs);
+  padding-inline-end: var(--muxui-reference-dimension-space-2xs);
   overflow-x: scroll;
   overflow-y: hidden;
   box-sizing: border-box;
@@ -2482,10 +2474,11 @@
 
    Hiding uses visibility, not display: every box keeps its size, so no resize observer sees a
    change and nothing persists a bogus width. The '*' half is needed because children with their
-   own visibility would otherwise stay. The flip waits for the host's fade-in (a visibility
-   transition on the modal role), so the view cross-fades over the browser; when the attribute
-   goes, the chrome is visible at once, under the host's fade-out. The strip's controls are the
-   exception: they slide out first (see 'Top-bar motion' below) and hide when the slide is over.
+   own visibility would otherwise stay. The flip has no transition either way ('transition: none'
+   replaces any list an element has, so nothing delays the hide): the chrome hides in the frame
+   the host appears and is back in the frame it goes. That includes the strip's
+   controls (Back, Forward, Reload, the panel navigator, the extension buttons): hidden, they take
+   no focus, no hit-testing and leave no no-drag regions over the strip.
 
    NEVER hide, fade or transform the toolbox, #nav-bar or .titlebar-buttonbox-container, and
    never give one of their ancestors opacity, transform, translate or filter. macOS draws the
@@ -2525,173 +2518,18 @@
 :root[bento-bookmarks-view] #nav-bar > :not(.titlebar-buttonbox-container),
 :root[bento-bookmarks-view] #nav-bar > :not(.titlebar-buttonbox-container) * {
   visibility: hidden !important;
-  transition: visibility var(--muxui-semantic-motion-modal-transition);
+  transition: none;
 }
 :root[bento-bookmarks-view] #PersonalToolbar {
   display: none !important;
 }
 /* One surface: both stops of the strip's gradient take the brand background (neutral-5), the
-   colour the view page paints, whether or not the window has side panels; they fade with the
-   host. (The gradient stops are the toolbar custom properties above; the inline gradient the
-   mount script writes reads them, so only they can be overridden.) */
+   colour the view page paints, whether or not the window has side panels; they switch at once
+   with the host. (The gradient stops are the toolbar custom properties above; the inline
+   gradient the mount script writes reads them, so only they can be overridden.) */
 :root[bento-bookmarks-view] :is(#navigator-toolbox, #TabsToolbar, #nav-bar) {
   --bento-toolbar-left-bg: var(--bento-brand-bg) !important;
   --bento-toolbar-right-bg: var(--bento-brand-bg) !important;
-}
-/* Not on a toolbox whose fullscreen reveal is animating: its own transition would be replaced
-   (the same rule as the sidebar push colour transition above). */
-:root[bento-bookmarks-view]
-  :is(#navigator-toolbox:not([fullscreenShouldAnimate]), #TabsToolbar, #nav-bar) {
-  transition:
-    --bento-toolbar-left-bg var(--muxui-semantic-motion-modal-transition),
-    --bento-toolbar-right-bg var(--muxui-semantic-motion-modal-transition);
-}
-/* Top-bar motion. The strip's controls are the direct children of #nav-bar-customization-target:
-   Back, Forward, Reload (#stop-reload-button) and the panel navigator on the left, the extension
-   buttons on the right. Opening the view slides each up past the window's top edge (the window
-   clips it; nothing else is above the strip) as it fades out, on the dismiss role; closing slides
-   it back down as it fades in, on the reveal role. The return is on the resting rule, so removing
-   the attribute is what animates it.
-
-   Safety: only these children move. #nav-bar-customization-target is a sibling of
-   .titlebar-buttonbox-container, never an ancestor, so no effect reaches the window buttons. The
-   individual 'translate' property is used, not 'transform': the sidebar push and drag set
-   'transform' on Back, Forward, Reload and the navigator, and a transition on it here would
-   animate their end-of-push reset. The distance is the control's own height plus twice the
-   toolbar's top inset (a control's bottom edge sits one inset plus the outer padding below the
-   window top), so it clears the edge at any density.
-
-   Stagger: each group starts at its outer edge (left group: DOM order; right group: from the last
-   child) and each control starts a step of 0.08 of its role's duration after the one before it, up
-   to three steps. Left controls are named by id; the right group is counted from the end
-   (:nth-last-child), so a hidden trailing child shifts the counts but never the order. The two
-   selector halves never match one element (:not(...) lists the left ids), so no rule depends on
-   source order. The delays are literal fractions because lint:motion allows only plain numbers in
-   a calc(); that is also why each step has its own rule.
-
-   Hiding: the base rule above still ends on 'visibility: hidden' for these controls (no focus, no
-   hit-testing, no no-drag regions over the strip). Its flip waits for the last stagger and the
-   slide (the visibility entry: dismiss duration, delay of three steps). The return has no
-   visibility entry, so they are visible again at its first frame. Pointer events are off from the
-   first frame of the way out. Anything else the strip shows (the overflow button, a private
-   window's indicator) keeps the plain visibility flip. */
-:root[bento-bookmarks-view] #nav-bar-customization-target > * {
-  translate: 0 calc(-100% - 2 * var(--bento-toolbar-top-inset));
-  opacity: 0;
-  pointer-events: none;
-}
-:root[bento-bookmarks-view]
-  #nav-bar-customization-target
-  > :is(
-    #back-button,
-    :not(#back-button, #forward-button, #stop-reload-button, #bento-panel-nav):nth-last-child(1)
-  ) {
-  transition:
-    translate var(--muxui-semantic-motion-dismiss-transition)
-      calc(var(--muxui-semantic-motion-dismiss-transition-duration) * 0),
-    opacity var(--muxui-semantic-motion-dismiss-transition)
-      calc(var(--muxui-semantic-motion-dismiss-transition-duration) * 0),
-    visibility var(--muxui-semantic-motion-dismiss-transition)
-      calc(var(--muxui-semantic-motion-dismiss-transition-duration) * 0.24);
-}
-:root[bento-bookmarks-view]
-  #nav-bar-customization-target
-  > :is(
-    #forward-button,
-    :not(#back-button, #forward-button, #stop-reload-button, #bento-panel-nav):nth-last-child(2)
-  ) {
-  transition:
-    translate var(--muxui-semantic-motion-dismiss-transition)
-      calc(var(--muxui-semantic-motion-dismiss-transition-duration) * 0.08),
-    opacity var(--muxui-semantic-motion-dismiss-transition)
-      calc(var(--muxui-semantic-motion-dismiss-transition-duration) * 0.08),
-    visibility var(--muxui-semantic-motion-dismiss-transition)
-      calc(var(--muxui-semantic-motion-dismiss-transition-duration) * 0.24);
-}
-:root[bento-bookmarks-view]
-  #nav-bar-customization-target
-  > :is(
-    #stop-reload-button,
-    :not(#back-button, #forward-button, #stop-reload-button, #bento-panel-nav):nth-last-child(3)
-  ) {
-  transition:
-    translate var(--muxui-semantic-motion-dismiss-transition)
-      calc(var(--muxui-semantic-motion-dismiss-transition-duration) * 0.16),
-    opacity var(--muxui-semantic-motion-dismiss-transition)
-      calc(var(--muxui-semantic-motion-dismiss-transition-duration) * 0.16),
-    visibility var(--muxui-semantic-motion-dismiss-transition)
-      calc(var(--muxui-semantic-motion-dismiss-transition-duration) * 0.24);
-}
-:root[bento-bookmarks-view]
-  #nav-bar-customization-target
-  > :is(
-    #bento-panel-nav,
-    :not(#back-button, #forward-button, #stop-reload-button, #bento-panel-nav):nth-last-child(n + 4)
-  ) {
-  transition:
-    translate var(--muxui-semantic-motion-dismiss-transition)
-      calc(var(--muxui-semantic-motion-dismiss-transition-duration) * 0.24),
-    opacity var(--muxui-semantic-motion-dismiss-transition)
-      calc(var(--muxui-semantic-motion-dismiss-transition-duration) * 0.24),
-    visibility var(--muxui-semantic-motion-dismiss-transition)
-      calc(var(--muxui-semantic-motion-dismiss-transition-duration) * 0.24);
-}
-/* The return: the resting rules. The panel navigator keeps its own opacity fade (workspace
-   switches, state role, the plain '#bento-panel-nav' transition rule) while
-   .bento-workspace-stabilizing is on it, so its entry below does not match then. */
-#nav-bar-customization-target
-  > :is(
-    #back-button,
-    :not(#back-button, #forward-button, #stop-reload-button, #bento-panel-nav):nth-last-child(1)
-  ) {
-  transition:
-    translate var(--muxui-semantic-motion-reveal-transition)
-      calc(var(--muxui-semantic-motion-reveal-transition-duration) * 0),
-    opacity var(--muxui-semantic-motion-reveal-transition)
-      calc(var(--muxui-semantic-motion-reveal-transition-duration) * 0);
-}
-#nav-bar-customization-target
-  > :is(
-    #forward-button,
-    :not(#back-button, #forward-button, #stop-reload-button, #bento-panel-nav):nth-last-child(2)
-  ) {
-  transition:
-    translate var(--muxui-semantic-motion-reveal-transition)
-      calc(var(--muxui-semantic-motion-reveal-transition-duration) * 0.08),
-    opacity var(--muxui-semantic-motion-reveal-transition)
-      calc(var(--muxui-semantic-motion-reveal-transition-duration) * 0.08);
-}
-#nav-bar-customization-target
-  > :is(
-    #stop-reload-button,
-    :not(#back-button, #forward-button, #stop-reload-button, #bento-panel-nav):nth-last-child(3)
-  ) {
-  transition:
-    translate var(--muxui-semantic-motion-reveal-transition)
-      calc(var(--muxui-semantic-motion-reveal-transition-duration) * 0.16),
-    opacity var(--muxui-semantic-motion-reveal-transition)
-      calc(var(--muxui-semantic-motion-reveal-transition-duration) * 0.16);
-}
-#nav-bar-customization-target
-  > :is(
-    #bento-panel-nav:not(.bento-workspace-stabilizing),
-    :not(#back-button, #forward-button, #stop-reload-button, #bento-panel-nav):nth-last-child(n + 4)
-  ) {
-  transition:
-    translate var(--muxui-semantic-motion-reveal-transition)
-      calc(var(--muxui-semantic-motion-reveal-transition-duration) * 0.24),
-    opacity var(--muxui-semantic-motion-reveal-transition)
-      calc(var(--muxui-semantic-motion-reveal-transition-duration) * 0.24);
-}
-/* Reduced motion: no slide and no fade. The controls change at once (the chrome has no Mux
-   reduced token set, so this follows the other chrome rules and uses the media query). */
-@media (prefers-reduced-motion: reduce) {
-  :root[bento-bookmarks-view] #nav-bar-customization-target > * {
-    translate: none;
-  }
-  #nav-bar-customization-target > * {
-    transition: none !important;
-  }
 }
 /* Injected per-panel header — sits above the browser, takes its
    natural height, doesn't flex. */
@@ -2757,12 +2595,12 @@
   order: 999 !important;
   box-sizing: border-box;
   position: relative;
-  margin-block: var(--space-2xs);
+  margin-block: var(--muxui-reference-dimension-space-2xs);
   padding: 0;
   background-color: transparent;
   border: 0;
   border-radius: var(--bento-panel-corner-radius);
-  color: var(--neutral-70);
+  color: var(--muxui-semantic-color-neutral-70);
   transition:
     flex-basis var(--muxui-semantic-motion-reveal-transition);
 }
@@ -2784,7 +2622,7 @@
 #bento-add-panel-trailer.bento-panel--cycle-focused::after,
 #bento-add-panel-trailer:focus::after,
 #bento-add-panel-trailer:focus-within::after {
-  border-color: var(--color-60);
+  border-color: var(--muxui-semantic-color-color-60);
 }
 /* Inner moz-extension <browser> iframe — fills the trailer host
    so the React PanelTrailer paints edge-to-edge. The iframe owns
@@ -2853,7 +2691,7 @@
    hit target and painted bar do not resize, so panel boundaries
    do not visually jump under the cursor. */
 #bento-side-panel-host > .bento-panel-splitter {
-  --bento-splitter-accent: var(--color-60);
+  --bento-splitter-accent: var(--muxui-semantic-color-color-60);
   cursor: col-resize;
   width: var(--bento-splitter-hit-size) !important;
   min-width: var(--bento-splitter-hit-size) !important;
@@ -2891,7 +2729,7 @@
   opacity: 1;
 }
 #bento-side-panel-host > .bento-panel-splitter--devtools-link {
-  --bento-splitter-accent: var(--color-60);
+  --bento-splitter-accent: var(--muxui-semantic-color-color-60);
   opacity: 1;
   background-image:
     radial-gradient(circle at 0 50%, var(--bento-splitter-accent) 0, var(--bento-splitter-accent) var(--bento-splitter-indicator-radius), transparent var(--bento-splitter-indicator-radius)),
@@ -2948,7 +2786,7 @@
 }
 #tabbrowser-tabpanels.bento-split-active > .bento-panel--focused::after,
 #tabbrowser-tabpanels.bento-split-active > .bento-panel--cycle-focused::after {
-  border-color: var(--color-60);
+  border-color: var(--muxui-semantic-color-color-60);
 }
 
 /* Arrow-panel theming. macOS popup.css sets --panel-background:
@@ -2960,16 +2798,16 @@
    directly — the variable chain through @layer bento.chrome-theme
    does not reliably reach the XUL shadow part on macOS. */
 *|panel[type="arrow"] {
-  --panel-background: var(--neutral-10) !important;
-  --panel-color: var(--neutral-90) !important;
-  --panel-border-color: var(--neutral-20) !important;
-  --panel-border-radius: var(--radius-l) !important;
+  --panel-background: var(--muxui-semantic-color-neutral-10) !important;
+  --panel-color: var(--muxui-semantic-color-neutral-90) !important;
+  --panel-border-color: var(--muxui-semantic-color-neutral-20) !important;
+  --panel-border-radius: var(--muxui-reference-dimension-radius-l) !important;
 }
 *|panel[type="arrow"]::part(content) {
-  background: var(--neutral-10) !important;
-  background-color: var(--neutral-10) !important;
-  color: var(--neutral-90) !important;
-  border-color: var(--neutral-20) !important;
+  background: var(--muxui-semantic-color-neutral-10) !important;
+  background-color: var(--muxui-semantic-color-neutral-10) !important;
+  color: var(--muxui-semantic-color-neutral-90) !important;
+  border-color: var(--muxui-semantic-color-neutral-20) !important;
 }
 
 /* Stacked favicon layout for subdivided nav icons */
@@ -2996,7 +2834,7 @@
   filter: grayscale(0.55);
 }
 .bento-subdivision-vsplitter {
-  --bento-splitter-accent: var(--color-60);
+  --bento-splitter-accent: var(--muxui-semantic-color-color-60);
   cursor: row-resize !important;
   flex: 0 0 var(--bento-splitter-hit-size) !important;
   min-height: var(--bento-splitter-hit-size) !important;
@@ -3032,7 +2870,7 @@
   opacity: 1 !important;
 }
 .bento-subdivision-hsplitter {
-  --bento-splitter-accent: var(--color-60);
+  --bento-splitter-accent: var(--muxui-semantic-color-color-60);
   cursor: col-resize !important;
   flex: 0 0 var(--bento-splitter-hit-size) !important;
   min-width: var(--bento-splitter-hit-size) !important;
@@ -3075,19 +2913,19 @@
   flex-direction: column !important;
   align-items: center !important;
   justify-content: center !important;
-  gap: var(--space-xs) !important;
+  gap: var(--muxui-reference-dimension-space-xs) !important;
   flex: 1 1 auto !important;
   min-height: 0 !important;
-  padding: var(--space-s) !important;
+  padding: var(--muxui-reference-dimension-space-s) !important;
   position: relative !important;
-  background: var(--neutral-12) !important;
-  border-radius: 0 0 var(--radius-m) var(--radius-m) !important;
+  background: var(--muxui-semantic-color-neutral-12) !important;
+  border-radius: 0 0 var(--muxui-reference-dimension-radius-m) var(--muxui-reference-dimension-radius-m) !important;
   z-index: 1 !important;
 }
 .bento-subdivision-chooser__close {
   position: absolute !important;
-  top: var(--space-2xs) !important;
-  right: var(--space-2xs) !important;
+  top: var(--muxui-reference-dimension-space-2xs) !important;
+  right: var(--muxui-reference-dimension-space-2xs) !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -3095,75 +2933,75 @@
   height: var(--bento-control-size-sm) !important;
   padding: 0 !important;
   border: 0 !important;
-  border-radius: var(--radius-s) !important;
+  border-radius: var(--muxui-reference-dimension-radius-s) !important;
   background: transparent !important;
-  color: var(--neutral-70) !important;
+  color: var(--muxui-semantic-color-neutral-70) !important;
   cursor: pointer !important;
 }
 .bento-subdivision-chooser__close:hover {
-  background: var(--neutral-16) !important;
-  color: var(--neutral-90) !important;
+  background: var(--muxui-semantic-color-neutral-16) !important;
+  color: var(--muxui-semantic-color-neutral-90) !important;
 }
 .bento-subdivision-chooser__primary {
   display: flex !important;
   flex-direction: row !important;
   align-items: center !important;
   justify-content: center !important;
-  gap: var(--space-xs) !important;
+  gap: var(--muxui-reference-dimension-space-xs) !important;
   flex-wrap: wrap !important;
   max-width: 100% !important;
 }
 .bento-subdivision-chooser__btn {
-  padding: var(--space-xs) var(--space-m) !important;
-  border: 1px solid var(--neutral-20) !important;
-  border-radius: var(--radius-s) !important;
-  background: var(--neutral-5) !important;
-  color: var(--neutral-80) !important;
+  padding: var(--muxui-reference-dimension-space-xs) var(--muxui-reference-dimension-space-m) !important;
+  border: 1px solid var(--muxui-semantic-color-neutral-20) !important;
+  border-radius: var(--muxui-reference-dimension-radius-s) !important;
+  background: var(--muxui-semantic-color-neutral-5) !important;
+  color: var(--muxui-semantic-color-neutral-80) !important;
   cursor: pointer !important;
-  font-size: var(--font-size-s) !important;
+  font-size: var(--muxui-reference-dimension-font-size-s) !important;
   font-family: inherit !important;
   line-height: 1.4 !important;
 }
 .bento-subdivision-chooser__btn:hover {
-  background: var(--neutral-16) !important;
+  background: var(--muxui-semantic-color-neutral-16) !important;
 }
 .bento-subdivision-chooser__saved {
   display: flex !important;
   flex-direction: column !important;
   align-items: center !important;
-  gap: var(--space-2xs) !important;
+  gap: var(--muxui-reference-dimension-space-2xs) !important;
   max-width: min(100%, 21.25rem) !important;
   max-height: 45% !important;
   overflow: auto !important;
 }
 .bento-subdivision-chooser__saved-title {
-  color: var(--neutral-60) !important;
-  font-size: var(--font-size-xs) !important;
+  color: var(--muxui-semantic-color-neutral-60) !important;
+  font-size: var(--muxui-reference-dimension-font-size-xs) !important;
   line-height: 1 !important;
 }
 .bento-subdivision-chooser__saved-grid {
   display: grid !important;
   grid-template-columns: repeat(auto-fit, minmax(5.625rem, 1fr)) !important;
-  gap: var(--space-2xs) !important;
+  gap: var(--muxui-reference-dimension-space-2xs) !important;
   width: 100% !important;
 }
 .bento-subdivision-chooser__saved-btn {
   display: inline-flex !important;
   align-items: center !important;
-  gap: var(--space-2xs) !important;
+  gap: var(--muxui-reference-dimension-space-2xs) !important;
   min-width: 0 !important;
-  padding: var(--space-2xs) var(--space-xs) !important;
-  border: 1px solid var(--neutral-20) !important;
-  border-radius: var(--radius-s) !important;
-  background: var(--neutral-5) !important;
-  color: var(--neutral-80) !important;
+  padding: var(--muxui-reference-dimension-space-2xs) var(--muxui-reference-dimension-space-xs) !important;
+  border: 1px solid var(--muxui-semantic-color-neutral-20) !important;
+  border-radius: var(--muxui-reference-dimension-radius-s) !important;
+  background: var(--muxui-semantic-color-neutral-5) !important;
+  color: var(--muxui-semantic-color-neutral-80) !important;
   cursor: pointer !important;
-  font-size: var(--font-size-xs) !important;
+  font-size: var(--muxui-reference-dimension-font-size-xs) !important;
   font-family: inherit !important;
   line-height: 1.2 !important;
 }
 .bento-subdivision-chooser__saved-btn:hover {
-  background: var(--neutral-16) !important;
+  background: var(--muxui-semantic-color-neutral-16) !important;
 }
 .bento-subdivision-chooser__saved-icon {
   display: inline-flex !important;
@@ -3171,12 +3009,12 @@
   justify-content: center !important;
   width: var(--bento-control-size-sm) !important;
   height: var(--bento-control-size-sm) !important;
-  border-radius: var(--radius-xs) !important;
+  border-radius: var(--muxui-reference-dimension-radius-xs) !important;
   flex: 0 0 auto !important;
-  background: var(--neutral-18) !important;
+  background: var(--muxui-semantic-color-neutral-18) !important;
   object-fit: cover !important;
-  color: var(--neutral-70) !important;
-  font-size: var(--font-size-xs) !important;
+  color: var(--muxui-semantic-color-neutral-70) !important;
+  font-size: var(--muxui-reference-dimension-font-size-xs) !important;
   font-weight: 600 !important;
 }
 .bento-subdivision-chooser__saved-label {
@@ -3228,5 +3066,5 @@
 .bento-subdivision-chooser.bento-panel--focused::after,
 .bento-subdivision-chooser.bento-panel--cycle-focused::after,
 .bento-subdivision-chooser:focus-within::after {
-  border-color: var(--color-60);
+  border-color: var(--muxui-semantic-color-color-60);
 }

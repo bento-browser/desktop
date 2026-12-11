@@ -153,21 +153,10 @@ export const BENTO_THEMES: BentoThemeMeta[] = [
   },
 ];
 
-const LEGACY_THEME_ALIASES: Readonly<Record<string, string>> = {
-  antique: 'monochrome-antique',
-  forest: 'monochrome-forest',
-  mauve: 'monochrome-mauve',
-  'mountain-meadow': 'monochrome-mountain-meadow',
-  rosewater: 'monochrome-rosewater',
-  teal: 'monochrome-teal',
-  terracotta: 'monochrome-terracotta',
-};
-
-/** Resolve presentation only; persistence keeps the original workspace id. */
+/** Resolve presentation only: an unknown or missing id shows the Default theme, and persistence
+ * keeps the original workspace id. */
 export function resolveThemeId(id: string | undefined | null): string {
-  const requestedId = id && id.length > 0 ? id : DEFAULT_THEME_ID;
-  const canonicalId = LEGACY_THEME_ALIASES[requestedId] ?? requestedId;
-  return BENTO_THEMES.some((theme) => theme.id === canonicalId) ? canonicalId : DEFAULT_THEME_ID;
+  return id && BENTO_THEMES.some((theme) => theme.id === id) ? id : DEFAULT_THEME_ID;
 }
 
 export function getThemeMeta(id: string | undefined | null): BentoThemeMeta {

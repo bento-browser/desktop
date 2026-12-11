@@ -25,7 +25,7 @@ const chromeMountCss = readRepoFile(chromeMountCssPath);
 const chromeTokens = readRepoFile(chromeTokensPath);
 const chromeTheme = readRepoFile(chromeThemePath);
 
-const normalPanelShadow = /--bento-panel-frame-shadow:\s*var\(--shadow-l\);/;
+const normalPanelShadow = /--bento-panel-frame-shadow:\s*var\(--muxui-reference-effect-shadow-l\);/;
 // The hairline is drawn above the remote page by each frame's ::after overlay, not by the frame's own box-shadow.
 const splitOverlayHairline =
   /#tabbrowser-tabpanels\.bento-split-active\s*>\s*\[data-bento-main-panel\]::after,\s*#tabbrowser-tabpanels\.bento-split-active\s*>\s*\[data-bento-panel-tab-id\]::after\s*\{[^}]*box-shadow:\s*var\(--bento-panel-frame-outline-shadow\);/s;
@@ -67,7 +67,7 @@ const noPanelFrameWholePixelMargins =
 const wholePixelRailWidth =
   /#bento-shell-host\s*\{\s*--bento-rail-width:\s*round\(var\(--bento-tab-strip-width-collapsed\),\s*1px\);/;
 const wholePixelRailProbe = /width:round\(var\(--bento-tab-strip-width-collapsed\), 1px\)/;
-const generatedShadowToken = /--shadow-l:\s*[^;]+;/;
+const generatedShadowToken = /--muxui-reference-effect-shadow-l:\s*[^;]+;/;
 const nativeSidebarLauncherSuppression =
   /:root\[bento-sidebar-addressbar='true'\]\s+:is\(\s*#sidebar-container,\s*#sidebar-launcher-splitter,\s*#sidebar-button,\s*#wrapper-sidebar-button\s*\)\s*\{[^}]*display:\s*none\s*!important;[^}]*visibility:\s*collapse\s*!important;/s;
 
@@ -75,7 +75,7 @@ const failures = [];
 
 if (!normalPanelShadow.test(chromeMountCss)) {
   failures.push(
-    `${chromeMountCssPath} must define the panel frame shadow as ` + '`var(--shadow-l)` only.',
+    `${chromeMountCssPath} must define the panel frame shadow as ` + '`var(--muxui-reference-effect-shadow-l)` only.',
   );
 }
 
@@ -142,7 +142,7 @@ if (!wholePixelRailWidth.test(chromeMountCss) || !wholePixelRailProbe.test(chrom
 
 if (!generatedShadowToken.test(chromeTokens)) {
   failures.push(
-    `${chromeTokensPath} is missing --shadow-l; run pnpm run import to regenerate chrome tokens.`,
+    `${chromeTokensPath} is missing --muxui-reference-effect-shadow-l; run pnpm run import to regenerate chrome tokens.`,
   );
 }
 

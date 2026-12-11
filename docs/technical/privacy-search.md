@@ -173,11 +173,13 @@ rule matches the system origin and a UUID and nothing else: a page's blob URL, a
 bar's engine picker and onboarding's Search step draw `iconUrl` as is; an engine
 without one shows a search glyph.
 
-`SettingsStore` is version 2. Defaults include
+`SettingsStore` is version 2; a stored `bento.settings` of any other version, or
+with any key or value `isValidBentoSettingsPatch` rejects, loads as the defaults.
+Defaults include
 `privacyProtectionLevel: 'standard'`, `defaultSearchEngine: 'ddg'`,
-`sidebarHidden: false`, and `sidebarShortcutBehavior: 'collapse'`.
-Migrated v1 profiles receive those default fields in the settings snapshot but
-do not have an explicit stored override. On tools boot, `background.ts` applies
+`sidebarHidden: false`, and `sidebarShortcutBehavior: 'collapse'`. A field the user
+never changed is filled from the defaults in the snapshot but has no explicit stored
+override. On tools boot, `background.ts` applies
 the stored privacy preset only when `hasOverride('privacyProtectionLevel')`
 says the user explicitly stored it, so fresh-profile privacy defaults come from
 `prefs/bento.js` rather than an unconditional startup rewrite. The boot apply is
@@ -288,9 +290,8 @@ background and is never saved. The UI hiding of those rows is presentation only.
 
 Manual verification surface: the Settings palette (app menu, Bento Settings: change a
 setting and a protection level, export, import, reset). The domain's behavior is
-covered by `settings-domain/*.test.ts`. At startup tools also deletes the retired
-`bento.nativeSessions.v1` and `bento.graphPublication.v1` keys (`retiredStorage.ts`);
-`bento.nativeOperations.v1` keeps its name because stored records live there.
+covered by `settings-domain/*.test.ts`. `bento.nativeOperations.v1` keeps its name
+because stored records live there.
 
 ### Settings palette (shell side)
 
@@ -537,9 +538,6 @@ add-on:
   app and a TAR package, `check-macos-signing.mjs` for the app inside the collected DMG.
   An old, repacked or missing XPI fails them. The native build receipt covers the XPI
   too (`build-tooling.md`, "Distribution add-ons").
-- **Downgrades.** An older Bento that bundled uBlock Origin as a built-in add-on
-  registers its built-in copy again, whatever the profile did here, so a downgrade can
-  bring back a copy the user removed. Nothing in this build prevents that.
 - **Updates.** It updates itself from addons.mozilla.org like any add-on; Bento
   leaves `extensions.update.*` alone. A newer app bundle copy does not downgrade it.
 - **Private windows.** An AMO-signed add-on is not privileged, so Firefox does not
@@ -856,7 +854,9 @@ Use a dev build on a throwaway profile; the tools extension must be running.
 - When recovery can only record a `partial` outcome it must release the journal.
   The terminal record used to stay, and `GraphOperationJournal.begin` then refused
   every other import or restore with `graph_reserved`, also after restarts. A
-  terminal journal an earlier build left behind is cleared on the next startup.
+  terminal journal record left on disk is cleared on the next startup: an import
+  writes the `terminal` phase to the journal before `journal.clear`, so a restart
+  between the two leaves one.
 - Window ids are unique only within one browser session. Never key a retained
   operation on the window id alone; the overlay owner key includes the browser session
   id the BentoShellBus hub mints. It was once a UUID drawn per tools run, so a reload of

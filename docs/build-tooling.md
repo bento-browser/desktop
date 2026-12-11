@@ -208,7 +208,10 @@ Source overlays under `src/` are copied or linked into `engine/` by
 [`scripts/import-sources.mjs`](../scripts/import-sources.mjs). Their exact
 destinations, link targets, or copied-file digests are recorded in
 `.bento/import-manifest.json`. This manifest lets repeated imports remove only
-stale Bento-owned overlays and refuse to overwrite user changes.
+stale Bento-owned overlays and refuse to overwrite user changes. `src/README.md`
+documents the overlay tree and is not copied. Bento writes neither `engine/README.md`
+nor `engine/.gitignore`, so engine verification treats a change to either as a
+user change.
 
 ## Supported commands
 
@@ -288,7 +291,7 @@ pull requests, on the free `ubuntu-24.04` runner only.
 | `security-gate` (Security gate)                                    | none                       | `pnpm run security:check`, `pnpm run release:security-check`, `pnpm audit --audit-level high`. Installs no dependencies.                                                                                                                                                                                                     |
 | `changes` (Detect import inputs)                                   | none                       | Decides whether `source-import` runs. On a pull request it pipes the changed paths (merge commit against its first parent) into `scripts/import-inputs.mjs`; any other event, a failed job, diff or script, or an unexpected answer means run. Installs no dependencies (the script runs on the runner's preinstalled Node). |
 | `static-checks` (JSON, shell, prefs sanity)                        | none                       | ShellCheck on `scripts/*.sh`, syntax, lint, generated-file and test suites outside the extensions (including `scripts/release-security.test.mjs` and `scripts/import-inputs.test.mjs`), the competitor-reference boundary, the build driver config check, and `pnpm run lc`.                                                 |
-| `extensions-checks` (Extensions — typecheck, lint, test)           | none                       | Typecheck, lint, `pnpm run lint:aliases`, `pnpm run lint:tokens`, `pnpm run lint:motion`, Vitest. The two typecheck steps are CI's only type gate, because `ext:bundle` skips `tsc`.                                                                                                                                         |
+| `extensions-checks` (Extensions — typecheck, lint, test)           | none                       | Typecheck, lint, `pnpm run lint:tokens`, `pnpm run lint:motion`, Vitest. The two typecheck steps are CI's only type gate, because `ext:bundle` skips `tsc`.                                                                                                                                                                     |
 | `extensions-build` (Extensions — bundle, release gate, size-limit) | none                       | `BENTO_RELEASE=1 pnpm run ext:bundle` (`ext:build` without the `tsc` gate), `pnpm run release:security-check:shell`, `pnpm run size:check`, `pnpm run check:product-identity:built` (the forbidden-identity scan the import check also runs on the installed add-ons).                                                       |
 | `source-import` (Source import (linux-x64))                        | `security-gate`, `changes` | Skipped when `changes` says `false`. Pristine Firefox source, `ext:bundle` (started in the background during the cache restore), `import` twice with a snapshot comparison, `check-import-output`, `pnpm run release:security-check:shell`. Stops there: no bootstrap, build, or package.                                    |
 
@@ -301,8 +304,8 @@ as long as its slowest job). It has a 20-minute bound.
 
 A pull request skips `source-import` when every changed file is under `docs/`, a
 root markdown file, `.agents/`, `scripts/*.test.mjs`, `extensions/bento-shell/src/`
-or `extensions/bento-tools/src/` (outside an experiments directory), the size and
-legacy-alias baseline JSON files, or the CodeQL config.
+or `extensions/bento-tools/src/` (outside an experiments directory), the size
+baseline JSON files, or the CodeQL config.
 `scripts/import-inputs.mjs` holds the rule and `scripts/import-inputs.test.mjs`
 pins it. Every push to `main` runs the job and seeds the engine cache. A path the
 rule does not recognise runs the job, and so does an empty `changes` output. A
@@ -624,23 +627,20 @@ the platform mozconfig or the root `mozconfig` (when the mozconfig is written), 
 `build` or `package` run mach).
 
 `package`, `updates-browser` and `build-release.sh` use only that directory and fail
-if it does not exist. The sync scripts (`sync-shell.sh`,
-`sync-builtin-addon-symlinks.sh`) call `node scripts/bento-build.mjs objdir
---allow-legacy`: while the configured directory does not exist they accept a single
-legacy platform-named `engine/obj-*` build from an older checkout (or an existing
-directory named by `BENTO_OBJDIR`), print which one on stderr, and fail when several
-legacy directories exist. `sync-builtin-addon-symlinks.sh` also passes
-`--allow-missing`, so an import before any build still succeeds. That includes the
-import before the first build into a new `BENTO_OBJDIR` tree (for example
+if it does not exist. No tool picks another `engine/obj-*` directory in its place.
+The sync scripts (`sync-shell.sh`, `sync-builtin-addon-symlinks.sh`) call
+`node scripts/bento-build.mjs objdir --prefer-requested`: a `BENTO_OBJDIR` that the
+mozconfig does not name yet is used instead of failing, with a note on stderr.
+`sync-builtin-addon-symlinks.sh` also passes `--allow-missing`, so an import before
+any build still succeeds. That includes the import before the first build into a new
+`BENTO_OBJDIR` tree (for example
 `BENTO_OBJDIR=obj-bento-release bash scripts/build-release.sh`): the mozconfig still
 names the old tree until the build step regenerates it, so the sync notes the
 mismatch on stderr and skips, and the sync after mach links the new tree.
 `sync-shell.sh`, without `--allow-missing`, fails there instead.
 `package` and `updates-browser` read the target architecture from the object
 directory's `mozinfo.json` (`processor`), because `obj-bento` carries no target
-triple in its name. A checkout built before this change keeps its old directory
-untouched; the first build compiles from scratch into `obj-bento`, and the old
-directory can be deleted by hand.
+triple in its name.
 
 Default `dev-launch.sh` selection instead uses canonical build intent and
 `native-check`: `BENTO_OBJDIR` or `obj-bento`, with the current resolved build
@@ -648,9 +648,8 @@ mode. The executable and XUL use the same configured output location, including
 `build.macosBundleName`; the launcher consumes the verified executable directly
 and preserves its logical app-bundle path through owned build symlinks. Both
 outputs must resolve inside the object directory. Use the same mode and
-`BENTO_OBJDIR` as the full build. It does not silently
-launch a legacy object directory or trust a mutable `engine/mozconfig` to choose
-another output. Read-only `objdir` retains its existing behavior.
+`BENTO_OBJDIR` as the full build. It does not trust a mutable `engine/mozconfig`
+to choose another output.
 
 ## Native build freshness
 
@@ -691,12 +690,10 @@ receipt, mapped engine bytes, configured compiler/target evidence and actual XUL
 without running installers or compiler discovery.
 
 Import, `record`, `build:ui`, resource sync and app copies never issue or repair
-the receipt. API presence or a refreshed BuildID does not certify native code.
-An existing build made before this receipt was introduced needs one successful
-full build; there is no retroactive certification command. An explicit
-`BENTO_BIN` still launches the requested external binary and bypasses freshness
-selection, while granting no permission to share build outputs. Older checkouts
-whose tooling predates this guard do not enforce it.
+the receipt. API presence or a refreshed BuildID does not certify native code;
+there is no retroactive certification command. An explicit `BENTO_BIN` still
+launches the requested external binary and bypasses freshness selection, while
+granting no permission to share build outputs.
 
 This is a maintained-build freshness check, not comprehensive provenance for
 arbitrary ignored/manual engine edits, external files sourced by a custom
@@ -729,19 +726,16 @@ permission to write shared outputs through any build or sync command. An
 extension build may finish in its own checkout before the import preflight
 rejects foreign outputs.
 
-This prevents a deployment overwrite that can look like a source regression.
-In the 2026-10-31 incident, a feature checkout based on older source borrowed
-the primary checkout's `engine/` and `.bento/` through symlinks. Its import
-replaced the running app's footer CSS and Auto-button React root with older
-versions while the primary source and extension build stayed current; app
-resource links also pointed through the feature checkout. The earlier dev and
-local-Mux captures preceded that later import, so their separate native
-background-compositor finding remains valid. The isolation guard prevents
-cross-checkout writes through updated tooling. Older checkouts with unguarded
-scripts can still overwrite shared outputs; do not import or sync from them
-through borrowed `engine/` or `.bento/` links. The guard does not restore
-previously overwritten resources or change CSS painting. The shared native presentation and remaining
-synchronization validation are recorded in [theming.md](technical/theming.md#native-browser-background-paint-policy).
+This prevents a deployment overwrite that can look like a source regression: a
+checkout based on older source that borrows another checkout's `engine/` and
+`.bento/` through symlinks would replace the running app's resources with older
+versions while that checkout's source and extension build stay current. The
+guard prevents cross-checkout writes through current tooling only: a checkout
+whose scripts predate it can still overwrite shared outputs, so do not import or
+sync from one through borrowed `engine/` or `.bento/` links. The guard does not
+restore previously overwritten resources or change CSS painting.
+The shared native presentation and remaining synchronization validation are
+recorded in [theming.md](technical/theming.md#native-browser-background-paint-policy).
 
 ## Import cost and mtimes
 
@@ -836,10 +830,8 @@ synchronization validation are recorded in [theming.md](technical/theming.md#nat
 - **Regenerated files in verification.** `engine/mozconfig` and the two version
   files are rewritten from `bento.json` and `configs/` by every build, in
   whichever mode that build uses. Recorded-state verification therefore
-  accepts freshly generated content (any build mode, any `obj-*` name, with or
-  without the object directory line, the format written before the dev/release
-  split and the updater switch, or the legacy format) or the exact bytes
-  recorded at the last import, which is what the file still holds when
+  accepts freshly generated content (any build mode, any `obj-*` name) or the
+  exact bytes recorded at the last import, which is what the file still holds when
   `configs/` or `bento.json` changed and the build has not regenerated it yet.
   Any other content, such as a hand edit, still fails. `engine/mozconfig` is
   validated whenever it exists, even though Firefox ignores it in Git and an
@@ -850,8 +842,8 @@ synchronization validation are recorded in [theming.md](technical/theming.md#nat
 
 ### Finder metadata in engine verification
 
-Engine-state verification and `record` ignore any path named `.DS_Store`, at any
-depth, whether Git reports it, `.bento/engine-state.json` lists it, or both. Firefox's
+Engine-state verification and `record` ignore any path named `.DS_Store` that Git
+reports, at any depth, so `record` never lists one. Firefox's
 `.gitignore` ignores `.DS_Store` but re-includes `third_party/rust/**/.*`, so a Finder
 window opened under `engine/third_party/rust/` makes Git report an untracked one. When
 `verify` fails it keeps the first line `engine contains changes outside the
@@ -860,14 +852,11 @@ and then `and N more`.
 
 Pitfalls:
 
-- Ignore the file where the dirty paths are gathered (`engineStatus`) and where the
-  snapshot is read, not only in the violation check. `record`, the last import step and the
-  one the failure trap runs, fails with `cannot record unrecognized engine changes` for any
-  dirty path outside the owned prefixes, so a `verify`-only exemption moves the failure to
-  the end of the import, after the engine was reset and patched.
-- Ignoring recorded entries matters as much as ignoring dirty ones: a `.DS_Store` an older
-  import recorded would otherwise fail as a recorded path that no longer exists once it is
-  deleted, or as a hash change once Finder rewrites it.
+- Ignore the file where the dirty paths are gathered (`engineStatus`) and where `record`
+  collects its paths, not only in the violation check. `record`, the last import step and
+  the one the failure trap runs, fails with `cannot record unrecognized engine changes` for
+  any dirty path outside the owned prefixes, so a `verify`-only exemption moves the failure
+  to the end of the import, after the engine was reset and patched.
 - Match the exact name only. Other dotfiles and `._*` files are still engine changes.
   `git status --porcelain` quotes a path that contains a space, so the match allows a
   closing quote after the name.
@@ -875,7 +864,7 @@ Pitfalls:
 ## Reproducible release dependencies
 
 `pnpm-lock.yaml` is the only lockfile, for developer, CI, and release installs.
-It consumes the exact published npm package `@muxui/react@0.1.0-rc.6` and records
+It consumes the exact published npm package `@muxui/react@0.1.0-rc.7` and records
 its registry integrity. The package exposes public `./themes`, `./themes.css` and
 `./themes-apca.css` entries alongside the root React renderer; consumers use those exports rather
 than generated-file paths. Bento has no committed Mux tarball or local
@@ -1380,8 +1369,8 @@ change.
 generated theme files, so none of them needs a separate step.
 
 - **Theme sheets.** `pnpm run theme:sync` ([`scripts/sync-theme-presets.mjs`](../scripts/sync-theme-presets.mjs))
-  writes `extensions/bento-shell/src/theme/presets/index.{css,ts}` (Default, the
-  legacy token bridge, and the registry) and one tracked sheet per other theme in
+  writes `extensions/bento-shell/src/theme/presets/index.{css,ts}` (Default and
+  the registry) and one tracked sheet per other theme in
   `extensions/bento-shell/public/themes/<id>.css`. Vite copies `public/` into
   `dist/`, so every shell page can link `./themes/<id>.css`. `theme:sync` removes sheets for themes that no longer
   exist; commit the result. [`scripts/generate-chrome-tokens.mjs`](../scripts/generate-chrome-tokens.mjs)

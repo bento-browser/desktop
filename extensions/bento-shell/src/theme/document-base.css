@@ -24,7 +24,7 @@ body {
   margin: 0;
   min-height: 100%;
   background: var(--bento-brand-bg);
-  color: var(--neutral-90);
+  color: var(--muxui-semantic-color-neutral-90);
   font-family: var(--bento-font-system);
 }
 
@@ -108,6 +108,7 @@ body {
       --bento-corner-fill var(--muxui-semantic-motion-state-transition) var(--bento-mode-fade-delay),
       --bento-private-band-fill var(--muxui-semantic-motion-state-transition) var(--bento-mode-fade-delay),
       --bento-search-result-actions-bg var(--muxui-semantic-motion-state-transition) var(--bento-mode-fade-delay),
+      --bento-row-hover-fill var(--muxui-semantic-motion-state-transition) var(--bento-mode-fade-delay),
       --bento-switch-hover-tint var(--muxui-semantic-motion-state-transition) var(--bento-mode-fade-delay),
       --bento-placeholder-fg var(--muxui-semantic-motion-state-transition) var(--bento-mode-fade-delay),
       --bento-card-tint var(--muxui-semantic-motion-state-transition) var(--bento-mode-fade-delay) !important;
@@ -130,6 +131,7 @@ body {
       --bento-corner-fill var(--muxui-semantic-motion-state-transition) var(--bento-mode-fade-delay),
       --bento-private-band-fill var(--muxui-semantic-motion-state-transition) var(--bento-mode-fade-delay),
       --bento-search-result-actions-bg var(--muxui-semantic-motion-state-transition) var(--bento-mode-fade-delay),
+      --bento-row-hover-fill var(--muxui-semantic-motion-state-transition) var(--bento-mode-fade-delay),
       --bento-switch-hover-tint var(--muxui-semantic-motion-state-transition) var(--bento-mode-fade-delay),
       --bento-placeholder-fg var(--muxui-semantic-motion-state-transition) var(--bento-mode-fade-delay),
       --bento-card-tint var(--muxui-semantic-motion-state-transition) var(--bento-mode-fade-delay);
@@ -150,6 +152,7 @@ body {
       --bento-corner-fill calc(var(--muxui-semantic-motion-state-transition-duration) * 0) var(--muxui-semantic-motion-state-transition-easing) calc(var(--muxui-semantic-motion-state-transition-duration) * 0),
       --bento-private-band-fill calc(var(--muxui-semantic-motion-state-transition-duration) * 0) var(--muxui-semantic-motion-state-transition-easing) calc(var(--muxui-semantic-motion-state-transition-duration) * 0),
       --bento-search-result-actions-bg calc(var(--muxui-semantic-motion-state-transition-duration) * 0) var(--muxui-semantic-motion-state-transition-easing) calc(var(--muxui-semantic-motion-state-transition-duration) * 0),
+      --bento-row-hover-fill calc(var(--muxui-semantic-motion-state-transition-duration) * 0) var(--muxui-semantic-motion-state-transition-easing) calc(var(--muxui-semantic-motion-state-transition-duration) * 0),
       --bento-switch-hover-tint calc(var(--muxui-semantic-motion-state-transition-duration) * 0) var(--muxui-semantic-motion-state-transition-easing) calc(var(--muxui-semantic-motion-state-transition-duration) * 0),
       --bento-placeholder-fg calc(var(--muxui-semantic-motion-state-transition-duration) * 0) var(--muxui-semantic-motion-state-transition-easing) calc(var(--muxui-semantic-motion-state-transition-duration) * 0),
       --bento-card-tint calc(var(--muxui-semantic-motion-state-transition-duration) * 0) var(--muxui-semantic-motion-state-transition-easing) calc(var(--muxui-semantic-motion-state-transition-duration) * 0),
@@ -173,6 +176,11 @@ body {
   [data-bento-mode-fade] .muxui-command-palette__backdrop.bento-address-bar__backdrop .muxui-command-palette__popup:has(.bento-address-bar__popup) {
     transition:
       opacity var(--muxui-semantic-motion-modal-transition),
+      var(--bento-mode-fade-colours) !important;
+  }
+
+  [data-bento-mode-fade] .muxui-command-palette__backdrop.bento-address-bar__backdrop .muxui-command-palette__popup:has(.bento-address-bar__popup--instant) {
+    transition:
       var(--bento-mode-fade-colours) !important;
   }
 
@@ -208,19 +216,13 @@ body {
 
   /* extensions/bento-shell/src/components/BookmarksView/BookmarksView.css */
 
-  [data-bento-mode-fade] .bento-bookmarks__more {
+  [data-bento-mode-fade] .bento-bookmarks__chevron {
     transition:
-      opacity var(--muxui-semantic-motion-state-transition),
+      transform var(--muxui-semantic-motion-state-transition),
       var(--bento-mode-fade-colours) !important;
   }
 
-  [data-bento-mode-fade] .bento-bookmarks__add-item.muxui-button {
-    transition:
-      opacity var(--muxui-semantic-motion-state-transition),
-      var(--bento-mode-fade-colours) !important;
-  }
-
-  [data-bento-mode-fade] .bento-bookmarks__row-actions {
+  [data-bento-mode-fade] .bento-bookmarks__tab-action {
     transition:
       opacity var(--muxui-semantic-motion-state-transition),
       var(--bento-mode-fade-colours) !important;
@@ -229,6 +231,28 @@ body {
   [data-bento-mode-fade] [data-bm-flipping] {
     transition:
       transform var(--muxui-semantic-motion-reveal-transition),
+      var(--bento-mode-fade-colours) !important;
+  }
+
+  /* extensions/bento-shell/src/components/DuplicatesView/DuplicatesView.css */
+
+  [data-bento-mode-fade] .muxui-button.bento-duplicates__back {
+    transition:
+      var(--bento-mode-fade-colours) !important;
+  }
+
+  [data-bento-mode-fade] .muxui-button.bento-duplicates__scope-option {
+    transition:
+      var(--bento-mode-fade-colours) !important;
+  }
+
+  [data-bento-mode-fade] .muxui-button.bento-duplicates__row {
+    transition:
+      var(--bento-mode-fade-colours) !important;
+  }
+
+  [data-bento-mode-fade] .muxui-button.bento-duplicates__close {
+    transition:
       var(--bento-mode-fade-colours) !important;
   }
 
@@ -307,17 +331,9 @@ body {
       var(--bento-mode-fade-colours) !important;
   }
 
-  [data-bento-mode-fade] .bento-tab-list__hover-highlight,
   [data-bento-mode-fade] .bento-tab-list__action-highlight {
     transition:
       opacity var(--muxui-semantic-motion-state-transition),
-      var(--bento-mode-fade-colours) !important;
-  }
-
-  [data-bento-mode-fade] .bento-tab-list__hover-highlight[data-visible] {
-    transition:
-      opacity var(--muxui-semantic-motion-state-transition),
-      transform var(--muxui-semantic-motion-state-transition),
       var(--bento-mode-fade-colours) !important;
   }
 
@@ -444,22 +460,8 @@ body {
       var(--bento-mode-fade-colours) !important;
   }
 
-  [data-bento-mode-fade] .bento-tab-row > .muxui-text {
+  [data-bento-mode-fade] .bento-tab-row .muxui-icon-button {
     transition:
-      mask-image calc(var(--muxui-semantic-motion-state-transition-duration) * 0) var(--muxui-semantic-motion-state-transition-easing) var(--muxui-semantic-motion-state-transition-duration) allow-discrete,
-      var(--bento-mode-fade-colours) !important;
-  }
-
-  [data-bento-mode-fade] .bento-tab-row__actions {
-    transition:
-      opacity var(--muxui-semantic-motion-state-transition),
-      var(--bento-mode-fade-colours) !important;
-  }
-
-  [data-bento-mode-fade] .bento-tab-row:hover > .muxui-text,
-  [data-bento-mode-fade] .bento-tab-row--active > .muxui-text {
-    transition:
-      mask-image calc(var(--muxui-semantic-motion-state-transition-duration) * 0) var(--muxui-semantic-motion-state-transition-easing) calc(var(--muxui-semantic-motion-state-transition-duration) * 0) allow-discrete,
       var(--bento-mode-fade-colours) !important;
   }
 

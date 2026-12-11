@@ -196,7 +196,7 @@ describe('workspace backup import/export', () => {
         {
           id: 'source-workspace',
           name: 'Imported',
-          themeId: 'teal',
+          themeId: 'monochrome-teal',
           createdAt: 123,
           tabs: [],
           panels: [
@@ -227,7 +227,7 @@ describe('workspace backup import/export', () => {
     });
     expect(setMainWidth).toHaveBeenCalledWith('imported-workspace', 720);
     expect(ctx.workspaces.create).toHaveBeenCalledWith(
-      { name: 'Imported', themeId: 'teal', icon: undefined },
+      { name: 'Imported', themeId: 'monochrome-teal', icon: undefined },
       null,
       { activate: false, id: undefined },
     );
@@ -328,7 +328,7 @@ describe('workspace backup import/export', () => {
         {
           id: 'source-workspace',
           name: 'Workspace 1',
-          themeId: 'teal',
+          themeId: 'monochrome-teal',
           createdAt: 123,
           tabs: [
             {
@@ -352,7 +352,7 @@ describe('workspace backup import/export', () => {
     );
 
     expect(createWorkspace).toHaveBeenCalledWith(
-      { name: 'Workspace 1', themeId: 'teal', icon: undefined },
+      { name: 'Workspace 1', themeId: 'monochrome-teal', icon: undefined },
       null,
       { activate: false, id: undefined },
     );
@@ -652,44 +652,19 @@ describe('workspace backup import/export', () => {
         ],
       }),
     ).toBeNull();
+    const workspace = valid.workspaces[0]!;
+    expect(
+      validateExportSchema({ ...valid, workspaces: [{ ...workspace, panelLayout: undefined }] }),
+    ).toBeNull();
+    expect(
+      validateExportSchema({
+        ...valid,
+        workspaces: [{ ...workspace, panels: [{ url: 'https://panel.example.test/' }] }],
+      }),
+    ).toBeNull();
     expect(validateExportSchema({ ...valid, settings: { autoBackupMaxCount: 1000 } })).toBeNull();
     expect(validateExportSchema({ ...valid, settings: { unexpected: true } })).toBeNull();
   });
-
-  it('still accepts a backup that carries the retired default workspace name, and drops it', () => {
-    const backup = {
-      schemaVersion: 2,
-      bentoVersion: '0.0.0',
-      exportedAt: 1,
-      workspaces: [],
-      settings: { autoBackupMaxCount: 5, defaultWorkspaceName: 'Work' },
-      savedPanels: [],
-    };
-
-    const validated = validateExportSchema(backup);
-
-    expect(validated).not.toBeNull();
-    expect(validated?.settings).toEqual({ autoBackupMaxCount: 5 });
-    // The caller's object is left as it was.
-    expect(backup.settings).toEqual({ autoBackupMaxCount: 5, defaultWorkspaceName: 'Work' });
-  });
-
-  it.each([1, 2])(
-    'still accepts a schema %i backup that carries the retired palette switch, and drops it',
-    (schemaVersion) => {
-      const validated = validateExportSchema({
-        schemaVersion,
-        bentoVersion: '0.0.0',
-        exportedAt: 1,
-        workspaces: [],
-        settings: { commandPaletteEnabled: false, tabSleepEnabled: false, autoBackupMaxCount: 5 },
-        savedPanels: [],
-      });
-
-      expect(validated).not.toBeNull();
-      expect(validated?.settings).toEqual({ tabSleepEnabled: false, autoBackupMaxCount: 5 });
-    },
-  );
 
   it('accepts tab URLs up to the Firefox standard-URL length', () => {
     const backupWithTabUrl = (url: string): BentoExportSchema => ({
@@ -703,6 +678,7 @@ describe('workspace backup import/export', () => {
           createdAt: 1,
           tabs: [{ url, title: 'Long', pinned: false }],
           panels: [],
+          panelLayout: { root: [] },
           pinnedPanels: [],
         },
       ],

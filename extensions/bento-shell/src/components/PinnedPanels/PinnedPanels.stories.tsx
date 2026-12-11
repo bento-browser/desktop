@@ -23,7 +23,7 @@ function SidebarFrame({
       style={{
         width: collapsed ? COLLAPSED_SIDEBAR_WIDTH : 300,
         backgroundColor: 'var(--bento-brand-bg)',
-        padding: collapsed ? 0 : 'var(--space-xs)',
+        padding: collapsed ? 0 : 'var(--muxui-reference-dimension-space-xs)',
       }}
     >
       {children}

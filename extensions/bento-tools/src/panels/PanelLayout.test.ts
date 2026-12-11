@@ -9,9 +9,9 @@ import {
   getRootNodeIds,
   getVisiblePanelIds,
   findOrphanedDevtoolsLinks,
-  migrateLegacyEntriesToPersistence,
   movePanel,
   normalizeDevtoolsAdjacency,
+  panelKeysForLayout,
   removePanel,
   removePersistedPanel,
   removeVerticalGroup,
@@ -20,6 +20,7 @@ import {
   splitBottomPanel,
   splitTopPanel,
   subdividePanel,
+  toPersistenceLayout,
   type PanelPersistenceWorkspaceLayout,
 } from './PanelLayout';
 
@@ -195,6 +196,93 @@ describe('PanelLayout', () => {
     expect(removePersistedPanel(layout, 'missing')).toEqual(layout);
   });
 
+  it('hands an unfilled chooser to the panel left on top when its owner closes', () => {
+    const subdivideAndSplitTop = () => {
+      const layout = emptyLayout();
+      addPanel(layout, 50);
+      subdividePanel(layout, 50, { groupId: 'v50', chooserId: 'c50' });
+      splitTopPanel(layout, 50, 51, { horizontalGroupId: 'h50' });
+      return layout;
+    };
+
+    const ownerClosed = subdivideAndSplitTop();
+    expect(removePanel(ownerClosed, 50)).toBe(true);
+    expect(ownerClosed.root).toEqual([
+      {
+        kind: 'group',
+        axis: 'vertical',
+        id: 'v50',
+        ratio: 0.5,
+        children: [
+          { kind: 'panel', tabId: 51 },
+          { kind: 'chooser', id: 'c50', ownerTabId: 51 },
+        ],
+      },
+    ]);
+    expect(getPanelLayoutStatus(ownerClosed, 51)).toBe('chooser-owner');
+    expect(toPersistenceLayout(ownerClosed, panelKeysForLayout(ownerClosed)).root).toEqual([
+      {
+        kind: 'group',
+        axis: 'vertical',
+        id: 'v50',
+        ratio: 0.5,
+        children: [
+          { kind: 'panel', panelKey: 'panel-0' },
+          { kind: 'chooser', id: 'c50', ownerPanelKey: 'panel-0' },
+        ],
+      },
+    ]);
+
+    // Closing the other top panel leaves the owner as it was.
+    const otherClosed = subdivideAndSplitTop();
+    expect(removePanel(otherClosed, 51)).toBe(true);
+    expect(otherClosed.root[0]).toMatchObject({
+      children: [
+        { kind: 'panel', tabId: 50 },
+        { kind: 'chooser', id: 'c50', ownerTabId: 50 },
+      ],
+    });
+  });
+
+  it('hands a persisted unfilled chooser to the panel left on top when its owner is dropped', () => {
+    const layout: PanelPersistenceWorkspaceLayout = {
+      root: [
+        {
+          kind: 'group',
+          axis: 'vertical',
+          id: 'v',
+          ratio: 0.5,
+          children: [
+            {
+              kind: 'group',
+              axis: 'horizontal',
+              id: 'h',
+              ratio: 0.5,
+              children: [
+                { kind: 'panel', panelKey: 'panel-0' },
+                { kind: 'panel', panelKey: 'panel-1' },
+              ],
+            },
+            { kind: 'chooser', id: 'c', ownerPanelKey: 'panel-0' },
+          ],
+        },
+      ],
+    };
+
+    expect(removePersistedPanel(layout, 'panel-0').root).toEqual([
+      {
+        kind: 'group',
+        axis: 'vertical',
+        id: 'v',
+        ratio: 0.5,
+        children: [
+          { kind: 'panel', panelKey: 'panel-1' },
+          { kind: 'chooser', id: 'c', ownerPanelKey: 'panel-1' },
+        ],
+      },
+    ]);
+  });
+
   it('rejects malformed root reorder payloads', () => {
     const layout = emptyLayout();
     addPanel(layout, 60);
@@ -318,37 +406,6 @@ describe('PanelLayout', () => {
       ),
     ).toBe(false);
     expect(getVisiblePanelIds(layout)).toEqual([150, 151, 152, 160]);
-  });
-
-  it('migrates legacy duplicate URLs and top-closed subdivisions', () => {
-    const migrated = migrateLegacyEntriesToPersistence(
-      [
-        { url: 'https://example.test/a', widthPx: 500 },
-        {
-          url: 'https://example.test/a',
-          widthPx: 600,
-          subdivision: {
-            mode: 'dual',
-            topHeightFraction: 0,
-            subPanelUrls: ['https://example.test/b', 'https://example.test/b'],
-            splitRatio: 0.4,
-          },
-        },
-      ],
-      'ws',
-    );
-
-    expect(migrated.entries.map((entry) => entry.url)).toEqual([
-      'https://example.test/a',
-      'https://example.test/b',
-      'https://example.test/b',
-    ]);
-    expect(new Set(migrated.entries.map((entry) => entry.panelKey)).size).toBe(3);
-    expect(migrated.layout.root).toEqual([
-      { kind: 'panel', panelKey: 'ws-panel-0' },
-      { kind: 'panel', panelKey: 'ws-panel-1' },
-      { kind: 'panel', panelKey: 'ws-panel-2' },
-    ]);
   });
 
   it('normalizes devtools panels next to their caller root', () => {

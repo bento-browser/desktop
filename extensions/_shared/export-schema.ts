@@ -9,13 +9,16 @@ import type {
 } from './protocol';
 import { isUiScale } from './ui-scale';
 
-const MAX_WORKSPACES = 256;
-const MAX_TABS_TOTAL = 20_000;
-const MAX_TABS_PER_WORKSPACE = 5_000;
-const MAX_PANELS_PER_WORKSPACE = 512;
-const MAX_PINNED_PANELS_PER_WORKSPACE = 512;
-const MAX_SAVED_PANELS = 10_000;
+export const MAX_WORKSPACES = 256;
+export const MAX_TABS_TOTAL = 20_000;
+export const MAX_TABS_PER_WORKSPACE = 5_000;
+export const MAX_PANELS_PER_WORKSPACE = 512;
+export const MAX_PINNED_PANELS_PER_WORKSPACE = 512;
+export const MAX_SAVED_PANELS = 10_000;
 const MAX_LAYOUT_ROOTS = 512;
+/** Upper bound of a panel, pin or main content width in CSS pixels; the lower bound is 1. */
+export const MAX_WIDTH_PX = 10_000;
+export const MAX_STRIP_SCROLL_PX = 1_000_000;
 const MAX_CUSTOM_PANEL_SIZES = 64;
 export const MAX_ID_LENGTH = 256;
 export const MAX_NAME_LENGTH = 1_024;
@@ -47,7 +50,7 @@ export function isInteger(value: unknown, min: number, max: number): value is nu
   return Number.isInteger(value) && isFiniteNumber(value, min, max);
 }
 
-function isSafeUrl(value: unknown): value is string {
+export function isSafeUrl(value: unknown): value is string {
   if (!isBoundedString(value, MAX_URL_LENGTH, false)) return false;
   try {
     return ALLOWED_URL_SCHEMES.has(new URL(value).protocol);
@@ -61,7 +64,7 @@ function isOptionalBoundedString(value: unknown, maxLength: number): boolean {
 }
 
 function isPanelWidth(value: unknown): boolean {
-  return value === undefined || isFiniteNumber(value, 1, 10_000);
+  return value === undefined || isFiniteNumber(value, 1, MAX_WIDTH_PX);
 }
 
 function isRatio(value: unknown): value is number {
@@ -173,16 +176,6 @@ const ALL_SETTING_KEYS = new Set<keyof BentoSettings>([
   'defaultSearchEngine',
 ]);
 
-/** Settings that no longer exist. A stored profile or a backup file written by an older Bento
- * may still carry them: they are dropped, not rejected, so the rest still loads. */
-const RETIRED_SETTING_KEYS: readonly string[] = ['defaultWorkspaceName', 'commandPaletteEnabled'];
-
-/** `settings` without the retired keys (the same object when it has none). */
-export function dropRetiredSettings<T extends object>(settings: T): T {
-  const kept = Object.entries(settings).filter(([key]) => !RETIRED_SETTING_KEYS.includes(key));
-  return kept.length === Object.keys(settings).length ? settings : (Object.fromEntries(kept) as T);
-}
-
 export function isValidBentoSettingsPatch(value: unknown): value is Partial<BentoSettings> {
   if (!isRecord(value)) return false;
   for (const [rawKey, settingValue] of Object.entries(value)) {
@@ -240,23 +233,9 @@ export function isValidBentoSettingsPatch(value: unknown): value is Partial<Bent
   return true;
 }
 
-function isLegacySubdivision(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  if (value.mode !== 'single' && value.mode !== 'dual') return false;
-  if (!isRatio(value.topHeightFraction)) return false;
-  if (
-    !Array.isArray(value.subPanelUrls) ||
-    value.subPanelUrls.length > MAX_PANELS_PER_WORKSPACE ||
-    !value.subPanelUrls.every(isSafeUrl)
-  ) {
-    return false;
-  }
-  return value.splitRatio === undefined || isRatio(value.splitRatio);
-}
-
 export function validateExportSchema(raw: unknown): BentoExportSchema | null {
   if (!isRecord(raw)) return null;
-  if (raw.schemaVersion !== 1 && raw.schemaVersion !== 2) return null;
+  if (raw.schemaVersion !== 2) return null;
   if (!isBoundedString(raw.bentoVersion, MAX_VERSION_LENGTH, false)) return null;
   if (!isFiniteNumber(raw.exportedAt, 0, Number.MAX_SAFE_INTEGER)) return null;
   if (!Array.isArray(raw.workspaces) || raw.workspaces.length > MAX_WORKSPACES) return null;
@@ -288,26 +267,28 @@ export function validateExportSchema(raw: unknown): BentoExportSchema | null {
     }
     const panelKeys = new Set<string>();
     for (const panel of workspace.panels) {
-      if (!isRecord(panel) || !isSafeUrl(panel.url) || !isPanelWidth(panel.widthPx)) return null;
-      if (panel.panelKey !== undefined) {
-        if (!isBoundedString(panel.panelKey, MAX_ID_LENGTH, false)) return null;
-        if (panelKeys.has(panel.panelKey)) return null;
-        panelKeys.add(panel.panelKey);
-      }
-      if (panel.subdivision !== undefined && !isLegacySubdivision(panel.subdivision)) return null;
+      if (!isRecord(panel) || !isPanelWidth(panel.widthPx)) return null;
+      // Exactly one of a page URL and the empty-panel marker.
+      const isEmptyPanel = panel.empty === true && panel.url === undefined;
+      if (!isEmptyPanel && (panel.empty !== undefined || !isSafeUrl(panel.url))) return null;
+      if (!isBoundedString(panel.panelKey, MAX_ID_LENGTH, false)) return null;
+      if (panelKeys.has(panel.panelKey)) return null;
+      panelKeys.add(panel.panelKey);
     }
 
-    if (workspace.mainWidthPx !== undefined) {
-      if (raw.schemaVersion !== 2 || !isFiniteNumber(workspace.mainWidthPx, 1, 10_000)) return null;
+    if (
+      workspace.mainWidthPx !== undefined &&
+      !isFiniteNumber(workspace.mainWidthPx, 1, MAX_WIDTH_PX)
+    ) {
+      return null;
     }
-    if (workspace.stripScrollLeft !== undefined) {
-      if (raw.schemaVersion !== 2 || !isFiniteNumber(workspace.stripScrollLeft, 0, 1_000_000)) {
-        return null;
-      }
+    if (
+      workspace.stripScrollLeft !== undefined &&
+      !isFiniteNumber(workspace.stripScrollLeft, 0, MAX_STRIP_SCROLL_PX)
+    ) {
+      return null;
     }
-    if (workspace.panelLayout !== undefined) {
-      if (raw.schemaVersion !== 2 || !isPanelLayout(workspace.panelLayout, panelKeys)) return null;
-    }
+    if (!isPanelLayout(workspace.panelLayout, panelKeys)) return null;
 
     if (
       !Array.isArray(workspace.pinnedPanels) ||
@@ -320,8 +301,7 @@ export function validateExportSchema(raw: unknown): BentoExportSchema | null {
       if (pinned.url !== undefined && !isSafeUrl(pinned.url)) return null;
       if (
         pinned.panelKey !== undefined &&
-        (!isBoundedString(pinned.panelKey, MAX_ID_LENGTH, false) ||
-          (raw.schemaVersion === 2 && !panelKeys.has(pinned.panelKey)))
+        (!isBoundedString(pinned.panelKey, MAX_ID_LENGTH, false) || !panelKeys.has(pinned.panelKey))
       ) {
         return null;
       }
@@ -331,8 +311,7 @@ export function validateExportSchema(raw: unknown): BentoExportSchema | null {
     }
   }
 
-  const settings = isRecord(raw.settings) ? dropRetiredSettings(raw.settings) : raw.settings;
-  if (settings !== undefined && !isValidBentoSettingsPatch(settings)) return null;
+  if (raw.settings !== undefined && !isValidBentoSettingsPatch(raw.settings)) return null;
   if (!Array.isArray(raw.savedPanels) || raw.savedPanels.length > MAX_SAVED_PANELS) return null;
   for (const savedPanel of raw.savedPanels) {
     if (!isRecord(savedPanel)) return null;
@@ -340,5 +319,5 @@ export function validateExportSchema(raw: unknown): BentoExportSchema | null {
     if (!isSafeUrl(savedPanel.url)) return null;
   }
 
-  return (settings === raw.settings ? raw : { ...raw, settings }) as unknown as BentoExportSchema;
+  return raw as unknown as BentoExportSchema;
 }

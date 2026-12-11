@@ -7,7 +7,6 @@ export const TAB_STATES = {
   'certificate-warning': { label: 'Certificate warning', tinted: true },
   blocked: { label: 'Blocked', tinted: true },
   crashed: { label: 'Crashed', tinted: true },
-  sleeping: { label: 'Sleeping', tinted: false },
   'internal-settings': { label: 'Internal settings', tinted: true },
 } as const;
 
@@ -23,14 +22,16 @@ const INTERNAL_SETTINGS_PAGES = new Set(['config', 'preferences']);
  * `pageError` comes from the document the browser shows, read by bento-tools. Neither the favicon
  * nor the URL can stand in for it: a website can declare any `chrome://global/skin/` favicon, and
  * an error page keeps the failed address as its URL. A loading tab is null so the native loading
- * cue stays; a crash outranks it because the tab is no longer loading anything.
+ * cue stays; a crash outranks it because the tab is no longer loading anything. A discarded
+ * (sleeping) tab outranks the page-specific states and shows its favicon, or the default icon
+ * without one; TabRow.css dims and grays either.
  */
 export function tabStateOf(
   tab: Pick<TabSnapshot, 'url' | 'loading' | 'discarded' | 'favIconUrl' | 'pageError'>,
 ): TabState | null {
   if (tab.pageError === 'crashed') return 'crashed';
   if (tab.loading) return null;
-  if (tab.discarded) return 'sleeping';
+  if (tab.discarded) return tab.favIconUrl ? null : 'default';
   if (tab.pageError) return tab.pageError;
   const url = parseUrl(tab.url);
   if (url?.protocol === 'about:' && INTERNAL_SETTINGS_PAGES.has(url.pathname.toLowerCase())) {

@@ -78,7 +78,7 @@ describe('BackupStore privacy safety', () => {
     expect(JSON.stringify(snapshot)).not.toContain('private.example');
   });
 
-  it('exports the Bookmarks manager setting only when it is Off', async () => {
+  it('exports the Bookmarks manager setting only when it is On', async () => {
     const collect = (settings: typeof DEFAULT_SETTINGS) =>
       new BackupStore({
         workspaces: { snapshot: () => ({ workspaces: [] }) },
@@ -88,41 +88,8 @@ describe('BackupStore privacy safety', () => {
       } as unknown as BackupContext).collectSnapshot();
 
     await expect(collect(DEFAULT_SETTINGS)).resolves.toMatchObject({ settings: undefined });
-    await expect(collect({ ...DEFAULT_SETTINGS, bookmarksEnabled: false })).resolves.toMatchObject({
-      settings: { bookmarksEnabled: false },
+    await expect(collect({ ...DEFAULT_SETTINGS, bookmarksEnabled: true })).resolves.toMatchObject({
+      settings: { bookmarksEnabled: true },
     });
-  });
-
-  it('marks untagged version-one backups as legacy unknown', async () => {
-    vi.stubGlobal('browser', {
-      storage: {
-        local: {
-          get: vi.fn(async () => ({
-            'bento.backups': {
-              version: 1,
-              entries: [
-                {
-                  id: 'legacy',
-                  createdAt: 1,
-                  data: { schemaVersion: 2, bentoVersion: '0', exportedAt: 1, workspaces: [] },
-                },
-                {
-                  id: 'safe',
-                  createdAt: 2,
-                  privacySafety: 'private-filtered-v1',
-                  data: { schemaVersion: 2, bentoVersion: '0', exportedAt: 2, workspaces: [] },
-                },
-              ],
-            },
-          })),
-        },
-      },
-    });
-
-    const store = new BackupStore({} as BackupContext);
-    await expect(store.listBackups()).resolves.toMatchObject([
-      { id: 'legacy', privacySafety: 'legacy-unknown' },
-      { id: 'safe', privacySafety: 'private-filtered-v1' },
-    ]);
   });
 });

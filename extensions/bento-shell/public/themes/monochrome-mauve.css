@@ -365,7 +365,11 @@
       var(--muxui-semantic-color-neutral-10) 85%,
       #000000
     );
-    --muxui-component-tabs-tab-foreground: #daa5b2;
+    --muxui-component-tabs-tab-foreground: color-mix(
+      in srgb,
+      var(--muxui-semantic-color-neutral-70) 50%,
+      var(--muxui-semantic-color-neutral-80)
+    );
     --muxui-component-tabs-vertical-list-border: #472932;
     --muxui-component-taggroup-brand-dot: #daa5b2;
     --muxui-component-taggroup-brand-foreground: #f4dae0;
@@ -383,7 +387,11 @@
       #00000000
     );
     --muxui-component-taggroup-label: #f0d0d7;
-    --muxui-component-taggroup-neutral-dot: #daa5b2;
+    --muxui-component-taggroup-neutral-dot: color-mix(
+      in srgb,
+      var(--muxui-semantic-color-neutral-70) 50%,
+      var(--muxui-semantic-color-neutral-80)
+    );
     --muxui-component-taggroup-neutral-selected-background: #f4dae0;
     --muxui-component-taggroup-neutral-selected-foreground: color-mix(
       in srgb,
@@ -633,10 +641,18 @@
     --muxui-semantic-content-default: #f4dae0;
     --muxui-semantic-content-faint: #b77788;
     --muxui-semantic-content-inverse: #fbf1f3;
-    --muxui-semantic-content-link: #e8c1ca;
+    --muxui-semantic-content-link: color-mix(
+      in srgb,
+      var(--muxui-semantic-color-color-70) 50%,
+      var(--muxui-semantic-color-color-80)
+    );
     --muxui-semantic-content-link-hover: #fdf9fa;
     --muxui-semantic-content-link-pressed: #fbf1f3;
-    --muxui-semantic-content-muted: #daa5b2;
+    --muxui-semantic-content-muted: color-mix(
+      in srgb,
+      var(--muxui-semantic-color-neutral-70) 50%,
+      var(--muxui-semantic-color-neutral-80)
+    );
     --muxui-semantic-content-on-solid: color-mix(
       in srgb,
       var(--muxui-semantic-color-neutral-10) 85%,
@@ -657,8 +673,16 @@
     );
     --muxui-semantic-field-border: #5b333d;
     --muxui-semantic-field-content: #f4dae0;
-    --muxui-semantic-field-description: #daa5b2;
-    --muxui-semantic-field-label: #daa5b2;
+    --muxui-semantic-field-description: color-mix(
+      in srgb,
+      var(--muxui-semantic-color-neutral-70) 50%,
+      var(--muxui-semantic-color-neutral-80)
+    );
+    --muxui-semantic-field-label: color-mix(
+      in srgb,
+      var(--muxui-semantic-color-neutral-70) 50%,
+      var(--muxui-semantic-color-neutral-80)
+    );
     --muxui-semantic-field-placeholder: #9b5267;
     --muxui-semantic-focus-inner: #fbf1f3;
     --muxui-semantic-focus-neutral-glow: #b77788;

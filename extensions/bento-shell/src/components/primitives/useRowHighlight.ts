@@ -9,9 +9,10 @@
 // The hook measures: it reads Mux's `data-muxui-state-focused` from the DOM (a number
 // editor follows `data-muxui-state-current` instead) and writes the row's box into
 // custom properties on the list. It also keeps a list that appears under a stationary pointer
-// from taking the hover, and hands hover back at the first real movement (see `follow`).
+// from taking the hover, and hands hover back at the first real movement (see `follow`); a
+// list whose rows change in place can close that gate again (`rearmOn`).
 
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { createPointerTracker, type PointerTracker } from './pointerGate';
 import './RowHighlight.css';
 
@@ -67,9 +68,16 @@ function trackerFor(doc: Document): PointerTracker {
   return tracker;
 }
 
-function follow(list: HTMLElement, selector: string): () => void {
+interface Following {
+  stop(): void;
+  /** Closes the hover gate again, as if the list had just appeared. */
+  rearm(): void;
+}
+
+function follow(list: HTMLElement, selector: string): Following {
   let moving = false;
-  const gate = trackerFor(list.ownerDocument).gate();
+  const tracker = trackerFor(list.ownerDocument);
+  let gate = tracker.gate();
 
   const place = () => {
     const row = list.querySelector<HTMLElement>(selector);
@@ -96,7 +104,8 @@ function follow(list: HTMLElement, selector: string): () => void {
     subtree: true,
     childList: true,
     attributes: true,
-    attributeFilter: ['data-muxui-state-focused', 'data-muxui-state-current'],
+    // The attributes the selector names, so a row taking or losing one moves the slab.
+    attributeFilter: [...selector.matchAll(/\[([\w-]+)/g)].map(([, name]) => name!),
   });
   const resizes = new ResizeObserver(place);
   resizes.observe(list);
@@ -158,25 +167,37 @@ function follow(list: HTMLElement, selector: string): () => void {
   for (const type of HAND_BACK_EVENTS) doc.addEventListener(type, handHoverBack, true);
   place();
 
-  return () => {
-    mutations.disconnect();
-    resizes.disconnect();
-    for (const type of HOVER_EVENTS) doc.removeEventListener(type, onHover, true);
-    for (const type of HAND_BACK_EVENTS) doc.removeEventListener(type, handHoverBack, true);
+  return {
+    stop() {
+      mutations.disconnect();
+      resizes.disconnect();
+      for (const type of HOVER_EVENTS) doc.removeEventListener(type, onHover, true);
+      for (const type of HAND_BACK_EVENTS) doc.removeEventListener(type, handHoverBack, true);
+    },
+    rearm() {
+      gate = tracker.gate();
+      handedBack = false;
+    },
   };
 }
 
 /**
  * A ref callback for the list part (give it `ROW_HIGHLIGHT_CLASS` too). `selector` names the
  * row to follow and is fixed for the life of the list element: a list that changes it is
- * remounted (the Settings palette keys its list by stage).
+ * remounted (the Settings palette keys its list by stage). Each change of `rearmOn` closes the
+ * hover gate again, for a list whose rows change under a resting pointer without a remount (the
+ * command palette's results as the query changes).
  */
-export function useRowHighlight(selector = '[role="option"][data-muxui-state-focused]') {
-  const stop = useRef<(() => void) | undefined>(undefined);
+export function useRowHighlight(
+  selector = '[role="option"][data-muxui-state-focused]',
+  rearmOn?: unknown,
+) {
+  const following = useRef<Following | undefined>(undefined);
+  useEffect(() => following.current?.rearm(), [rearmOn]);
   return useCallback(
     (list: HTMLElement | null) => {
-      stop.current?.();
-      stop.current = list ? follow(list, selector) : undefined;
+      following.current?.stop();
+      following.current = list ? follow(list, selector) : undefined;
     },
     [selector],
   );

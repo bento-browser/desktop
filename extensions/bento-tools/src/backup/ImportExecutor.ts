@@ -5,7 +5,6 @@ import type { PanelStore } from '../panels/PanelStore';
 import type { PinnedPanelsStore } from '../pinnedPanels/PinnedPanelsStore';
 import type { SettingsStore } from '../settings/SettingsStore';
 import type { SavedPanelsStore } from '../saved-panels/SavedPanelsStore';
-import { migrateLegacyEntriesToPersistence } from '../panels/PanelStore';
 import { PrivacyMutationService } from '../privacy/PrivacyMutationService';
 import { moveTabsToWindow } from '../tabs/AdoptedTab';
 import { deduplicateName } from '../workspaces/deduplicateName';
@@ -165,32 +164,15 @@ export async function executeImport(
       }
     }
 
-    const importedPanelData =
-      data.schemaVersion === 2 && wsData.panelLayout
-        ? {
-            entries: wsData.panels.map((panel, index) => ({
-              panelKey: panel.panelKey || `import-panel-${index}`,
-              url: panel.url,
-              widthPx: panel.widthPx,
-            })),
-            layout: wsData.panelLayout,
-          }
-        : migrateLegacyEntriesToPersistence(
-            wsData.panels.map((panel) => ({
-              url: panel.url,
-              widthPx: panel.widthPx,
-              subdivision: panel.subdivision,
-            })),
-            ws.id,
-          );
-
     const panelKeyToTabId = new Map<string, number>();
     const panelUrlToTabIds = new Map<string, number[]>();
-    for (const panelData of importedPanelData.entries) {
+    for (const panelData of wsData.panels) {
       let tabId: number | undefined;
       try {
+        // An empty panel's tab opens without a URL, like a new panel's, and chrome shows
+        // Bento's new-tab page in it.
         const created = await browser.tabs.create({
-          url: panelData.url,
+          ...(panelData.url !== undefined ? { url: panelData.url } : {}),
           active: false,
           windowId: ctx.targetWindowId,
         });
@@ -205,18 +187,24 @@ export async function executeImport(
         createdTabIdsByWorkspace.get(ws.id)!.push(created.id);
         summary.tabsOpened++;
       } catch (err) {
-        console.warn('[bento-tools] import: panel tabs.create failed for', panelData.url, err);
+        console.warn(
+          '[bento-tools] import: panel tabs.create failed for',
+          panelData.url ?? 'an empty panel',
+          err,
+        );
         continue;
       }
       panelKeyToTabId.set(panelData.panelKey, tabId);
-      const list = panelUrlToTabIds.get(panelData.url) ?? [];
-      list.push(tabId);
-      panelUrlToTabIds.set(panelData.url, list);
+      if (panelData.url !== undefined) {
+        const list = panelUrlToTabIds.get(panelData.url) ?? [];
+        list.push(tabId);
+        panelUrlToTabIds.set(panelData.url, list);
+      }
       if (typeof panelData.widthPx === 'number' && panelData.widthPx > 0) {
         ctx.panels.setWidth(tabId, panelData.widthPx);
       }
     }
-    ctx.panels.restorePersistedLayout(ws.id, importedPanelData.layout, panelKeyToTabId);
+    ctx.panels.restorePersistedLayout(ws.id, wsData.panelLayout, panelKeyToTabId);
     summary.panelsRestored += panelKeyToTabId.size;
 
     for (const ppData of wsData.pinnedPanels) {

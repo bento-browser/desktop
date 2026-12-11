@@ -22,7 +22,7 @@ renamed, or removed.
 - [DevTools In Panel Implementation](technical/devtools-in-panel.md): Opening DevTools toolboxes in Bento panels and their pairing with the inspected page.
 - [Address Entry Implementation](technical/address-entry.md): Address entry, navigation, search-engine resolution, and autocomplete.
 - [Privacy And Search Implementation](technical/privacy-search.md): Privacy defaults, the privacy experiment, and search engine management.
-- [Workspace implementation](technical/workspaces.md): Workspace state, activation, tabs, folders, pinned tabs, the workspace UI, and the sidebar collapse and expand slide.
+- [Workspace implementation](technical/workspaces.md): Workspace state, activation, tabs, folders, pinned tabs, duplicate tabs, the workspace UI, and the sidebar collapse and expand slide.
 - [Panel state and layout model](technical/panel-state.md): The tools-side panel store, layout tree, persistence, panel actions, session markers, and panel state pitfalls.
 - [First-run import and onboarding](technical/first-run-import.md): The welcome flow, first-run browser-data import and startup migration, the dev-profile marker, and the toolbar scrim.
 - [Sidebar Native Firefox Surfaces](technical/sidebar-native-surfaces.md): The sidebar footer buttons that open native Firefox menus and panels.
@@ -33,7 +33,7 @@ renamed, or removed.
 - [Chrome panel rendering](technical/chrome-panel-rendering.md): How chrome renders panels through Firefox split view, the compatibility shims, and rendering pitfalls.
 - [Flat panel layout and subdivisions](technical/flat-panel-layout.md): Flat layout geometry, subdivisions and choosers, splitters, and flat layout pitfalls.
 - [Panel traversal and focus](technical/panel-traversal-focus.md): Keyboard and wheel traversal, the favicon navigator, and focus indicators.
-- [Bookmarks view](technical/bookmarks.md): The Bookmarks manager document: the snapshot mirror, board, drawer, drag and drop, undo toasts, and its entry points.
+- [Bookmarks manager](technical/bookmarks.md): The opt-in Bookmarks manager on Firefox's Places: the bento-places experiment, the tools mirror and its deltas, the view (clipboard, import, export and backups included), the save popover and toolbar.
 - [Panel widgets, saved panels, and pinned panels](technical/panel-widgets.md): Pinned panels, saved panels, and the add-panel trailer.
 - [Theming and color mode](technical/theming.md): Color mode, themes, tokens, the shell stylesheet bundle, the interface scale, and theme pitfalls.
 - [Manual regression areas](technical/manual-regression-areas.md): The manual checklist of regression areas, with submenu placement and palette search notes.

@@ -2,10 +2,11 @@
 // window under the toolbar strip (docs/technical/bookmarks.md); chrome owns its visibility and this
 // document asks to be hidden with a BENTO_CLOSE_BOOKMARKS title.
 //
-// Data comes over the shell bus like any other document: tools sends the `bookmarks/snapshot` to
-// regular windows only, this document asks for one when it connects and on every show, and every
-// change is a `bookmarks/*` action. The open tabs of the drawer are the tabs mirror of the window's
-// active workspace.
+// Data comes over the shell bus like any other document: tools sends the `bookmarks/snapshot` (and
+// the `bookmarks/changed` deltas after it) to regular windows only, this document asks for one when
+// it connects and on every show, and every change is a `bookmarks/*` action. The view reads the
+// whole bookmarks mirror. The open tabs of the drawer are the tabs mirror of the window's active
+// workspace.
 
 import { StrictMode, useCallback, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -25,7 +26,9 @@ import { useOverlayReadySignal } from '../bridge/overlayReady';
 import { useBookmarksStore } from '../state/bookmarks';
 import { usePrivateWindow } from '../state/privateWindow';
 import { useActiveWorkspaceIdForWindow } from '../state/workspaces';
+import { closeForDuplicatesReview } from './closeForDuplicatesReview';
 import { closeBookmarksView } from './titles';
+import { shouldRequestBookmarksSnapshot, useBookmarkManagerOn } from './useBookmarkManager';
 import { useOpenTabs } from './useOpenTabs';
 import { useVisibilityTokens } from './visibility';
 
@@ -39,22 +42,27 @@ function BookmarksApp() {
   useFirefoxTheme({ preferStoredSystemResolution: true });
   useWorkspaceTheme();
   const isPrivate = usePrivateWindow();
-  const snapshot = useBookmarksStore((state) => state.snapshot);
+  // False in a private window. The document stays loaded after the manager is turned off.
+  const on = useBookmarkManagerOn();
+  const mirror = useBookmarksStore();
   const ready = useToolsReady();
   const windowId = useCurrentWindowId();
   const workspaceId = useActiveWorkspaceIdForWindow(windowId);
   const openTabs = useOpenTabs(workspaceId, windowId);
   const { openToken, focusOnOpen, hideToken } = useVisibilityTokens(
     useCallback(() => {
-      if (!isPrivate) requestSnapshot();
-    }, [isPrivate]),
+      if (on) requestSnapshot();
+    }, [on]),
   );
 
   // Tools sends the snapshot to a document that connects while it is booting; one that joins a
-  // running tools asks for it once the bus has answered.
+  // running tools asks for it once the bus has answered, and again when the manager is turned on.
   useEffect(() => {
-    if (ready && !isPrivate) requestSnapshot();
-  }, [ready, isPrivate]);
+    if (shouldRequestBookmarksSnapshot(ready, on)) requestSnapshot();
+  }, [ready, on]);
+
+  // A duplicates review asked for over the view (from the command palette) closes it.
+  useEffect(() => closeForDuplicatesReview(window, closeBookmarksView), []);
 
   // After the effects that subscribe: chrome reveals the view, and sends its show, on this.
   useOverlayReadySignal('bookmarks');
@@ -71,7 +79,7 @@ function BookmarksApp() {
   }
   return (
     <BookmarksView
-      snapshot={snapshot}
+      mirror={mirror}
       openTabs={openTabs}
       send={dispatch}
       onClose={closeBookmarksView}

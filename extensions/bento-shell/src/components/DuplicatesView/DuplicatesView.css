@@ -1,0 +1,310 @@
+/* Layer-2 component: DuplicatesView, with its quiet line (DuplicatesLine) and its notice card
+ * (DuplicatesNotice).
+ *
+ * The view fills the tab list stage like a pane: a header row in place of the New and Search
+ * row, the groups scrolling under it, and the close button fixed at the bottom. Every row is a
+ * three-column grid (the mark, the text, the right edge), so favicons, workspace squares, the
+ * copy text and Keep, Close, arrows and counts line up across groups. The mark column is the tab
+ * row's favicon column, which the 16px mark overflows, so text starts where tab titles do. Copy
+ * rows are indented by that column and the row gap, so their marks sit under the group title.
+ *
+ * Sidebar state changes are instant: the rows and buttons here have no transition. Mux Buttons
+ * carry the rows' focus ring and activation; their own fill gives way to the sidebar row hover. */
+@layer bento.components {
+  /* The quiet line lives in the tab list, outside the view, so it declares the colours too. */
+  .bento-duplicates,
+  .bento-duplicates-line {
+    --bento-duplicates-muted: var(--muxui-semantic-color-neutral-70);
+    --bento-duplicates-strong: var(--muxui-semantic-color-neutral-100);
+  }
+
+  .bento-duplicates {
+    position: absolute;
+    inset: 0;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  /* Same box as the list's New and Search row (.bento-tab-list-pane__sticky-actions). */
+  .bento-duplicates__head {
+    box-sizing: border-box;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--muxui-reference-dimension-space-3xs);
+    height: calc(var(--bento-tab-row-height) + var(--muxui-reference-dimension-space-3xs));
+    padding-block-start: var(--muxui-reference-dimension-space-3xs);
+    padding-inline: var(--muxui-reference-dimension-space-3xs);
+  }
+
+  .muxui-button.bento-duplicates__back {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: var(--bento-tab-row-height);
+    justify-content: flex-start;
+    padding-inline: var(--muxui-reference-dimension-space-2xs);
+    color: var(--bento-duplicates-strong);
+    transition: none;
+  }
+
+  .bento-duplicates__back .muxui-button__label {
+    gap: var(--muxui-reference-dimension-space-xs);
+  }
+
+  .bento-duplicates__scope {
+    display: flex;
+    flex: none;
+  }
+
+  /* Plain text: the current scope in the title colour, the other muted. */
+  .muxui-button.bento-duplicates__scope-option {
+    height: var(--bento-tab-row-height);
+    padding-inline: var(--muxui-reference-dimension-space-4xs);
+    color: var(--bento-duplicates-muted);
+    font-size: var(--bento-tab-row-font-size);
+    font-weight: var(--muxui-semantic-typography-text-font-weight);
+    transition: none;
+  }
+
+  .muxui-button.bento-duplicates__scope-option:hover:not(
+      [data-muxui-state-disabled],
+      [data-muxui-state-pending]
+    ),
+  .muxui-button.bento-duplicates__scope-option[data-muxui-state-hovered]:not(
+      [data-muxui-state-disabled],
+      [data-muxui-state-pending]
+    ),
+  .muxui-button.bento-duplicates__scope-option[data-muxui-state-pressed]:not(
+      [data-muxui-state-disabled],
+      [data-muxui-state-pending]
+    ) {
+    background-color: transparent;
+    color: var(--bento-duplicates-strong);
+  }
+
+  .muxui-button.bento-duplicates__scope-option[aria-pressed='true'] {
+    color: var(--bento-duplicates-strong);
+  }
+
+  .bento-duplicates__groups {
+    position: relative;
+    box-sizing: border-box;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--muxui-reference-dimension-space-2xs);
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    padding-block-start: var(
+      --bento-sidebar-section-gap,
+      var(--muxui-reference-dimension-space-4xs)
+    );
+    padding-inline: var(--muxui-reference-dimension-space-3xs);
+  }
+
+  .bento-duplicates__empty {
+    padding-inline: var(--muxui-reference-dimension-space-2xs);
+  }
+
+  .bento-duplicates__copies {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ---- Rows: mark | text | right edge ---------------------------------------------------- */
+
+  .bento-duplicates__row,
+  .bento-duplicates__row .muxui-button__label {
+    display: grid;
+    grid-template-columns: var(--bento-tab-row-favicon-column) minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: var(--muxui-reference-dimension-space-xs);
+  }
+
+  .bento-duplicates__row {
+    box-sizing: border-box;
+    flex: none;
+    height: var(--bento-tab-row-height);
+    padding-inline: var(--muxui-reference-dimension-space-2xs);
+    border-radius: var(--muxui-reference-dimension-radius-s);
+    color: var(--bento-duplicates-muted);
+    font-size: var(--bento-tab-row-font-size);
+    font-weight: var(--muxui-semantic-typography-text-font-weight);
+    line-height: 1;
+  }
+
+  .muxui-button.bento-duplicates__row {
+    display: flex;
+    width: 100%;
+    min-height: 0;
+    justify-content: stretch;
+    background-color: transparent;
+    color: var(--bento-duplicates-muted);
+    text-align: start;
+    transition: none;
+  }
+
+  .bento-duplicates__row .muxui-button__label {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .muxui-button.bento-duplicates__row:hover:not(
+      [data-muxui-state-disabled],
+      [data-muxui-state-pending]
+    ),
+  .muxui-button.bento-duplicates__row:active:not(
+      [data-muxui-state-disabled],
+      [data-muxui-state-pending]
+    ),
+  .muxui-button.bento-duplicates__row[data-muxui-state-hovered]:not(
+      [data-muxui-state-disabled],
+      [data-muxui-state-pending]
+    ),
+  .muxui-button.bento-duplicates__row[data-muxui-state-pressed]:not(
+      [data-muxui-state-disabled],
+      [data-muxui-state-pending]
+    ) {
+    background-color: var(--bento-surface-hover);
+    color: var(--bento-duplicates-muted);
+  }
+
+  .bento-duplicates__line {
+    color: var(--bento-duplicates-strong);
+  }
+
+  .bento-duplicates__copy {
+    height: var(--bento-duplicates-copy-row-height);
+    margin-inline-start: calc(
+      var(--bento-tab-row-favicon-column) + var(--muxui-reference-dimension-space-xs)
+    );
+  }
+
+  .muxui-button.bento-duplicates__copy {
+    width: auto;
+  }
+
+  .bento-duplicates__row[data-keep],
+  .muxui-button.bento-duplicates__row[data-keep],
+  .muxui-button.bento-duplicates__row[data-keep]:hover:not(
+      [data-muxui-state-disabled],
+      [data-muxui-state-pending]
+    ),
+  .muxui-button.bento-duplicates__row[data-keep][data-muxui-state-hovered]:not(
+      [data-muxui-state-disabled],
+      [data-muxui-state-pending]
+    ) {
+    color: var(--bento-duplicates-strong);
+  }
+
+  .bento-duplicates__favicon {
+    display: block;
+    width: var(--bento-favicon-size);
+    height: var(--bento-favicon-size);
+    border-radius: var(--muxui-reference-dimension-radius-xs);
+  }
+
+  .bento-duplicates__favicon--fallback {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--bento-duplicates-muted);
+  }
+
+  .bento-duplicates__title,
+  .bento-duplicates__text {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    /* Room for descenders inside the clipped line box. */
+    padding-block-end: var(--bento-text-descender-room);
+    margin-block-end: calc(-1 * var(--bento-text-descender-room));
+  }
+
+  .bento-duplicates__count {
+    justify-self: end;
+    color: var(--muxui-semantic-color-neutral-50);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .bento-duplicates__fate {
+    display: inline-flex;
+    align-items: center;
+    justify-self: end;
+    gap: var(--muxui-reference-dimension-space-4xs);
+  }
+
+  /* The arrow to another space is muted; the Keep check takes the accent. */
+  .bento-duplicates__fate .bento-icon {
+    color: var(--bento-duplicates-muted);
+  }
+
+  .bento-duplicates__fate[data-keep] .bento-icon {
+    color: var(--muxui-semantic-color-color-60);
+  }
+
+  /* ---- The close button, fixed above the footer -------------------------------------------- */
+
+  .bento-duplicates__bar {
+    flex: none;
+    padding: var(--muxui-reference-dimension-space-3xs);
+  }
+
+  /* Above the button when the non-web cap leaves copies open (closeTally). */
+  .bento-duplicates__limit {
+    display: block;
+    margin: 0;
+    padding-inline: var(--muxui-reference-dimension-space-2xs);
+    padding-block-end: var(--muxui-reference-dimension-space-3xs);
+  }
+
+  .muxui-button.bento-duplicates__close {
+    width: 100%;
+    height: var(--bento-tab-row-height);
+    transition: none;
+  }
+
+  /* ---- The quiet line after the last tab --------------------------------------------------- */
+
+  .muxui-button.bento-duplicates-line {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: 0;
+  }
+
+  .bento-duplicates-line__icon {
+    color: var(--muxui-semantic-color-neutral-50);
+  }
+
+  .bento-duplicates-line__review {
+    justify-self: end;
+    color: var(--muxui-semantic-color-color-60);
+    font-weight: var(--muxui-semantic-typography-control-weight);
+  }
+
+  /* ---- The notice card --------------------------------------------------------------------- */
+
+  .bento-sidebar-card.bento-duplicates-notice {
+    min-height: 0;
+    align-items: center;
+    gap: var(--muxui-reference-dimension-space-3xs);
+    padding-block: var(--muxui-reference-dimension-space-4xs);
+    padding-inline: var(--bento-sidebar-card-padding) var(--muxui-reference-dimension-space-4xs);
+  }
+
+  .bento-duplicates-notice__text {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .muxui-button.bento-duplicates-notice__undo {
+    flex: none;
+    color: var(--muxui-semantic-content-link);
+  }
+}

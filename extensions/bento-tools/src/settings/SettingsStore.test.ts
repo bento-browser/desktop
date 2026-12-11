@@ -88,27 +88,27 @@ describe('SettingsStore durable commits', () => {
     });
     const store = new SettingsStore();
     await store.init();
-    expect(store.snapshot().bookmarksEnabled).toBe(true);
-    expect(DEFAULT_SETTINGS.bookmarksEnabled).toBe(true);
+    expect(store.snapshot().bookmarksEnabled).toBe(false);
+    expect(DEFAULT_SETTINGS.bookmarksEnabled).toBe(false);
 
     const seen: boolean[] = [];
     store.onChange((settings) => seen.push(settings.bookmarksEnabled));
-    await store.update({ bookmarksEnabled: false });
-    expect(seen).toEqual([false]);
+    await store.update({ bookmarksEnabled: true });
+    expect(seen).toEqual([true]);
     expect(storage).toEqual({
-      'bento.settings': { version: 2, overrides: { bookmarksEnabled: false } },
+      'bento.settings': { version: 2, overrides: { bookmarksEnabled: true } },
     });
 
     const reloaded = new SettingsStore();
     await reloaded.init();
-    expect(reloaded.snapshot().bookmarksEnabled).toBe(false);
+    expect(reloaded.snapshot().bookmarksEnabled).toBe(true);
     expect(reloaded.hasOverride('bookmarksEnabled')).toBe(true);
 
-    await reloaded.update({ bookmarksEnabled: true });
-    expect(storage).toEqual({ 'bento.settings': { version: 2, overrides: {} } });
     await reloaded.update({ bookmarksEnabled: false });
+    expect(storage).toEqual({ 'bento.settings': { version: 2, overrides: {} } });
+    await reloaded.update({ bookmarksEnabled: true });
     await reloaded.reset();
-    expect(reloaded.snapshot().bookmarksEnabled).toBe(true);
+    expect(reloaded.snapshot().bookmarksEnabled).toBe(false);
   });
 
   it('accepts only booleans for the Bookmarks manager in stored patches and editable requests', () => {
@@ -183,48 +183,6 @@ describe('SettingsStore durable commits', () => {
       'bento.settings': { version: 2, overrides: {} },
     });
     expect(store.snapshot()).toEqual(DEFAULT_SETTINGS);
-  });
-
-  it('loads a profile that still stores retired settings and drops the keys', async () => {
-    const writes: unknown[] = [];
-    vi.stubGlobal('browser', {
-      storage: {
-        local: {
-          get: vi.fn(async () => ({
-            'bento.settings': {
-              version: 2,
-              overrides: {
-                defaultWorkspaceName: 'Work',
-                commandPaletteEnabled: false,
-                panelCornerRadiusPx: 20,
-              },
-            },
-          })),
-          set: vi.fn(async (payload: unknown) => {
-            writes.push(payload);
-          }),
-        },
-      },
-    });
-
-    const store = new SettingsStore();
-    await store.init();
-
-    // The other override survives; the retired ones are not settings any more.
-    expect(store.snapshot().panelCornerRadiusPx).toBe(20);
-    expect(store.snapshot()).not.toHaveProperty('defaultWorkspaceName');
-    expect(store.snapshot()).not.toHaveProperty('commandPaletteEnabled');
-    expect(store.hasOverride('panelCornerRadiusPx')).toBe(true);
-    expect('defaultWorkspaceName' in DEFAULT_SETTINGS).toBe(false);
-    expect('commandPaletteEnabled' in DEFAULT_SETTINGS).toBe(false);
-
-    await store.update({ panelShadowsEnabled: false });
-    expect(writes.at(-1)).toEqual({
-      'bento.settings': {
-        version: 2,
-        overrides: { panelCornerRadiusPx: 20, panelShadowsEnabled: false },
-      },
-    });
   });
 });
 

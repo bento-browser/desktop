@@ -155,7 +155,7 @@ function prune(): void {
   }
 }
 
-/** Ids with a sheet to load: resolved through aliases, with Default (inline) left out. */
+/** Ids with a sheet to load: resolved, so an unknown id is Default (inline) and left out. */
 function sheetIds(themeIds: Iterable<string | null | undefined>): string[] {
   const ids = new Set<string>();
   for (const themeId of themeIds) {
@@ -201,7 +201,7 @@ export function releaseThemeSheets(owner: string): void {
 
 /**
  * Mirror the theme the shell applied to localStorage for public/boot.js. Stores the resolved
- * id, so an alias, unknown, or deleted id never reaches the hint (Default is written as
+ * id, so an unknown or deleted id never reaches the hint (Default is written as
  * 'default', which boot.js ignores).
  */
 export function writeThemeHint(themeId: string | null | undefined): void {

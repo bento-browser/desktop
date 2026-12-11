@@ -6,7 +6,7 @@ import { Column, Row } from '../primitives';
 
 function StoryFrame({ children }: { children: React.ReactNode }) {
   return (
-    <div style={{ width: 320, padding: 'var(--space-m)', background: 'var(--neutral-5)' }}>
+    <div style={{ width: 320, padding: 'var(--muxui-reference-dimension-space-m)', background: 'var(--muxui-semantic-color-neutral-5)' }}>
       {children}
     </div>
   );
@@ -49,20 +49,11 @@ export const Emoji = () => (
   </StoryFrame>
 );
 
-export const LegacyCustom = () => (
-  <StoryFrame>
-    <StatefulField name="Operations" initialValue="Ops" fallback="O" />
-  </StoryFrame>
-);
-
-LegacyCustom.storyName = 'Legacy custom icon';
-
 export const StateMatrix = () => (
   <StoryFrame>
     <Column gap="s">
       <StatefulField name="Fallback" fallback="F" />
       <StatefulField name="Emoji" initialValue="🚀" fallback="E" />
-      <StatefulField name="Legacy custom" initialValue="Ops" fallback="L" />
     </Column>
   </StoryFrame>
 );

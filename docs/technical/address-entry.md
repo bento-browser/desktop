@@ -14,7 +14,7 @@ row is not on screen (see "Open request" below).
 
 The workspace switcher trigger is mounted above the persistent sidebar address
 row, and both are mounted above `TabList`.
-In expanded mode, `.bento-tab-list-pane__scroller` owns a `--space-3xs` top
+In expanded mode, `.bento-tab-list-pane__scroller` owns a Mux `space-3xs` top
 padding matching the address row's top padding below the workspace switcher.
 Keeping the lower gap inside the native scroller makes it visible at scroll
 position zero and lets it scroll away so tab content becomes flush with the
@@ -73,9 +73,9 @@ the row's URL text starts. Both inputs have `padding-inline-start: 0` (the end
 padding stays Mux's field padding), so the text starts one gap after the icon
 slot and the space right of the icon (icon to text) equals the space left of it
 (inner border edge to icon): each is the icon's half-slack in its slot plus
-`--space-4xs`, at every fluid token value. The popup takes the row's border
+Mux's `space-4xs`, at every fluid token value. The popup takes the row's border
 colour; its radius is not the row's `--bento-sidebar-address-field-radius` but Mux's
-`--muxui-semantic-shape-container-radius` (radius-l, 12px), the command palette's,
+`--muxui-semantic-shape-overlay-radius` (radius-xl, 16px), the command palette's,
 because the anchored rule sets no `border-radius` and the elevation sibling uses the same
 token. The row's radius survives only as the grow's start-frame clip radius (see "Grow
 motion"). The Clear button and the engine
@@ -123,13 +123,15 @@ the sidebar push and the Search peek use). `afterMotion` then removes the clip,
 the attribute and `will-change`. The clip values are literal pixels computed in
 script, never `var()`, because MotionScore grades a variable inside a compositor
 value as C-tier. The popup does not fade in the document: chrome's host fade
-(`ADDRBAR_HOST_TRANSITION`, `modal`) is the open and the close, there is no
+(`ADDRBAR_HOST_TRANSITION`, `modal`) is the open and the close (except the centered
+new-tab open, which chrome reveals with no fade; see
+[palettes-and-address-bar.md](palettes-and-address-bar.md#instant-new-tab-open)), there is no
 reverse grow, and the anchored popup forces `opacity: 1 !important` so Mux's
 one-time entry fade cannot hide the start frame of the first open. Reduced
 motion (`prefers-reduced-motion`) skips the hook
 and opens at full size. The results list fades in on the `state` pair after the
 spring's visual duration. The row's background (`--bento-brand-bg`, the same
-`--neutral-5` as the popup surface) needs no fade, so there is none; its border does
+`--muxui-semantic-color-neutral-5` as the popup surface) needs no fade, so there is none; its border does
 (see "Row border fade").
 
 The elevation is not the popup's own `box-shadow`: the clip would cut it, and a
@@ -153,9 +155,9 @@ visual duration.
 ### Row border fade
 
 The palette is a separate overlay document over the shell, and the row it grows from
-lives in the shell document under it. The palette's top-left corner is rounder (12px,
-Mux's container radius) than the row's (6px, `--bento-sidebar-address-field-radius`), so
-the row's 1px border (`--neutral-18`) would show in the crescent between the two
+lives in the shell document under it. The palette's top-left corner is rounder (16px,
+Mux's overlay radius) than the row's (6px, `--bento-sidebar-address-field-radius`), so
+the row's 1px border (`--muxui-semantic-color-neutral-18`) would show in the crescent between the two
 curves as a faint second arc outside the palette. While the anchored palette is open
 over the row, the row's border fades out, and it fades back in as the palette closes.
 Both keep their own radius.
@@ -239,7 +241,7 @@ progress, a failed dispatch, `New tab` and the native-urlbar fallback never ask
 and open centered at once. The previous `focus` message kind on this channel
 (and `focusRequest` in the store) had no consumer and became `open-request`.
 The persistent row intentionally has no `:focus-within` accent override: focus
-must not replace its neutral border with a workspace `--color-60` outline.
+must not replace its neutral border with a workspace `--muxui-semantic-color-color-60` outline.
 
 Firefox remains the source of truth for address semantics. The floating overlay
 submit path calls the chrome helper `navigateAddressEntry`,
@@ -268,7 +270,11 @@ Bookmarks manager is off; the managed "Saved panels" folder is excluded
 from regular bookmark fill/removal. Toggle payloads must match the current
 window token, selected WebExtension tab id, selected main-tab URL, and latest
 snapshot token before and after async Places reads; duplicate toggles for the
-same tab/URL are ignored while one is in flight.
+same tab/URL are ignored while one is in flight. In those windows `Cmd+D` and
+the other bookmark-page entry points use the add half of the same path
+(`addPlacesBookmarkForSelectedPage`, sharing the in-flight set) and do nothing
+on a page that already has a regular bookmark; see
+[bookmarks.md](bookmarks.md#manager-off-and-private-windows).
 
 In a regular window with the Bookmarks manager on, the star belongs to the Bento
 store instead: its press sends `BENTO_BOOKMARK_POPUP_OPEN` (kind `edit`, the tab
@@ -530,7 +536,7 @@ variables) to light neutral Mux UI/Bento tokens. The Passwords documents set
 `data-bento-theme="default"` (so the Default theme's ladders and APCA text colours
 apply, as in Settings), and `data-color-mode="light"` and `color-scheme: light`
 deliberately so macOS or
-browser dark mode cannot flip `--neutral-5`, `--neutral-10`, and `--neutral-90`
+browser dark mode cannot flip the Mux neutral-5, neutral-10 and neutral-90 tokens
 back to dark surfaces and light text. The full-page Passwords manager and
 import report remain `about:logins` documents;
 `patches/core-ui/13-theme-about-logins.patch` loads the same token sheet there,
@@ -610,7 +616,7 @@ than treated as undo-close requests. Existing beforeunload cancellation rollback
 and the panel marker remain in use; no replacement tab or URL fallback is used.
 
 The address palette uses Mux UI's standard opaque `CommandPalette` popup with
-an explicit `var(--neutral-5)` background. Its `CommandPalette.Backdrop` is a
+an explicit `var(--muxui-semantic-color-neutral-5)` background. Its `CommandPalette.Backdrop` is a
 non-painting wrapper used only for React Aria modal context, and the chrome
 address overlay frame is sized around the popup plus transparent shadow gutters
 instead of covering the full browser window. The bottom gutter is intentionally
@@ -624,7 +630,7 @@ capture before opening.
 populates it from `tab.url` or `pendingUrl`, emits URL update deltas, and emits
 URL-clearing deltas when Firefox no longer exposes a usable URL for the tab. The
 address helpers do not build open tab/panel rows while `query.trim()` is empty.
-For empty floating opens, Recently Closed, Recent History and Top Sites come
+For empty floating opens, Recently closed, Recent history and Top sites come
 first, with two rows each. Empty new-tab opens append a validated clipboard URL
 row and saved-panel rows after those groups. Saved-panel rows are built from the
 global saved-panel mirror and dispatch `panel/openAt` with `position: 'end'`, so
@@ -683,26 +689,26 @@ root attribute, so a manager toggle re-measures).
   it change. There is no measurement in the motion path.
 - **Alignment** (one formula, no magic numbers):
   - Top: `--bento-sidebar-top-inset` below the top bar, the length the workspace switcher's
-    padding is (`bento-tokens.css`, the shell's `--space-3xs` at the shell's rem). Chrome's rem is
+    padding is (`bento-tokens.css`, the shell's Mux `space-3xs` at the shell's rem). Chrome's rem is
     not the shell's (11px against 16px), so the token is shell-sized: the generator pins it in px
     like `--bento-tab-strip-width-collapsed` (docs/chrome-tokens.md, Shell-sized lengths). Unpinned,
     chrome would read its own rem and the strip would sit about 2px higher than the switcher.
   - Left and right: the panels' own gutters, added to the strip edge the script already writes
     (`--bento-bookmarks-toolbar-offset`, the strip container's left edge, 0 while the sidebar is
-    hidden). With side panels that is the tabpanels padding (`--space-3xs` at the start,
-    `--space-2xs` at the end); with none (`:root[bento-no-side-panels]`) it is the main frame's
-    margin, `round(--space-2xs, 1px)` on both sides. The vars are
+    hidden). With side panels that is the tabpanels padding (Mux `space-3xs` at the start,
+    `space-2xs` at the end); with none (`:root[bento-no-side-panels]`) it is the main frame's
+    margin, `space-2xs` rounded to 1px on both sides. The vars are
     `--bento-bookmarks-toolbar-edge-start` and `-edge-end`, 0 for Firefox's own toolbar, and are
     read by the one margin and width formula for the toolbar (the plain rule and the fluid push
     rule). The expanded, collapsed (rail) and hidden sidebar all follow, because the offset is the
     strip's edge in each; a multi-panel layout aligns to the visible strip, not the scrolled panels.
   - Below: the gap to the panels is `--bento-panel-gap`, the gap between panels. The panels start
-    their own top gutter below the reserved room (`--space-3xs`, rounded with no side panels), so
+    their own top gutter below the reserved room (`space-3xs`, rounded with no side panels), so
     `--bento-bookmarks-toolbar-gap` is `--bento-panel-gap` minus that gutter. The reserve is
     top inset + row height + that gap.
   - Corners: `--bento-panel-corner-radius`, the token the panels use, with `overflow: clip`.
   - Fill: `--bento-bookmarks-toolbar-fill` (`bento-chrome-theme.css`), a `color-mix` of `--muxui-semantic-color-neutral-90`
-    at 12% into transparent over the brand background, not the solid `--neutral-18` Firefox's own
+    at 12% into transparent over the brand background, not the solid neutral-18 Firefox's own
     toolbar keeps. The pressed button's `--bento-surface-active` stacks on it.
     Firefox's own inline padding on the toolbar is zeroed, so the shell row's padding is the
     buttons' whole inset (about the 12px default radius to the first dot, past the corner arc).
@@ -884,12 +890,12 @@ root attribute, so a manager toggle re-measures).
   mid-fade (the popup background between the old and new mode). Later opens, and every
   open after a workspace theme change, start on the row's exact colour.
 - The grow's two clip radii are read, not written: `to` from the popup's computed
-  `border-top-left-radius` (the container radius), `from` from
+  `border-top-left-radius` (the overlay radius), `from` from
   `--bento-address-bar-grow-from-radius`, a registered `<length>` the anchored popup rule
   sets to `--bento-sidebar-address-field-radius` (registered so `getComputedStyle` returns
   px, where an unregistered custom property returns the `0.375rem` text). The clip rounds
   the row's box with the row's radius and the corners ease out to the popup's as it grows.
-  The popup's own `border-radius` (12px) still cuts the top-left corner on every frame,
+  The popup's own `border-radius` (16px) still cuts the top-left corner on every frame,
   because that corner is the row's and the clip's 6px curve lies inside it; the clip radius
   only shapes the other three corners of the start frame. The row sits in another document
   under the transparent overlay, so its 6px corner and border would show through the crescent
@@ -908,7 +914,9 @@ root attribute, so a manager toggle re-measures).
   from the host's computed transition; do not put a duration back in script, and a
   reopen during the fade must keep the host (`prepareAddrbarHostForOpen` cancels the
   pending hide).
-- Keep the address popup and search-engine picker popover on `var(--neutral-5)`
+  The centered new-tab open is revealed with `transition: none` and the host's transition
+  is put back in the same step; never leave `none` on the host, or the close loses its fade.
+- Keep the address popup and search-engine picker popover on `var(--muxui-semantic-color-neutral-5)`
   surfaces so the palette reads as a traditional neutral command palette in
   light and dark modes.
 - Scope engine-picker geometry to `bento-address-bar__engine-*` classes, not

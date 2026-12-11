@@ -871,8 +871,8 @@ The source review covered every active touchpoint:
   sidebar's right edge as the sidebar is resized, mounts a shared modal
   toolbar scrim as a top-layer manual popover so native toolbar/urlbar controls
   do not paint above Bento modal scrims, leaves that toolbar scrim disabled for
-  the floating address bar, keeps the address palette on an opaque neutral
-  CommandPalette surface without content scrim or chrome-side frost capture,
+  the floating address bar and the command palette, keeps the address palette
+  on an opaque neutral CommandPalette surface without content scrim or chrome-side frost capture,
   reads global clipboard text for empty new-tab address opens, only while
   Firefox's `browser.urlbar.suggest.clipboard` pref is true, and forwards only
   validated `http`/`https` clipboard URL specs into the extension frame,
@@ -1215,9 +1215,9 @@ The source review covered every active touchpoint:
   search-mode switcher popup inherit Bento token colors in light and dark modes,
   verify notification bars such as the popup-blocked banner inherit Bento token
   colors in light and dark modes,
-  verify command palette, manual browser-session merge, edit-workspace, confirm,
+  verify manual browser-session merge, edit-workspace, confirm,
   and first-run welcome scrims cover the full chrome window including the address
-  bar, verify the sidebar merge card opens the merge palette, refreshes
+  bar, verify the command palette does not dim the native toolbar/address bar, verify the sidebar merge card opens the merge palette, refreshes
   sources on every open, closes on Esc or close action, and never leaves the
   command palette and merge palette visible at the same time, verify the rail
   merge card's tooltip (`BENTO_RAIL_TOOLTIP`, shown in the panel navigator tooltip
@@ -1333,8 +1333,8 @@ document`), then in a built app open the command palette, address bar, a sidebar
   workspaces (the workspace palette opens, the layers host fades out), Delete from
   the workspace palette (the confirmation opens over it and the palette stays);
   `Cmd+Alt+P` with the confirmation open shows the command palette above it, and
-  Esc closes the palette first; a click outside the edit dialog closes it, a click
-  outside the confirmation does not; repeat in a private window and a second
+  Esc closes the palette first (its document closes it; the confirmation stays);
+  a click outside the edit dialog closes it, a click outside the confirmation does not; repeat in a private window and a second
   window, and switch the colour mode with each layer open.
 - Host presentation gate (2026-10-31): `setFrameSrc` merges a hosted-overlay hint
   into the existing hash; hidden shell overlays default to unpresented before
@@ -1555,8 +1555,7 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   writes, which a crash mid-publish could leave behind. Measured on the 158.0 dev build with a throwaway profile:
   the `resource://app/` instance listed the sidebar, the `resource:///` instance
   listed none and held the only background binding. The shell manifest version was
-  bumped because the experiment schema lost functions and events. `bento-tools`
-  deletes the retired `bento.graphPublication.v1` storage key at startup.
+  bumped because the experiment schema lost functions and events.
 - Bento functionality: shell documents in a private window reach the shell
   background through a JSWindowActor pair and a parent-process hub, because
   `BroadcastChannel` is partitioned by `privateBrowsingId`. The actor attaches to
@@ -1648,8 +1647,9 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   `event.target`. The capturing Esc listener (`attachPaletteEscListener`) therefore returns
   for a key whose target is `bento-settings-palette-frame` and lets the document step back,
   and consumes it only for an open waiting for its document or with focus elsewhere in the
-  window. If a Firefox update delivers such keys differently (a different target, or only
-  after the document), Esc would close Settings from every stage again or never reach
+  window. The command palette (`bento-palette-frame`) follows the same rule, so its document
+  closes an open row actions menu before the palette. If a Firefox update delivers such
+  keys differently (a different target, or only after the document), Esc would close Settings from every stage again or never reach
   chrome. The registry entry `remote <browser> key events reach the parent first` checks
   that `EventStateManager::HandleCrossProcessEvent` still forwards keyboard events with
   `SendRealKeyEvent`; the order itself is only visible at runtime, so after a Firefox bump
@@ -1681,7 +1681,7 @@ token)` finds a live grant for that exact tab and token, deletes it, and
 ### Bookmarks View Host (mount script, stylesheet)
 
 - Status: Active
-- Last updated: 2026-11-01
+- Last updated: 2026-12-10
 - Files or patches:
   - `src/browser/base/content/bento-shell-mount.js` (`bookmarks` overlay entry,
     `ensureOverlayHost` for `bento-bookmarks-host`, `showBookmarksView` /
@@ -1692,18 +1692,24 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     `retargetLibraryKeyToBookmarksView`, `restoreLibraryKey`,
     `applyChromeBookmarksEnabled`, `dispatchBookmarksViewShow` / `Hide`,
     `sendBookmarksViewMessage` and their
-    `BOOKMARKS_VIEW_FRAME_SCRIPT_URL`, the `bento-bookmarks-frame` title handler and the
+    `BOOKMARKS_VIEW_FRAME_SCRIPT_URL`, the `bento-bookmarks-frame` title handler (the
+    `BENTO_CLOSE_BOOKMARKS` route) and the
     `BENTO_OPEN_BOOKMARKS` routes of the sidebar and command palette frames, the Esc early
     return in `attachPaletteEscListener`, `canAnchorAddrbarToSidebarRow`)
   - `src/browser/base/content/bento-shell-mount.css` (the `:root[bento-bookmarks-view]`
-    block next to the `:root[inDOMFullscreen]` rules, and the host's own enter and exit
-    transition rules) and their generated twins in `bento-chrome-theme.css`
+    block next to the `:root[inDOMFullscreen]` rules, and the host's `transition: none` rule)
+    and the host rule's generated twin in `bento-chrome-theme.css`
   - `scripts/firefox-compat-registry.mjs` (new entries `manBookmarkKb`,
     `titlebar-buttonbox-container`, `DOMWillOpenModalDialog`, `dialogopen`,
-    `TabDialogBox._containerFor`, `tabDialogShowing` and `TabSplitViewActivate`;
-    `gBrowser.selectedBrowsers` and `TabSelect` gain a site; `nav-bar-customization-target`,
-    `back-button`, `forward-button` and `stop-reload-button` gain the top-bar motion site), the
-    regenerated table below
+    `TabDialogBox._containerFor`, `tabDialogShowing` and `TabSplitViewActivate`, and on
+    2026-12-10 `SubDialogManager._topLevelPrevActiveElement` and
+    `nsSubDocumentFrame.PropagateIsUnderHiddenEmbedderElement`;
+    `gBrowser.selectedBrowsers` and `TabSelect` gain a site; the top-bar motion site that
+    `nav-bar-customization-target`, `back-button`, `forward-button` and `stop-reload-button`
+    gained was removed on 2026-12-07 with that motion), the regenerated table below. `PlacesCommandHook.showPlacesOrganizer` and
+    `PlacesOrganizer.selectLeftPaneBuiltIn` (the view's former Library item, 2026-11-08) were
+    removed on 2026-12-07 with the item, since the view's own menu now imports, exports, backs up
+    and restores; the mount's compact probe list dropped `showPlacesOrganizer()` with them
   - `extensions/bento-shell/src/bridge/overlayReady.ts` (`bookmarks` in `OverlayName`)
   - `scripts/overlay-surfaces.test.mjs`, `scripts/overlay-manager.test.mjs`
   - No Firefox patch.
@@ -1711,10 +1717,13 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   is open the sidebar, panels, splitters, panel navigator, trailer and the toolbar's
   contents are hidden; the toolbar row stays as a strip that carries Firefox's own window
   controls. The sidebar and the command palette open it, and so does `Cmd/Ctrl+Shift+O`,
-  which was Firefox's Library shortcut. Not opened in private windows. The Bookmarks manager
-  can be turned off in Settings (`BentoSettings.bookmarksEnabled`, carried to chrome by
-  `BENTO_PANELS`): the view then refuses to open, closes if open, and the Library shortcut is
-  Firefox's again.
+  which was Firefox's Library shortcut. Not opened in private windows. The Bookmarks manager is
+  off by default and turned on in Settings (`BentoSettings.bookmarksEnabled`, carried to chrome
+  by `BENTO_PANELS`; a window assumes off until the first payload): while it is off the view
+  refuses to open, and the Library shortcut is Firefox's; turning it off closes an open view.
+  Import, export, backups and the migration wizard run from the view's own menu through the
+  `bento-places` experiment (see the Bookmarks manager entry), so the view no longer hands off to
+  the Library. Only the view's own frame is heard for the close.
 - Vanilla Firefox surface touched or depended on:
   - `#nav-bar` and its `.titlebar-buttonbox-container` child (the nav-bar copy of
     `titlebar-items.inc.xhtml`): every other child of `#nav-bar` is hidden with
@@ -1723,13 +1732,9 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     `#TabsToolbar` and `#nav-bar`. The button box, `#nav-bar` and `#navigator-toolbox` are
     never hidden, faded or transformed, and no ancestor gets opacity, a transform or a filter.
   - The direct children of `#nav-bar-customization-target` (`#back-button`, `#forward-button`,
-    `#stop-reload-button`, the extension buttons, and Bento's own `#bento-panel-nav`): they slide
-    up past the window's top edge and fade (`translate`, `opacity`, staggered, dismiss role) when
-    the view opens, and back (reveal role) when it closes, then end hidden with `visibility`. The
-    container is a sibling of `.titlebar-buttonbox-container`, so no ancestor of the window
-    buttons gets an effect. The left controls are named by id and the right ones counted from the
-    last child. No Firefox rule sets `translate` or `opacity` on these toolbar children, and
-    Bento's sidebar push uses `transform` there, which is why the slide uses `translate`.
+    `#stop-reload-button`, the extension buttons, and Bento's own `#bento-panel-nav`) are hidden
+    with the rest of `#nav-bar`'s children, at once (no transition) when the view opens, and
+    shown at once when it closes. The view and the chrome it hides change in one frame both ways.
   - A root attribute, `bento-bookmarks-view` on `documentElement` (Bento's own, no Firefox
     meaning).
   - The `manBookmarkKb` key in `mainKeyset` (`browser-sets.inc.xhtml`): the mount removes its
@@ -1770,6 +1775,21 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     fires no dialog event for it, so the selection is the only signal.
     Firefox reads the attribute for the selected browser itself (`shouldSuppressPopupNotifications`
     in `browser.js`, `_adjustFocusAfterTabSwitch` in `Tabbrowser.sys.mjs`).
+  - The focus a tab dialog gives back (`SubDialogManager.open` and `_onDialogClose` in
+    `toolkit/modules/SubDialog.sys.mjs`): the manager records `document.activeElement` when its
+    first dialog opens and focuses it when the last one closes. When the view closes for
+    `DOMWillOpenModalDialog` (before that record) with the focus still on `bento-bookmarks-frame`,
+    the mount gives the focus back first (the opener or the selected tab), since the hidden frame
+    cannot take it back and the focus would end on nothing. `dialogopen` comes after the record,
+    so a dialog without the first event (print preview) still returns the focus to the hidden
+    frame when it closes.
+  - The closed host's `hidden` attribute (`:where([hidden]) { display: none !important }` in
+    `toolkit/themes/shared/global-shared.css`) and the hidden-embedder state of the frame's
+    browsing context (`BrowsingContext.isUnderHiddenEmbedderElement`, set while the frame has no
+    layout box and cleared by `nsSubDocumentFrame::Init`; `nsIFrame::IsVisibleConsideringAncestors`
+    makes the frame's elements unfocusable while it is set). The reveal lays the host out
+    (`getBoundingClientRect`) before it sends the show, so the cleared state reaches the view's
+    process first and its search field can take the focus.
 - Why this cannot stay extension-only: the view must cover the window including the area of
   the toolbox, which only chrome can hide or lay out, and Firefox's key and the chrome DOM are
   not reachable from an extension document.
@@ -1790,11 +1810,9 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   selecting the tab of a Leave/Stay prompt, or fires `TabSelect` after the attribute is set
   instead of before, the checks above still cover it (each order has its own signal). A new
   top-layer popover in the toolbar would show over the hidden strip (the native urlbar is one
-  today and is hidden). If the Back, Forward or Reload ids change, or the toolbar controls move
-  out of `#nav-bar-customization-target`, they stop sliding and only hide (the group falls to the
-  right-hand counting). A Firefox rule that sets `transition`, `translate` or `opacity` on the
-  toolbar's direct children would replace the slide's timing. If the window buttons are ever
-  placed inside `#nav-bar-customization-target`, the slide would take the traffic lights with it.
+  today and is hidden). A Firefox `visibility` transition on a child of `#nav-bar` or on the
+  hidden page area would delay its hide past the frame the view appears in (none today; the
+  findbar's is 0 s).
 - Regression checks for future updates: on macOS, open the Bookmarks view from the sidebar and
   with `Cmd+Shift+O` in a regular window: the traffic lights stay visible, in place and
   clickable, the empty strip drags the window, the Library window does not open, and
@@ -1809,16 +1827,22 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   `alert()` of a background tab leaves it open, and closing a background tab that has a
   `beforeunload` handler closes it and shows the Leave/Stay prompt. With the
   command palette open over the view, `Cmd+Shift+O` closes the view and the palette keeps the
-  focus. Open and close the view and watch the strip: Back, Forward, Reload, the panel navigator
-  and the extension buttons slide up and fade, staggered from the outer edges, and slide back
-  down and fade in; the traffic lights stay visible and in place throughout, nothing
-  in the strip takes focus or a click once they are gone, and reduced motion changes them at
-  once. Turn the Bookmarks manager off in Settings (Workspaces) and press `Cmd+Shift+O` in a
-  regular window: the Library opens and the view does not; turn it on and the shortcut opens the
-  view; with the view open, turning it off closes the view. Run `pnpm run firefox:compat:engine`
-  and confirm `manBookmarkKb`,
+  focus. Open the view, switch to another tab (or open a new one), and open it again: the cursor is
+  in its search field each time. With the view open, let the page `alert()` (from a timer) and press
+  Enter: the alert closes and the focus is on the page (Tab moves through the page). Choose the
+  view's Library item: the view closes at once and the Library window opens on
+  All Bookmarks; with a Library window already open on another item it comes forward and selects
+  All Bookmarks; with the manager turned off meanwhile it still opens. Open and close the view and watch the strip: Back, Forward, Reload, the panel navigator
+  and the extension buttons are gone at once and back at once, with no fade or slide; the
+  traffic lights stay visible and in place throughout, and nothing in the strip takes focus or a
+  click while the view is open. On a fresh profile (the manager is off) press `Cmd+Shift+O` in a regular window: the
+  Library opens and the view does not; turn the manager on in Settings (Workspaces) and the
+  shortcut opens the view; with the view open, turning it off closes the view. Run
+  `pnpm run firefox:compat:engine` and confirm `manBookmarkKb`,
   `titlebar-buttonbox-container`, `DOMWillOpenModalDialog`, `dialogopen`,
-  `TabDialogBox._containerFor`, `tabDialogShowing` and `TabSplitViewActivate` are found.
+  `TabDialogBox._containerFor`, `tabDialogShowing`, `TabSplitViewActivate`,
+  `SubDialogManager._topLevelPrevActiveElement` and
+  `nsSubDocumentFrame.PropagateIsUnderHiddenEmbedderElement` are found.
 - Rollback or migration notes: removing the surface is deleting the `bookmarks` overlay
   entry, host, handlers and the stylesheet block; `retargetLibraryKeyToBookmarksView` and
   `restoreLibraryKey` leave no persistent change (the key is edited in the window's DOM only).
@@ -1826,7 +1850,10 @@ token)` finds a live grant for that exact tab and token, deletes it, and
 ### Bookmark Popup, Bookmarks Toolbar And bookmarkPage Patch (mount script, stylesheet)
 
 - Status: Active
-- Last updated: 2026-11-01
+- Last updated: 2026-12-07 (the popup frame's `BENTO_OPEN_CONFIRM` route, for a folder menu's
+  Open all in panels at Firefox's warning count; verify it in a build: with
+  `browser.tabs.maxOpenBeforeWarn` at 3, choose Open all in panels on a toolbar folder of three
+  bookmarks and see the confirmation, then Open)
 - Files or patches:
   - `src/browser/base/content/bento-shell-mount.js` (the `bookmarks-popup` overlay entry
     with `canCreate` and `ensureOverlayHost` for `bento-bookmarks-popup-host`;
@@ -1835,7 +1862,8 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     `openBookmarkPopupForSelectedTab`, `getSelectedPanelBookmarkAnchor`,
     `openBookmarkPopupFromPanelHeader`, `refreshPanelHeaderBookmarkButtons`,
     `drawPanelBookmarkButton`, `canShowBookmarkPopup`, `isSelectedTabBookmarkTarget`,
-    `isBentoSavableUrlSpec`, `attachBookmarkPopupListeners`, `patchBookmarkPageCommand`;
+    `isBentoSavableUrlSpec`, `readBookmarkPopupRequest`, `isBookmarkGuid`,
+    `attachBookmarkPopupListeners`, `patchBookmarkPageCommand`;
     `applyBookmarksToolbar`,
     `createBookmarksToolbarHostWhenShown`, `createBookmarksToolbarHost`,
     `removeBookmarksToolbarHost`; the popup and toolbar frames' title handlers, the Esc
@@ -1859,19 +1887,30 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   - No Firefox patch.
 - Bento functionality: in a regular window with the Bookmarks manager on, the sidebar star,
   `Cmd/Ctrl+D` (and Firefox's menu items and star that run the same command) and each panel's
-  header star open one popup document (the save/edit popover, plus the group, space and
-  overflow menus of the Bookmarks toolbar) anchored to the star or toolbar button; the data
-  lives in `bento-tools`' Bookmarks store, not in Places. The Bookmarks toolbar is a shell
-  document shown in `#PersonalToolbar` instead of Firefox's bookmark items. Private windows and
-  a window with the manager off keep Firefox's Places star, `Cmd+D` and toolbar untouched.
+  header star open one popup document (the save/edit popover, plus the folder and overflow menus
+  of the Bookmarks toolbar) anchored to the star or toolbar button; the data is Firefox's own
+  bookmarks (Places), read and written by `bento-tools` (see Places Bookmarks below), so the
+  native star panel and the Library show the same bookmark. The Bookmarks toolbar is a shell
+  document shown in `#PersonalToolbar` instead of Firefox's bookmark items; it shows the
+  Bookmarks Toolbar folder: bookmarks as buttons, folders as menus, separators as hairlines,
+  an overflow menu when the items do not fit, and a button that opens the Bookmarks view. The
+  toolbar host and the `bento-bookmarks-toolbar` root attribute are as before. Private windows and
+  a window with the manager off keep Firefox's toolbar untouched; their `Cmd+D` adds the page
+  through the address row star's Places path (changed 2026-12-11, see below).
 - Vanilla Firefox surface touched or depended on:
   - `PlacesCommandHook.bookmarkPage` (`browser-places.js`): replaced once per window, at the
     mount script's evaluation. `global-scripts.js` loads `browser-places.js` before
     `browser-main.js` and before the body (where `browser-box.inc.xhtml` includes the mount
     script), so the global exists; if it is missing the patch waits for `load` and then warns.
-    The wrapper calls Firefox's original, with its arguments, whenever the window is private or
-    the manager is off (read at each call), and otherwise asks for the popup and returns a
-    resolved promise. Every entry point calls it through the global object at call time:
+    The replacement never calls Firefox's original. Whenever the window is private or the
+    manager is off (read at each call) it adds the selected page through the address row star's
+    Places path (`addPlacesBookmarkForSelectedPage`: Other Bookmarks, the page title, nothing on
+    a page that cannot be bookmarked or already has a bookmark outside Saved panels) and returns
+    that promise, which never rejects; otherwise it asks for the popup and returns a resolved
+    promise. Until 2026-12-11 it called the original there, which throws
+    `PageActions: No anchor node for bookmark` because its edit panel anchors to the address-bar
+    star Bento hides, so `Cmd+D` did nothing. Firefox's callers pass no arguments. Every entry
+    point calls it through the global object at call time:
     `Browser:AddBookmarkAs` (`browser-sets.js`: `Cmd/Ctrl+D`, the Bookmarks and app menus, the
     page context menu) and `BookmarkingUI.onStarCommand` (Firefox's own star).
     `bentoCompatNoteNative` records the original before it is replaced.
@@ -1919,8 +1958,16 @@ token)` finds a live grant for that exact tab and token, deletes it, and
     (`tabDialogShowing`), the Bookmarks view being open, or an overlay above the popup being on
     screen or loading keeps it from opening (checked again in the reveal). Every dismissal also
     ends a `Cmd+D` still waiting for the sidebar star. Chrome opens it only for pages the
-    Bento store saves (http, https, file, ftp); the panel header star is drawn `disabled` on
-    other pages.
+    manager saves (http, https, file; `isBentoSavableUrlSpec` is kept in step by hand with the
+    shell's `isSavableUrl`); the panel header star is drawn `disabled` on other pages.
+  - Request kinds (`BENTO_BOOKMARK_POPUP_OPEN`, validated by `readBookmarkPopupRequest`, which
+    keeps only the fields of the kind and refuses any other kind): `edit` (`tabId`, `url`,
+    `title`, `anchor`; the only kind that answers a `Cmd+D` request, and dropped unless it names
+    the selected tab's page), `folder` (`guid`, `anchor`: the menu of a Bookmarks toolbar folder)
+    and `overflow` (`guids`, `anchor`: the toolbar items that do not fit). A GUID is 12
+    base64url characters (the `PlacesUtils.isValidGuid` shape). `folder` and `overflow` reach
+    the document unchanged as `ui/bookmarkPopup/open`. The prototype's `group` and `spaces` kinds
+    are gone and are refused.
   - The `BentoShellAction` frame script (`content.focus()` for `ui/*` actions, for the sidebar's
     rename and select-all) now skips `ui/bookmarkPopup/`, so the open message does not take the
     focus from the popup frame.
@@ -1928,9 +1975,11 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   Firefox chrome; the popup must cover the toolbar strip; the panel header star is chrome-drawn.
   The documents themselves are extension pages.
 - Firefox update risk: if `PlacesCommandHook.bookmarkPage` is renamed or an entry point stops
-  calling it through the object, that entry point opens Firefox's own star panel again (the
+  calling it through the object, that entry point reaches Firefox's own star panel again, which
+  has no anchor in Bento and throws (the
   `[bento-compat] missing PlacesCommandHook.bookmarkPage` probe and the engine check for
-  `Browser:AddBookmarkAs` catch both). If `skipintoolbarset` stops being honoured, CustomizableUI
+  `Browser:AddBookmarkAs` catch both). The data behind the popup and the toolbar is the
+  bento-places experiment, so its update risks apply to them. If `skipintoolbarset` stops being honoured, CustomizableUI
   can remove the host, and the toolbar row is then empty (Firefox's items stay hidden by the
   stylesheet) until the next `BENTO_PANELS` payload creates it again. If `#personal-bookmarks` or `#personal-toolbar-empty` is renamed, the
   Firefox items show beside the Bento toolbar. If Firefox starts setting `collapsed` before the
@@ -1950,29 +1999,334 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   `about:config` and on a `data:` page: nothing opens and the panel header star is disabled.
   Press `Cmd+D` and, within a moment, `Cmd+L` or Esc, or switch tabs: no popup follows. Press
   `Cmd+Shift+B` with the
-  manager on: the Bento toolbar shows in the toolbar row and Firefox's bookmark items do not;
+  manager on: the Bento toolbar shows in the toolbar row and Firefox's bookmark items do not,
+  with the Bookmarks Toolbar folder's bookmarks as buttons, its folders as menus (click one: the
+  `folder` popup opens at the button) and an overflow menu when the window is narrow (the
+  `overflow` popup); a bookmark added to that folder in the Library appears at once;
   the sidebar and splitters keep their compensation (no gap above the sidebar address field);
   drag the sidebar splitter and toggle the sidebar with the toolbar open and watch the toolbar's
-  left edge follow the strip. Turn the manager off in Settings: Firefox's toolbar, star and
-  `Cmd+D` return without a restart; turn it on again: the Bento ones. In a private window
-  `Cmd+D`, the star and the toolbar are Firefox's. Run `pnpm run firefox:compat:engine` and
+  left edge follow the strip. Turn the manager off in Settings: Firefox's
+  toolbar returns without a restart, and `Cmd+D`, the Bookmarks menu item and the page context
+  menu item add an unsaved page to Other Bookmarks with no panel (the sidebar star fills) and
+  change nothing on a saved one, with no `No anchor node for bookmark` in the Browser Console;
+  turn it on again: the Bento ones. In a private window the toolbar is Firefox's and `Cmd+D`
+  adds the page the same way. Run `pnpm run firefox:compat:engine` and
   confirm `PlacesCommandHook.bookmarkPage`, `Browser:AddBookmarkAs`, `personal-bookmarks`,
   `personal-toolbar-empty` and `skipintoolbarset` are found, and watch the Browser Console for
   `[bento-compat] missing`.
 - Rollback or migration notes: removing the surface is deleting the `bookmarks-popup` overlay
   entry and host, the bookmarks toolbar functions and stylesheet block, and the
   `patchBookmarkPageCommand` call (the original function is untouched; the patch lives on the
-  window object only). Nothing persists outside `bento-tools`' store.
+  window object only). Nothing persists outside Places and the Bookmarks settings.
+
+### Places Bookmarks (bento-places Experiment)
+
+- Status: Active
+- Last updated: 2026-12-07 (cut, copy and paste; Import and Backup; review fixes: keywords through
+  create and undo, removal undo ids, a burst of additions, tag targets, case-only tag renames, the
+  undo stack after a restore; second review: a restore file is checked before anything is erased,
+  backups keep every keyword, URL changes that would delete keywords and keywords beyond Latin-1
+  are refused, removal records last as long as their undo step, tag spellings and saved searches,
+  a cut is cleared only after it moved, file dialogs over the asking window)
+- Firefox 161.0 review (2026-12-07): read from source only; every member listed below resolves in
+  the 161 tree (`node scripts/check-firefox-compat.mjs --engine engine`). The PlacesTransactions,
+  visits, charset and Mobile pref paths have not run in a built app yet. Run the checks
+  below on the first build.
+- Files or patches:
+  - `extensions/bento-tools/experiments/bento-places/api.js` and `schema.json`
+    (`browser.bentoPlaces`: `getTree`, `fetchTags`, `getVisits`, `create`, `createBookmarks`,
+    `edit`, `remove`, `move`, `sortByName`, `setTags`, `tag`, `untag`, `renameTag`, `setKeyword`,
+    `undo`, `redo`, `getUndoState`, `fetchUrlMeta`, `getOpenOptions`, `getDefaultFolder`,
+    `setDefaultFolder`, `getFavicons`, `copy`, `paste`, `canPaste`, `exportHtml`, `importHtml`,
+    `backup`, `chooseRestoreFile`, `restore`, `listBackups`, `openMigrationWizard` and the
+    `onChanged` event; the file methods and the wizard take the asking window's id)
+  - `extensions/bento-tools/manifest.json` (the `bentoPlaces` experiment; version bumped because
+    the experiment schema is cached by version)
+  - `extensions/bento-tools/src/places/` (the store that mirrors the tree; `global.d.ts` types the
+    API) and `src/messaging/protocol-handler.ts` (new window and private window openers)
+  - `scripts/firefox-compat-registry.mjs` (the `PlacesUtils`, `Bookmarks`, `PlacesTransactions`,
+    tagging, favicon, history, `PlacesEvent`, schema and pref entries, and the
+    `PlacesUtils.sys.mjs` and `ExtensionUtils.sys.mjs` module entries; those two modules are also
+    in the mount's compact probe list, while `PlacesTransactions.sys.mjs`, which the experiment
+    loads lazily, is an engine-only source entry; the clipboard and file entries: `PlacesUIUtils`
+    `handleTransferItems` and `promptLocalization`, the Library's Fluent ids, `PlacesUtils`
+    `wrapNode`, `unwrapNodes`, `getFolderContents`, `instanceId`, `endl` and the URL, HTML, text
+    and action flavours, the controller's action and empty-flavour contract, `BookmarkHTMLUtils`,
+    `BookmarkJSONUtils`, `PlacesBackups` and `MigrationUtils.MIGRATION_ENTRYPOINTS.PLACES`, all
+    engine-only; from the second review: the backup format `BookmarkJSONUtils` imports,
+    `keywords.reassign` on a URL change, RenameTag's saved-search query,
+    `PrivateBrowsingUtils.isWindowPrivate` and `extension.windowManager.get`), the regenerated
+    table below
+  - No Firefox patch and no mount script change for the experiment itself (the Library title is
+    under Bookmarks View Host).
+- Bento functionality: the Bookmarks manager (the view, the save popover and the toolbar) shows and
+  edits Firefox's own bookmarks, not a store of its own. What a user does in the Library, the
+  native star panel, Sync, an HTML import or a restore appears in the view, and what they do in the
+  view appears in the Library and the native UI: the same folders and order, tags, every keyword,
+  charsets and default save folder. Every edit goes on Firefox's shared undo stack, so Undo and
+  Redo in the Library undo and redo the manager's edits and the other way round. The experiment
+  supplies what the WebExtension `bookmarks` API cannot: tags, keywords, charsets, favicons as data
+  URLs, visit counts, undoable edits, the default save folder, the Mobile Bookmarks pref, the
+  open-many prompt prefs, and the changes that API does not report. Structure
+  changes (create, remove, move, title, url) are taken by bento-tools from `browser.bookmarks`,
+  not from here.
+- Vanilla Firefox surface touched or depended on (all in the parent process; each is a registry
+  entry):
+  - Reading the tree: `PlacesUtils.promiseBookmarksTree('root________')` (items carry `tags` as one
+    comma-separated string, the URL's first `keyword`, `charset`, dates in microseconds and a
+    `TYPE_X_MOZ_PLACE*` type), `PlacesUtils.TYPE_X_MOZ_PLACE`, `_CONTAINER` and `_SEPARATOR`,
+    `PlacesUtils.bookmarks.userContentRoots`, `getLocalizedTitle` (root titles are stored as
+    "toolbar", "menu") and the fixed GUIDs `rootGuid`, `menuGuid`, `toolbarGuid`, `unfiledGuid`,
+    `mobileGuid` and `tagsGuid` (the tags root is left out of the tree).
+  - Writes: `PlacesTransactions` (`PlacesTransactions.sys.mjs`), the undo manager the Library, the
+    sidebar and the star panel share. `NewBookmark`, `NewFolder`, `NewSeparator`, `Move`,
+    `EditTitle`, `EditUrl`, `EditKeyword`, `SortByName`, `Remove`, `Tag`, `Untag` and `RenameTag`,
+    each by its input property names; several transactions that make one edit (title and URL, a
+    bookmark with its keyword, saved tabs, a tag diff) go in one `batch`, which is one history
+    entry. `undo` and `redo` act on the top entry; `topUndoEntry` and `topRedoEntry` are the
+    history arrays themselves, which keep their identity while they move between the undo and
+    redo sides, so bento-places numbers them to name a step (`undo(expectId)` only undoes that
+    step). `remove` and `paste` read the top entry straight after their transaction and return its
+    id only when it is a new entry: a batch whose first member fails adds the rest to the entry
+    below (`TransactionsHistory.add` with `forceNewEntry` false), so the same entry means no step
+    of its own. A finished restore calls `clearTransactionsHistory()`. Places chooses every new GUID (no transaction takes one), and nothing reports a change
+    of the stack: tools reads `getUndoState` after its writes and after each delta. A batch logs a
+    failed member and goes on. `PlacesUtils.isValidGuid` checks every GUID; `PlacesUtils.bookmarks`
+    is a Proxy over `Bookmarks.sys.mjs` (`fetch` resolves the default folder and an added item's
+    `lastModified`).
+  - Tags: `PlacesUtils.tagging.getTagsForURI` (the diff `setTags` makes) and
+    `PlacesUtils.bookmarks.fetchTags`. Tags belong to a URL, so every bookmark of the URL shares
+    them; tagging with other casing renames an existing tag. `PT.Tag` makes a bookmark in Other
+    Bookmarks for a URL without one, so tools refuses unbookmarked URLs. The tagging service finds
+    a tag case-blind while `PT.Tag` counts new tags case-sensitively (its undo would untag), so a
+    change of case only is an `EditTitle` of the tag's folder under the tags root (found with
+    `promiseBookmarksTree(tagsGuid)`): `Bookmarks.update` treats a tag folder's title change as a
+    tag rename and reports `bookmark-tags-changed` for every bookmark with the tag. This holds for
+    a rename and for the inspector's tag edit. A tag added to a URL takes the spelling `fetchTags`
+    has for it (so `Tag`'s undo leaves a URL's existing tag alone), and a rename into another
+    tag's name takes that tag's spelling. `RenameTag` rewrites only the saved searches (`place:`
+    queries) that name the old tag's exact spelling, and a change of case rewrites none, so
+    bento-places finds them with `RenameTag`'s own query and points every one naming the tag in
+    any case at the new name (`EditUrl`) in the same step. The tags root and a folder in it are
+    refused as the parent of a create, a move or the default folder.
+  - Keywords: `PlacesUtils.keywords.fetch` lists every keyword of a URL (one per POST data) from
+    the in-memory cache, in insertion order; `EditKeyword` replaces `oldKeyword` on the URL that
+    keyword names, keeping its POST data, so `setKeyword` checks that `previous` belongs to the
+    bookmark's URL first. `keywords.insert` keeps one keyword per URL and POST data (a new one
+    deletes the other) and moves a keyword another URL holds: `create` passes the URL's keyword
+    without POST data as `oldKeyword` so the undo restores it, and after an undo of Bento's removal
+    the experiment re-inserts each remembered keyword that no URL holds and whose POST data the URL
+    has no keyword for (`PT.Remove`'s undo, `createItemsFromBookmarksTree`, restores only the
+    first). That record lives as long as the removal's undo step (a `FinalizationRegistry` on the
+    history entry), so every undo after a redo puts the keywords back too, and a restore drops it.
+    `fetchUrlMeta` reads a URL's tags, keywords and charset after a bookmark's URL changed:
+    `Bookmarks.update` awaits `keywords.reassign`, which moves the old URL's keywords to the new
+    one and deletes the keywords the new URL had (no undo brings those back), and reports the
+    moved keyword before `bookmark-url-changed`; `edit` refuses a change between two URLs that
+    both have keywords. A new keyword must be Latin-1: `PlacesBookmarkKeyword.keyword` is a
+    `ByteString`, and the event is built after the keyword was written, so a wider character
+    threw with the change made and no undo step.
+  - Charset: a page annotation (`PlacesUtils.CHARSET_ANNO`), read with `PlacesUtils.history.fetch`
+    (`includeAnnotations`). Removing a bookmark keeps its page row until expiration drops the
+    orphan, and `PT.Remove`'s undo ignores charsets, so `remove` remembers the charsets (and
+    keywords) of what it removes (from `promiseBookmarksTree`) and `bookmark-added` puts one back
+    with `PlacesUtils.history.update` when an undo finds the page without it.
+  - Visits: one query on `PlacesUtils.promiseDBConnection()` over `moz_places.visit_count`,
+    `last_visit_date` and `url_hash` and `moz_bookmarks.type` and `fk`, with `hash()` and
+    `carray()` for a URL list as `History.fetchMany` does; then `page-visited` (`PlacesVisit.url`,
+    `visitTime`, `visitCount`), `page-removed` and `history-cleared`, and the `visitCount` and
+    `lastVisitDate` of `PlacesBookmarkAddition`. These are the Library's Visit Count and Most
+    Recent Visit columns.
+  - Favicons: `PlacesUtils.favicons.getFaviconForPage(uri, width)` resolving to an `nsIFavicon`
+    whose `dataURI` is read. The shell cannot load `page-icon:` URLs, so the parent hands over data
+    URLs; the experiment drops one longer than 128 KB.
+  - Events: `PlacesUtils.observers.addListener` and `removeListener` (the `PlacesObservers`
+    namespace) for `bookmark-added`, `bookmark-guid-changed`, `bookmark-tags-changed`,
+    `bookmark-keyword-changed`, `favicon-changed`, `bookmark-time-changed`, `page-visited`,
+    `page-removed` and `history-cleared`, with the event fields `type`, `guid`, `url`,
+    `itemType`, `isTagging`, `lastModified`, `tags`, `dateAdded`, `visitCount`, `lastVisitDate`
+    and `visitTime`. Events for the bookmarks Places keeps under the tags root (`isTagging`) are
+    dropped. `bookmark-added` carries Sync's tags (its merge sends no tags or keyword event) and is
+    the cue to read an added item's keywords, charset and `lastModified` (an undo restores the old
+    one; `onCreated` has only `dateAdded`); no lookups are made between the restore topics, nor past
+    50 additions within 500 ms counted across notifications (`createItemsFromBookmarksTree` inserts
+    one item per `Bookmarks.insert`, so an undo of a large removal notifies one at a time), which
+    send one `resync` until additions pause.
+    `bookmark-keyword-changed` is the cue to read the URL's keywords again.
+    `bookmark-guid-changed` (Sync deduplication) becomes a `resync`, after which tools reads the
+    whole tree. The listeners exist only while the extension listens to `onChanged`.
+  - Restore: the observer topics `bookmarks-restore-begin`, `bookmarks-restore-success` and
+    `bookmarks-restore-failed` (`Services.obs`), which bracket an HTML or JSON import and a
+    restore and are forwarded as `restore` phases.
+  - Prefs: `browser.bookmarks.defaultLocation` with the meaning of
+    `PlacesUIUtils.defaultParentGuid` (empty is the toolbar; `toolbar`, `menu` and `unfiled` name
+    those roots; any other value is a GUID that must exist, else the toolbar; Bento writes a GUID);
+    `browser.bookmarks.showMobileBookmarks` (set by `PlacesSyncUtils`, observed), which shows
+    Mobile Bookmarks; `browser.tabs.warnOnOpen` and `browser.tabs.maxOpenBeforeWarn`, the
+    Library's prompt before opening many tabs.
+  - `ExtensionError` from `ExtensionUtils.sys.mjs`: the only error an experiment method can throw
+    whose message reaches the extension.
+  - Cut, copy and paste (added 2026-12-07), the Library controller's
+    (`browser/components/places/content/controller.js`) behaviour reproduced so the two paste
+    each other's nodes: copy opens each parent folder with `PlacesUtils.getFolderContents(guid,
+    false, false)` (closed afterwards) and serializes the result nodes with `PlacesUtils.wrapNode`
+    into `text/x-moz-place` (JSON joined by commas, with `itemGuid`, `parentGuid` and
+    `instanceId`), `text/x-moz-url`, `text/html` and `text/plain` (joined by `PlacesUtils.endl`),
+    then `text/x-moz-place-action` last as `copy,<profile>` or `cut,<profile>` (the `ProfD`
+    folder's leaf name), through `nsITransferable` and `Services.clipboard.setData`; a cut passes
+    an `nsIClipboardOwner` whose `LosingOwnership` becomes the `clipboard` change. Paste reads the
+    Places, URL and text flavours with `getAnyTransferData`, parses them with
+    `PlacesUtils.unwrapNodes`, rebuilds each item from the known fields (type, URL that parses,
+    title, GUIDs that are valid, `instanceId`) and drops the rest, then calls
+    `PlacesUIUtils.handleTransferItems(items, { isTag: false, guid, getIndex }, doCopy, null)`,
+    one `PlacesTransactions` batch. A cut of this profile moves and is followed by the
+    controller's `text/x-moz-place-empty` placeholder, so it pastes once; the placeholder is set
+    only when the paste moved something and the action and Places flavours are still the cut's
+    (a copy made during a slow paste stays). `canPaste` is
+    `hasDataMatchingFlavors` over the Places, URL and text flavours, the controller's own test.
+  - Import and Backup (added 2026-12-07), the Library's menu (`places.js`): an `nsIFilePicker`
+    over the window that asked (its WebExtension id mapped with `extension.windowManager.get`;
+    a private window is refused with `PrivateBrowsingUtils.isWindowPrivate`) with the Library's
+    titles
+    (`PlacesUIUtils.promptLocalization`, `places-bookmarks-*` in `browser/placesPrompts.ftl`),
+    filters and default names; `BookmarkHTMLUtils.exportToFile` and `importFromURL`,
+    `PlacesBackups.saveBookmarksToJSONFile`, `getBackupFiles`, `getDateForFile`,
+    `getBookmarkCountForFile` and `getFilenameForDate`, and `BookmarkJSONUtils.importFromFile(path,
+    { replace: true })` for a restore, which the experiment refuses unless `confirmed` is true; a
+    named backup is looked up among `getBackupFiles()` by file name, and a restore file must end in
+    `json` or `jsonlz4` as in the Library. A picked restore file is checked first
+    (`chooseRestoreFile`) and again just before the restore: read with `IOUtils.readUTF8`
+    (decompressed only for the exact `jsonlz4` ending, as `importFromFile` decides), it must hold
+    at least one user root as `BookmarkJSONUtils.import` resolves them (GUID, `root` name or the
+    mobile annotation; `tagsFolder` dropped) and only folders, separators and bookmarks with a URL
+    under them. `import` erases everything first and skips what it does not know, so any other
+    JSON file erased the collection and imported nothing. The picked path stays in the experiment
+    behind a one-use token for the window that picked it. A backup is
+    `PlacesBackups.saveBookmarksToJSONFile`'s file with `bento.keywords` added on the root object
+    (every keyword of a URL that has more than one; the tree carries the first); `import` reads
+    only the root's children, so plain Firefox restores it, and a Bento restore puts the extra
+    keywords back on URLs it bookmarked. `IOUtils.stat` caps an import at 256 MB. Import from
+    another browser calls `MigrationUtils.showMigrationWizard` with the Library's `PLACES`
+    entrypoint, over the asking window.
+- Why this cannot stay extension-only: in 161 `browser.bookmarks` has no tags, keyword,
+  `lastModified`, favicon, visit or change `source`, and its writes are not undoable from the
+  Library; `update` takes only a title and a URL; the extension glue (`ext-bookmarks.js`,
+  `handlePlacesEvents`) handles only the added, removed, moved, title and URL events, so tag,
+  keyword and favicon changes never arrive, and `onChildrenReordered`, `onImportBegan` and
+  `onImportEnded` never fire. Places and its undo manager are reachable only from the parent
+  process, which is what an experiment is.
+- Firefox update risk: `promiseBookmarksTree` is the likeliest to drift (item field names, the
+  CSV `tags`, microsecond dates), and a changed shape would make `getTree` return empty or wrong
+  nodes without an error. A renamed transaction input property makes its constructor throw and
+  the edit fail (logged); a `TransactionsHistory` that copies entries instead of returning them
+  makes `bookmarks/undo` with a `requestId` refuse every step (plain Undo still works). A changed
+  `moz_places` column or `carray()` binding makes `getVisits` reject: the manager still loads
+  (the failure is logged) and the Visits columns stay empty. The `PlacesEvent` classes are next (a
+  renamed field makes a change arrive without its payload, so the view goes stale until the next
+  reload). If Sync starts sending tags or keyword events for new bookmarks, or stops putting tags
+  on `bookmark-added`, that path is redundant or blind. If `getFaviconForPage` stops resolving to
+  a data URI, rows show no icons. If the restore topics change, an import is not noticed as one
+  event and the view follows it change by change, or not at all. If the default-location pref
+  changes meaning, the popup saves to a different folder than the native star. A renamed module
+  URL fails the experiment at load. If `wrapNode`'s JSON or the action flavour's
+  `action,profile` form changes, cut and paste between the Library and Bento stop moving (a cut
+  pastes as a copy) or stop pasting; a `handleTransferItems` signature or insertion point change
+  makes every paste fail (logged). If the importers stop sending the restore topics, tools still
+  reads the tree after an import or restore it ran itself, but not after one the Library ran.
+- Regression checks for future updates: run `pnpm run firefox:compat:engine`; watch the Browser
+  Console for `[bento-compat] missing`. In a built app, with the manager on:
+  - `getTree` shape: in the Browser Toolbox `await browser.bentoPlaces.getTree()` (from the
+    bento-tools background context) lists nodes with `guid`, `parentGuid`, `index`, `type`,
+    `title`, `dateAdded` and `lastModified` in milliseconds; the four roots have localized titles;
+    the tags root is absent; a bookmark carries `url`, `tags`, `keyword`, `keywords` and `charset`
+    where it has them; `defaultFolderGuid` names a folder; `showMobileRoot` follows the pref.
+  - Shared undo: rename, move, delete (a folder with children), tag several bookmarks, save
+    several tabs and sort a folder in the view, then press Cmd+Z in the Library after each: each
+    edit is undone in one step and the view follows. Edit in the Library and undo and redo from
+    the view. Delete in the view, edit in the Library, then press the delete toast's Undo: nothing
+    is undone (the delete is no longer the top step).
+  - Tag and keyword round trip: set tags in the view and see them in the Library's Tags view and in
+    the native star panel; rename a tag to another tag's name and see them merged; add a tag in the
+    Library and see it in the view; a second bookmark of the same URL shows the same tags. Set a
+    keyword in the view and type it in the address bar (it opens the URL); remove it and confirm it
+    stops; give a URL two keywords with different POST data in the Browser Toolbox and see both
+    in `keywords` while editing the first leaves the second.
+  - Charset: set a bookmark's page to a legacy encoding (Text Encoding menu), delete the bookmark
+    in the view, clear recent history, undo: `PlacesUtils.history.fetch(url, { includeAnnotations:
+    true })` still has the charset.
+  - Visits: visit a bookmarked page and see its count and date change; clear history and see them
+    drop.
+  - Opening: open a folder in a new window and a private window; with exactly
+    `browser.tabs.maxOpenBeforeWarn` bookmarks, the view and the toolbar folder menu's "Open all
+    in panels" ask first (`prepareOpen` returns the number as `warnAt`), and an unconfirmed
+    `bookmarks/openAll` sent from the Browser Toolbox opens nothing. A bookmarklet and a `place:`
+    query are shown and editable but not opened.
+  - Favicons: bookmark a page with an icon, a page with none and a `data:` page: the first row
+    shows the icon and the other two the default glyph. A site icon change reaches the view.
+  - Keywords through create and undo: give a URL keyword `w`, then create another bookmark of it
+    with keyword `wiki` (`browser.bentoPlaces.create` from the bento-tools background context; no
+    view control sends a keyword at creation) and press Cmd+Z: `w` is back. Give a URL two keywords with
+    different POST data, delete its only bookmark in the view and press the toast's Undo: both
+    keywords are back.
+  - Case-only tag rename: rename tag `foo` to `Foo` in the view: every bookmark keeps it, the
+    Library shows `Foo`; Cmd+Z in the Library brings `foo` back on every bookmark. With a saved
+    search on `foo` (Library, Organize > Save search on a tag), rename `foo` to `Foo` and then to
+    `Bar`: the search shows the bookmarks tagged `Bar`. In the inspector, change only the case of
+    a bookmark's tag and press Cmd+Z: the bookmark keeps the tag.
+  - Keywords: delete a bookmark whose URL has two keywords, Undo, Redo, Undo: both keywords are
+    back. Change a keyworded bookmark's address to another keyworded bookmark's address: the view
+    refuses it with a reason. Type a CJK keyword in the inspector: refused with a reason, nothing
+    changes. Back up with a URL holding two keywords, restore the file: both are back; restore the
+    same file in plain Firefox: it restores with the first keyword.
+  - Large undo: delete a folder of 200 bookmarks in the view and press the toast's Undo: the view
+    reloads once (one `resync`) and shows the folder.
+  - Restore and undo: edit a bookmark, restore a backup from the view: Undo is disabled in the
+    view and the Library.
+  - Cut, copy and paste: cut in the view, copy text in another app, then paste in the view: the
+    copied text is still on the clipboard afterwards.
+    Copy a bookmark and a folder in the view and paste them in the Library,
+    the bookmarks toolbar and a text editor (URLs and titles); copy in the Library and paste in
+    the view; cut in the view and paste in the Library, then paste again (nothing is pasted); cut
+    in the Library and paste in the view (it moves, and the Library's cut items stop looking cut);
+    copy plain text with two URLs and a word from another app and paste in the view (two
+    bookmarks, the word reported); each paste is one Cmd+Z in the Library. Paste stays offered
+    after copying in another app and returning to the window.
+  - Import and Backup: from the view export to HTML and import the file into a fresh profile;
+    back up to JSON; restore from that file (picked first; the question names it and opens with
+    Cancel focused) and from an automatic backup (the question names its date) and see the view
+    reload after; pick a .html file for a restore (unsupported file type) and a JSON file that is
+    not a backup, such as a `package.json` (refused, every bookmark and the undo history stay);
+    cancel each dialog; open the migration wizard. With two windows, start a backup from the back
+    one: the dialog opens over that window. The file dialogs show the Library's titles.
+  - Restore topics: import an HTML bookmarks file and restore a JSON backup from the Library with
+    the view open: the view reloads when the restore ends and shows the new tree, and a failed
+    restore (a corrupt file) leaves it showing the tree Places holds, with no stuck loading state.
+  - Default-location pref: with the pref empty, `menu`, `unfiled` and a folder GUID in turn, the
+    popup's folder and the native star panel's folder agree; a deleted GUID falls back to the
+    toolbar; choosing a folder in the popup changes what the native star panel shows.
+  - Sync (needs a Firefox account): a bookmark with tags and a keyword added on another device
+    shows them in the view after a sync; a deduplicated bookmark leaves no stale copy; with mobile
+    bookmarks on the account, Mobile Bookmarks shows even when empty.
+  - Private window: the view and the popup are refused; the native star and Library work.
+- Rollback or migration notes: removing the experiment removes the manager's data source: the
+  store reports `loadFailed` and the view shows its retry state. Nothing is stored by the
+  experiment; the only write outside bookmarks and their undo history is the default-location
+  pref, which is Firefox's own, and a charset put back on a page an undo restored.
 
 ### Native Sidebar Context Menu (mount script)
 
 - Status: Active
-- Last updated: 2026-11-16
+- Last updated: 2026-12-07
 - Files or patches:
   - `src/browser/base/content/bento-shell-mount.js` (`showNativeSidebarMenu`,
     `appendNativeMenuItems`, `clearNativeSidebarMenu`, and the placement branch at the end of
     `handleSidebarContextMenuTitle`)
-  - `extensions/bento-shell/src/App.tsx` (the `icon` field of the menu payload) and
+  - `src/browser/base/content/bento-shell-mount.js` command handler: `review-duplicates`
+    dispatches `{ type: 'ui/reviewDuplicates', tabId }` and `also-open-in:<tab id>` dispatches
+    `{ type: 'tab/goToCopy', sourceId, copyId }` (the menu's tab and the item's tab), both
+    through `dispatchShellAction` (2026-12-07, tab dedupe)
+  - `extensions/bento-shell/src/App.tsx` (the `icon` field of the menu payload, the Also open
+    in submenu and the Review duplicates item) and
     `extensions/bento-shell/src/menu/workspaceMenuIcons.ts` (the 32px workspace icons)
   - `scripts/firefox-compat-registry.mjs` (new entries `menu and menuitem image attribute
     (.menu-icon srcset)`, `NativeMenu icon from the first <img> child` and `NativeMenuMac
@@ -1985,7 +2339,17 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   `openPopupAtScreen`. The menu follows Bento's Light/Dark mode, not the system appearance,
   and the "Move to workspace" and "Move folder to workspace" rows show each workspace's emoji
   or initial. The New button's dropdown (`placement: 'bottom start'`) stays on the Mux menu
-  overlay (`showChromeMenu`).
+  overlay (`showChromeMenu`). The tab menu also carries "Also open in" (a submenu of the
+  other workspaces holding the tab's exact address, item ids `also-open-in:<tab id>`, each
+  with the workspace icon) and "Review duplicates" (`review-duplicates`). The second is a
+  document-local `ui/*` shell action: `dispatchShellAction` sends it to the sidebar frame's
+  `BentoShellAction` frame script, which focuses the sidebar content (`content.focus()` for
+  `ui/*`) and posts it on the `bento-shell-bus` BroadcastChannel stamped with the window id,
+  in private windows too (`isDocumentLocalShellAction` keeps it off the bus hub). The sidebar
+  opens its duplicates view; the background ignores `ui/*`. Chrome does not turn the id in
+  `also-open-in:<tab id>` into an activation: tools goes to that tab only if it still has the
+  menu tab's exact address and is a regular sidebar tab of a regular window, and refuses a
+  private window's request.
 - Vanilla Firefox surface touched or depended on:
   - `XULPopupElement.openPopupAtScreen` with `isContextMenu`, which macOS turns into an
     `NSMenu` while `widget.macos.native-context-menus` is on (the Firefox default). With the
@@ -2014,9 +2378,49 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   confirm neither submenu item appears. Set Bento to Light with macOS in Dark mode and
   confirm the menu is light, then Bento Dark and confirm it is dark. Choose Rename tab and
   confirm the inline field takes the focus. Open the New button's menu and confirm it is still
-  the Mux menu.
+  the Mux menu. With a tab's address open in another workspace, right-click it and confirm
+  "Also open in" lists that workspace with its icon and choosing it switches to that copy;
+  with that workspace shown in a second window, choosing it raises that window with the copy
+  selected; after the listed copy navigates to another address, choosing it does nothing;
+  with the address open twice in this workspace, choose "Review duplicates" and confirm the
+  sidebar shows the duplicates view at that address, in a regular and a private window.
 - Rollback or migration notes: send every placement to `showChromeMenu` again (the Mux menu
   then ignores `icon`).
+
+### Duplicate Close And Undo (tabs and sessions APIs)
+
+- Status: Active
+- Last updated: 2026-12-07
+- Files or patches: none in Firefox. `extensions/bento-tools/src/messaging/protocol-handler.ts`
+  (`closeReviewedDuplicates`, `removeAndAttributeDuplicates`, `undoCloseDuplicateTabs`,
+  `newestClosedFirst`) and `extensions/_shared/tab-duplicates.ts` (`withinUndoLimit`,
+  `canRecreateClosedDuplicate`, `NON_WEB_CLOSE_LIMIT`, which the duplicates view's button also
+  counts by).
+- Bento functionality: closing a workspace's duplicate tabs, and one Undo that brings back
+  every tab it closed.
+- Vanilla Firefox surface touched or depended on: public WebExtension APIs whose behavior the
+  undo guarantee rests on. `tabs.create` refuses `file:` and other non-web addresses, so those
+  tabs come back only from SessionStore's closed-tab entries; the window keeps
+  `browser.sessionstore.max_tabs_undo` of them (25), which Bento assumes equals
+  `sessions.MAX_SESSION_RESULTS` (25, hard-coded as `NON_WEB_CLOSE_LIMIT`) when it caps how
+  many such tabs one close may close.
+  `Tabbrowser.removeTabs` (behind `tabs.remove`) closes tabs with a `beforeunload` listener and
+  the selected tab after the others, so Bento closes the web copies in one awaited call and the
+  others in a second one to make theirs the newest entries. `sessions.getRecentlyClosed` sorts
+  by `closedAt`, newest first, but lists tabs closed in the same millisecond oldest first
+  (`SessionStore.#saveClosedTabData`), so Undo orders entries by `sessionId`, which
+  `Tab.convertFromSessionStoreClosedData` takes from SessionStore's increasing `closedId`.
+  Session values set with `sessions.setTabValue` travel in the closed-tab entry to the
+  restored tab.
+- Why this cannot stay extension-only: it is extension-only; logged because a Firefox change to
+  any of the behaviors above silently breaks the undo guarantee.
+- Firefox update risk: low. A different `max_tabs_undo` default or a Bento pref below 25 would
+  let a close drop tabs Undo cannot bring back.
+- Regression checks for future updates: open one `file://` page 36 times in a workspace
+  (35 duplicates), close its duplicates and Undo: the notice counts 25, ten copies stay open,
+  and all 25 return at their places.
+  Repeat with an `https` address 30 times: 29 close and all return.
+- Rollback or migration notes: none.
 
 ### Search Engine Icons (bento-privacy Experiment)
 
@@ -2311,6 +2715,68 @@ token)` finds a live grant for that exact tab and token, deletes it, and
 - Rollback or migration notes: without `getCreationKind` every tab takes the retry path (the
   ~1 s delay) and nothing else changes.
 
+### Imported Tab Icons (bento-external-sessions Experiment)
+
+- Status: Active
+- Last updated: 2026-12-07
+- Read from source only; not yet run against a built app. Run the checks below on the first
+  build.
+- Files or patches:
+  - `extensions/bento-tools/experiments/bento-external-sessions/api.js` and `schema.json`
+    (`browser.bentoExternalSessions.applyImportedFavicons`)
+  - `extensions/bento-tools/manifest.json` (version 0.1.19: the experiment schema changed)
+  - `extensions/bento-tools/src/externalMerge/ExternalMergeExecutor.ts` (the caller)
+  - No Firefox patch and no mount script change.
+- Bento functionality: tabs added by the manual browser session merge show the icon the source
+  browser stored for each page while they are still asleep, instead of the default icon. See
+  [session-merge-backups.md](technical/session-merge-backups.md#imported-tab-icons).
+- Vanilla Firefox surface touched or depended on:
+  - `gBrowser.setIcon(tab, dataURI)` on a lazy tab, as SessionStore does for a pending tab. It
+    accepts only `chrome:`, `about:`, `resource:` and `data:` URLs, and writes
+    `browser.mIconURL`, which is not one of the lazy browser's bound properties
+    (`#browserBindingProperties`), so the tab is not woken. With
+    `browser.tabs.remoteSVGIconDecoding` it reads `browser.browsingContext`, null on a lazy
+    browser. `TabAttrModified` (`image`) reaches `tabs.onUpdated` as `favIconUrl`
+    (`ext-browser.js` `_favIconUrl` reads `getIcon`).
+  - SessionStore's tab state cache: `tabs.create({ discarded })` calls `SessionStore.setTabState`,
+    whose `#restoreTab` caches `image: ""`; `TabState.collect` saves that instead of
+    `getIcon(tab)` while it is cached, and `#updateTabLabelAndIcon` would set it when the tab
+    wakes. The experiment clears it with `TabStateCache.update(browser.permanentKey,
+    { image: null })` (`moz-src:///browser/components/sessionstore/TabStateCache.sys.mjs`).
+  - `extension.tabManager.get(tabId).nativeTab` and the tab's `linkedPanel` (empty on a lazy
+    tab), `documentGlobal.gBrowser`. Registry entries: `gBrowser.setIcon`,
+    `TabStateCache.update`, `SessionStore caches a restored tab image`,
+    `TabState.collect saves getIcon`, `tabs.onUpdated favIconUrl from TabAttrModified image`,
+    `Node.documentGlobal`, `MozBrowser.permanentKey`, `MozTabbrowserTab.linkedPanel`,
+    `Sqlite.openConnection`, `Timer.sys.mjs`, `Places favicons.sqlite schema`.
+  - `Sqlite.openConnection` (read-write, so a copied hot journal can roll back) on a private
+    temp copy of the source store, with `onRow` streaming and `interrupt()` at a 10 s
+    deadline (timers from `Timer.sys.mjs`); the Places `favicons.sqlite` schema (`moz_pages_w_icons`, `moz_icons_to_pages`, `moz_icons`) of a
+    Firefox or Zen source profile. Chromium's `Favicons` schema (`icon_mapping`,
+    `favicon_bitmaps`) is not Firefox's and has no registry entry.
+- Why this cannot stay extension-only: the WebExtension tabs API cannot set a tab's icon, and
+  extension code cannot read another browser's files. It needs no Firefox patch: the existing
+  `bento-external-sessions` experiment reads the stores and sets the icon.
+- Firefox update risk: `setIcon` refusing `data:` URIs or starting to insert a lazy browser (for
+  example by reading a bound property) would leave merged tabs without icons or wake every
+  merged tab, the dangerous direction; a `TabStateCache` move, or `#restoreTab` no longer caching
+  `image`, changes whether the cache clear is still needed (with no clear, icons are lost on
+  restart); a Places schema change makes Firefox and Zen lookups find nothing (default icons, no
+  error).
+- Regression checks for future updates: run `pnpm run firefox:compat:engine`; in a built app:
+  - Merge a Chrome profile and a Firefox profile from the command palette's Merge browser
+    session. Confirm the imported rows show their sites' icons, faded, and that every imported
+    tab stays asleep (`await browser.tabs.query({ discarded: true })` in the bento-tools
+    background console lists them all).
+  - In the Browser Toolbox Console confirm no `Attempt to set a remote URL` error and no
+    `[bug 1345098] Lazy browser prematurely inserted` message from the merge.
+  - Quit and relaunch: the imported rows keep their icons before they load. Select one: the
+    icon stays until the page supplies its own.
+  - With Chrome running during the merge, icons still appear; with no `Favicons` file (rename
+    it) the merge succeeds with default icons.
+- Rollback or migration notes: removing `applyImportedFavicons` leaves merged tabs with the
+  default icon; the executor skips the call when the experiment does not offer it.
+
 ### Interface Scale (bento-privacy Experiment)
 
 - Status: Active
@@ -2375,7 +2841,39 @@ token)` finds a live grant for that exact tab and token, deletes it, and
 ### Core UI And Window Sync Patch Stack
 
 - Status: Active
-- Last updated: 2026-11-15
+- Last updated: 2026-12-05
+- Token names (2026-12-05): Bento's short-name token bridge (`--neutral-*`,
+  `--color-*`, `--space-*`, `--radius-*`, `--shadow-*` and the rest) was removed.
+  The `+` lines of core-ui/12, core-ui/13 and core-ui/14 now read the public Mux
+  token each name pointed at (`--radius-s` became
+  `--muxui-reference-dimension-radius-s`, `--shadow-l` became
+  `--muxui-reference-effect-shadow-l`, `--neutral-10` became
+  `--muxui-semantic-color-neutral-10`), with the same computed values. Firefox's own
+  design tokens that Bento overrides keep their names (`--font-size-root`,
+  `--font-size-small`, `--space-large`, `--space-medium`, `--space-small`,
+  `--space-xsmall`, `--space-xxsmall`, `--text-color`, `--popup-border-color`):
+  `scripts/generate-chrome-tokens.mjs` writes them as their own unlayered block
+  (`FIREFOX_TOKEN_OVERRIDES`). Patch 12's `+` lines declare and read `--text-color`;
+  `--space-large` and `--space-medium` appear only in its context lines, Firefox's own
+  CSS. Firefox 161 reads `--popup-shadow` only in `aboutReader.css`, which declares its
+  own value and does not link the sheet, so Bento no longer overrides it. Accepted
+  change: Firefox 161's `restore-from-backup.css` reads
+  `var(--label-font-weight, normal)`, which the bridge filled with Mux's label weight; it
+  now falls back to `normal`, so the restore-from-backup password label in
+  about:preferences uses Firefox's normal weight. Bento adds no override for it. Also
+  accepted: the link preview card (`genai/content/link-preview-card.css`, in the browser
+  window) reads `var(--space-xs)` for its key points gap, which the bridge filled; it now
+  gets no gap, as in stock Firefox (key points need ML, which `prefs/bento.js` turns off).
+  A check of every removed name against Firefox 161 found no other reader in a document
+  that links the sheet. One intended change: patch 12's `--background-color-overlay` reads
+  `--muxui-semantic-effect-scrim` (neutral-100 at 48%) in place of the removed
+  `--scrim-strong` (72%), so the about:preferences overlay is lighter. A document that
+  links `bento-chrome-tokens.css` without the root theme attributes now gets Mux's
+  unscoped values for the tokens these patches map, where the bridge names computed to
+  nothing before. Regression check: `about:preferences`, `about:logins` and the
+  Passwords sidebar look as before in light and dark (only the preferences overlay is
+  lighter, and the restore-from-backup password label uses Firefox's normal weight),
+  and the checks under Native Preferences Layout pass.
 - About: page theming (2026-11-15): core-ui/13 and core-ui/14 lose their colour
   blocks, `color-scheme: light`, the `<meta name="color-scheme" content="light">`
   changes and the static `data-bento-theme`/`data-color-mode`/`data-theme` root
@@ -2383,7 +2881,7 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   `aboutLogins.html`, `aboutLoginsImportReport.html` and `megalist.html`, a `:root,
   :host` block of shape and elevation tokens (`--border-radius-*`, `--border-width`,
   and in about:logins `--box-shadow-level-2` and `--popup-box-shadow`), and
-  `login-message-popup.css`'s `box-shadow: var(--shadow-l)`. The unused
+  `login-message-popup.css`'s `box-shadow: var(--muxui-reference-effect-shadow-l)`. The unused
   `--input-text-*` lines are gone (no Firefox 160 file reads them). chrome-layout/01
   adds the sheet's `jar.mn` line and chrome-layout/04 the actor; core-ui/20's index
   line follows the new `moz.build` blob. The series replays on the 160.0 base
@@ -2627,7 +3125,7 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   reach that shadow root, so the field took Firefox's
   `light-dark(#ffffff, #42414d)` under the document's `color-scheme: normal` and
   showed `#42414d` in light mode while the sidebar document preferred dark. The
-  host rule now sets the current names from the `--field-*` aliases. The
+  host rule now sets the current names from the `--bento-sidebar-field-*` values. The
   Bookmarks sidebar was not affected because the mount script replaces its
   `moz-input-search` with a plain input styled directly. The variable contract has a
   firefox-compat entry (`moz-input-text --input-background-color`).
@@ -3185,7 +3683,7 @@ var(--ext-theme-background-transition)` on `#nav-bar` only matters if a theme ch
   rendering preferences cards and box groups as borderless neutral-5 tiles. The
   document root carries `data-bento-theme="default"` and a `data-color-mode`
   that `preferences.js` copies from the root of the window hosting the page,
-  because the token sheet's aliases and mode blocks apply only to elements with
+  because the token sheet's Mux tokens and mode blocks apply only to elements with
   those attributes; `color-scheme` follows the same attribute so Firefox's
   `light-dark()` tokens agree. Settings subdialogs load `preferences.css` too:
   `gSubDialog` injects the token sheet into them and `preferences.js` copies
@@ -3225,7 +3723,8 @@ var(--ext-theme-background-transition)` on `#nav-bar` only matters if a theme ch
   `background-color` and `border-radius` of the shadow `#input` of
   `#searchInput` on `about:preferences`, and of `#searchBox` in the Site Data
   dialog (`gSubDialog.open('chrome://browser/content/preferences/dialogs/siteDataSettings.xhtml')`).
-  They must equal `--neutral-10` and `--radius-s`, not `#ffffff`/`#42414d`, and
+  They must equal `--muxui-semantic-color-neutral-10` and
+  `--muxui-reference-dimension-radius-s`, not `#ffffff`/`#42414d`, and
   the `var(--input-*)` names in the new `moz-input-text.css` and
   `moz-input-search.css` must still be the ones this patch sets. Open Clear recent history from the
   browser window (`Sanitizer.showUI(window)`) in light and dark mode and flip the
@@ -3234,7 +3733,8 @@ var(--ext-theme-background-transition)` on `#nav-bar` only matters if a theme ch
   `preferences.css` in its sheets, and its controls and Delete button match the
   Settings copy. On `about:preferences` read the computed
   `--background-color-box`, `--border-radius-circle`, `--space-large` and
-  `--neutral-5` on the root (all must be non-empty), confirm
+  `--neutral-default-5` on the root (all must be non-empty; `--neutral-default-5` is
+  declared only under `[data-bento-theme='default']`), confirm
   `data-color-mode` follows the sidebar color mode control in both directions
   (the page's own `prefers-color-scheme` does not), also after moving the
   Settings tab to a new window (`gBrowser.replaceTabWithWindow`) and closing the
@@ -3253,7 +3753,7 @@ var(--ext-theme-background-transition)` on `#nav-bar` only matters if a theme ch
   warning/info boxes, and QR/AI promo surfaces; confirm forced colors still
   follows Firefox/system colors. Open Connection Settings and Delete browsing
   data in light and dark mode: the dialog root carries the page's
-  `data-bento-theme` and `data-color-mode`, `--border-color` and `--neutral-20`
+  `data-bento-theme` and `data-color-mode`, `--border-color` and `--neutral-default-20`
   are non-empty in the dialog document, radios, checkboxes, fields, the select
   and Cancel show borders or fills, the Delete button uses the Bento danger
   fill, and flipping the mode with a dialog open updates the dialog.
@@ -3279,8 +3779,7 @@ var(--ext-theme-background-transition)` on `#nav-bar` only matters if a theme ch
   later the same day (see the Shell Bus Relay entry); bento-tools numbers its own
   run for durable-operation ownership.
 - Bento functionality: none; Bento's settings live in the Settings palette
-  (entry above). `bento-tools` deletes the retired `bento.nativeSessions.v1`
-  storage key at startup and keeps `bento.nativeOperations.v1`, the durable
+  (entry above). `bento-tools` keeps `bento.nativeOperations.v1`, the durable
   operation records the palette still uses. The `BentoOpenMergePalette` window
   listener of the mount script was removed with the pane's Merge button.
 - Vanilla Firefox surface no longer touched: config-backed preferences panes
@@ -4508,7 +5007,7 @@ below is generated; edit the registry, then run
 | `.browserContainer panel structure` | source (engine only) | Bento finds a panel browser as :scope > .browserContainer browser inside the tab panel. | `reconcilePanelsSplitView`, `getLivePanelBrowser` | `browser/components/tabbrowser/Tabbrowser.sys.mjs:3274` |
 | `gBrowser.tabpanels` | member (runtime) | The #tabbrowser-tabpanels element hosting every panel; attachTabSelectListener waits for it. | `attachTabSelectListener`, `reconcilePanelsSplitView` | `browser/components/tabbrowser/Tabbrowser.sys.mjs:244` |
 | `gBrowser.tabContainer` | member (runtime) | Receives TabSelect/TabOpen listeners; attachTabSelectListener waits for it. bento-tab-state observes its subtree for the crashed attribute and listens to its TabOpen to record each tab's creation kind. | `attachTabSelectListener`, `extensions/bento-tools/experiments/bento-tab-state/api.js#tabContainer` | `browser/components/tabbrowser/Tabbrowser.sys.mjs:240` |
-| `MozTabbrowserTab.linkedPanel` | member (runtime) | Id of the tab panel (a get/set accessor on the MozTab prototype); Bento resolves it with getElementById to reach the panel DOM. It is empty on a lazy (discarded or not yet restored) tab, which bento-tab-state tests before it reads the tab browser, as Firefox's tabs API does for `discarded`. | `reconcilePanelsSplitView`, `getLivePanelBrowser`, `extensions/bento-tools/experiments/bento-tab-state/api.js#linkedPanel` | `toolkit/content/widgets/tabbox.js:851` |
+| `MozTabbrowserTab.linkedPanel` | member (runtime) | Id of the tab panel (a get/set accessor on the MozTab prototype); Bento resolves it with getElementById to reach the panel DOM. It is empty on a lazy (discarded or not yet restored) tab, which bento-tab-state tests before it reads the tab browser, as Firefox's tabs API does for `discarded`, and which the session merge requires before it sets an imported icon (a tab that has a panel shows its own page's icon). | `reconcilePanelsSplitView`, `getLivePanelBrowser`, `extensions/bento-tools/experiments/bento-tab-state/api.js#linkedPanel`, `extensions/bento-tools/experiments/bento-external-sessions/api.js#linkedPanel` | `toolkit/content/widgets/tabbox.js:851` |
 | `Element.prototype.moveBefore` | method (runtime) | Re-parents #tabbrowser-tabbox and #bento-side-panel-host at startup without recreating the frameloader of the first tab browser (no pref gate in 154); insertBefore is the fallback. | `moveNodeBefore` | `dom/webidl/ParentNode.webidl:34` |
 | `MozBrowser.connectedMoveCallback` | source (engine only) | moveBefore on a browser element ends in this no-op callback instead of destruct() and construct(). | `moveNodeBefore` | `toolkit/content/widgets/browser-custom-element.mjs:438` |
 | `XULFrameElement UnbindFromTree IsMove` | source (engine only) | UnbindFromTree keeps the frameloader when the unbind is a move; insertBefore and appendChild destroy it. | `moveNodeBefore` | `dom/xul/XULFrameElement.cpp:165` |
@@ -4532,9 +5031,11 @@ below is generated; edit the registry, then run
 | `DOMWindowClose` | source (engine only) | Chrome-only event the window receives before a script close (window.close(), windows.remove, Cmd+Shift+W after WindowIsClosing) tears it down, and on a quit. Nothing after it can cancel the close once it passes, so the window's live tabs are handed to a window that stays here. | `attachWindowCloseHandover`, `handOverTabsBeforeClose` | `dom/base/nsGlobalWindowOuter.cpp:6123` |
 | `BrowserElementParent DOMWindowClose` | source (engine only) | A tab's window.close() reaches the chrome window as a DOMWindowClose that bubbles from the browser element and is not cancelable. Bento acts only on one targeted at the window; notePageClose records the tab that asked, which is not handed over when the tabbrowser then closes the window for it (the window's only tab). | `notePageClose`, `handOverTabsBeforeClose` | `toolkit/actors/BrowserElementParent.sys.mjs:25` |
 | `window.onclose WindowIsClosing` | source (engine only) | The OS close button dispatches a cancelable close event, answered by window.onclose = WindowIsClosing (closing-tabs warning, beforeunload prompts). Bento adds its own listener after that handler and acts only when the event is not already cancelled. | `attachWindowCloseHandover`, `handOverTabsBeforeClose` | `browser/base/content/browser-main.js:44` |
-| `remote <browser> key events reach the parent first` | source (engine only) | The chrome process sees a key event for a remote <browser> before that browser's document does: EventStateManager dispatches it in the parent, with the <browser> element as event.target, and only then forwards it to the child with SendRealKeyEvent. The capture-phase Esc listener relies on this to skip an Esc aimed at the Settings frame (event.target.id) and leave it to the Settings document; if the order changed, it would either miss the frame or consume Esc for every stage. | `attachPaletteEscListener` | `dom/events/EventStateManager.cpp:2314` |
-| `DOMWillOpenModalDialog` | source (engine only) | Chrome-only bubbling event that PromptParent fires on the prompting <browser> (on its Window for a prompt in this process) just before a prompt opens, the Leave page prompt of a tab or window close included. Tab-modal prompts are drawn inside the page's .browserSidebarContainer, which the Bookmarks view hides, so the window listens in the capture phase and, for a browser the window shows, closes the view at once (no fade, no focus move) and cancels a pending open; the event comes before the dialog exists. A prompt of a background tab is left alone and looked at again after the event: tabbrowser's own capture listener for it (Tabbrowser.sys.mjs) selects the tab of a Leave page prompt right after Bento's, firing TabSelect before TabDialogBox sets tabDialogShowing, so by the second look that tab is shown and has the attribute. | `attachBookmarksViewDialogListener`, `closeBookmarksViewForDialog` | `browser/actors/PromptParent.sys.mjs:207` |
+| `remote <browser> key events reach the parent first` | source (engine only) | The chrome process sees a key event for a remote <browser> before that browser's document does: EventStateManager dispatches it in the parent, with the <browser> element as event.target, and only then forwards it to the child with SendRealKeyEvent. The capture-phase Esc listener relies on this to skip an Esc aimed at the Settings or command palette frame (event.target.id) and leave it to that document; if the order changed, it would either miss the frame or consume Esc for every stage. | `attachPaletteEscListener` | `dom/events/EventStateManager.cpp:2314` |
+| `DOMWillOpenModalDialog` | source (engine only) | Chrome-only bubbling event that PromptParent fires on the prompting <browser> (on its Window for a prompt in this process) just before a prompt opens, the Leave page prompt of a tab or window close included. Tab-modal prompts are drawn inside the page's .browserSidebarContainer, which the Bookmarks view hides, so the window listens in the capture phase and, for a browser the window shows, closes the view at once (no fade) and cancels a pending open; the event comes before the dialog exists, so a focus still in the view goes back to the opener before the dialog records the focused element (SubDialogManager._topLevelPrevActiveElement). A prompt of a background tab is left alone and looked at again after the event: tabbrowser's own capture listener for it (Tabbrowser.sys.mjs) selects the tab of a Leave page prompt right after Bento's, firing TabSelect before TabDialogBox sets tabDialogShowing, so by the second look that tab is shown and has the attribute. | `attachBookmarksViewDialogListener`, `closeBookmarksViewForDialog` | `browser/actors/PromptParent.sys.mjs:207` |
 | `dialogopen` | source (engine only) | Bubbling event SubDialog dispatches on a dialog's overlay once it is sized and shown, after TabDialogBox set tabDialogShowing. Every tab dialog fires it, also those that fire no DOMWillOpenModalDialog (print preview, share, screenshots), so the Bookmarks view closes for any dialog whose overlay sits in the .browserSidebarContainer of a browser the window shows. A window-level dialog (gDialogBox) is outside that container and leaves the view open, and so does a dialog of a background tab. | `attachBookmarksViewDialogListener`, `closeBookmarksViewForDialog` | `toolkit/modules/SubDialog.sys.mjs:539` |
+| `SubDialogManager._topLevelPrevActiveElement` | source (engine only) | SubDialogManager.open records document.activeElement when its first dialog opens and focuses it again when the last one closes. The Bookmarks view closes for DOMWillOpenModalDialog before that record, and gives a focus still in its frame back to the opener first: the frame is display:none by then, and a record of it would leave the focus on nothing once the prompt is answered. If Firefox records the element later or elsewhere, check that answering an alert() that closed the view leaves the focus on the page. | `hideBookmarksView`, `closeBookmarksViewForDialog` | `toolkit/modules/SubDialog.sys.mjs:1074` |
+| `nsSubDocumentFrame.PropagateIsUnderHiddenEmbedderElement` | source (engine only) | A frame whose embedder has no layout box (display:none) has BrowsingContext.isUnderHiddenEmbedderElement set, and nsIFrame::IsVisibleConsideringAncestors makes its elements unfocusable; nsSubDocumentFrame::Init clears it when the embedder is laid out again. The Bookmarks view's reveal reads the host's layout (getBoundingClientRect) before it sends the show, so the cleared state reaches the view's process ahead of the show and its search field can take the focus. If the clearing moves out of frame construction, the field can stay blank on open. | `showBookmarksView` | `layout/generic/nsSubDocumentFrame.cpp:183` |
 | `tabDialogShowing` | source (engine only) | Attribute on a <browser> while its TabDialogBox has a dialog open, tab-modal prompts and content prompts included: _onFirstDialogOpen sets it when the first dialog opens and _onLastDialogClose removes it with the last. Firefox reads it for the selected browser the same way (popup notification suppression, tab-switch focus). The Bookmarks view refuses to open while a browser the window shows has it, cancels a pending open at its reveal, and closes when a tab that has it is selected (TabSelect) or joins the split view, because the prompt is drawn in the .browserSidebarContainer that the view hides. Firefox focuses an existing dialog on selection and fires no dialog event for it. | `isTabDialogShowing` | `browser/base/content/browser.js:4607` |
 | `TabDialogBox._containerFor` | source (engine only) | Where a tab dialog is drawn: appended to browser.closest('.browserSidebarContainer, .webextension-popup-stack, .sidebar-browser-stack'). The Bookmarks view hides every .browserSidebarContainer under its host, so a dialog there is invisible; closeBookmarksViewForDialog tells that container from a window-level dialog by the same selector, and isPageContainerShown compares it with the container of each browser the window shows. If Firefox draws page prompts elsewhere, the view would stay open over them or close for dialogs it does not hide. | `closeBookmarksViewForDialog`, `isPageContainerShown` | `browser/base/content/browser.js:4475` |
 | `gFissionBrowser` | source (engine only) | A window runs with Fission or without; swapBrowsersAndCloseOther refuses to swap a tab between the two, so a window in another mode is not chosen to take tabs. | `findHandoverSurvivor` | `browser/base/content/browser.js:691` |
@@ -4593,14 +5094,14 @@ below is generated; edit the registry, then run
 | `sidebar-box` | element (runtime) | Native Bookmarks/History sidebar container; Bento drives its width, persistence and splitter feedback. | `attachNativeSidebarSplitterFeedback` | `browser/base/content/browser-box.inc.xhtml:12` |
 | `sidebar-splitter` | element (runtime) | Native sidebar splitter whose resize behavior Bento replaces. | `attachNativeSidebarSplitterFeedback` | `browser/base/content/browser-box.inc.xhtml:28` |
 | `navigator-toolbox` | element (runtime) | Native toolbox whose separators and offsets Bento adjusts. | `attachSidebarChromeDivider` | `browser/base/content/navigator-toolbox.inc.xhtml:5` |
-| `nav-bar` | element (runtime) | Native navigation toolbar; Bento aligns its controls with the Bento sidebar. While the Bookmarks view is open it stays laid out, visible and effect-free as the strip that carries the window controls, and every child but the button box is hidden with visibility (the controls inside #nav-bar-customization-target slide up and fade first). | `attachToolbarNavigationAlignment`, `getPanelNavigatorToolbarTarget`, `src/browser/base/content/bento-shell-mount.css#bento-bookmarks-view` | `browser/base/content/navigator-toolbox.inc.xhtml:109` |
+| `nav-bar` | element (runtime) | Native navigation toolbar; Bento aligns its controls with the Bento sidebar. While the Bookmarks view is open it stays laid out, visible and effect-free as the strip that carries the window controls, and every child but the button box is hidden with visibility, at once (no transition). | `attachToolbarNavigationAlignment`, `getPanelNavigatorToolbarTarget`, `src/browser/base/content/bento-shell-mount.css#bento-bookmarks-view` | `browser/base/content/navigator-toolbox.inc.xhtml:109` |
 | `titlebar-buttonbox-container` | source (engine only) | The window controls inside #nav-bar (the nav-bar copy of titlebar-items.inc.xhtml). The Bookmarks view hides every other child of #nav-bar and keeps this one visible and effect-free: macOS draws the traffic lights itself and Gecko positions them from the rects of the window buttons in the .titlebar-buttonbox inside, so hiding or fading this box, #nav-bar or #navigator-toolbox, or giving an ancestor opacity, a transform, a translate or a filter, makes them leave the window. If Firefox renames the class, the view would hide the controls. | `src/browser/base/content/bento-shell-mount.css#titlebar-buttonbox-container` | `browser/base/content/titlebar-items.inc.xhtml:5` |
-| `nav-bar-customization-target` | element (runtime) | Toolbar item container observed for placement changes. Its direct children are the strip controls that slide up and fade when the Bookmarks view opens (translate and opacity, staggered, hidden with visibility after); it is a sibling of the window button box, never an ancestor, so the traffic lights are unaffected. | `attachToolbarNavigationAlignment`, `getPanelNavigatorToolbarTarget`, `src/browser/base/content/bento-shell-mount.css#nav-bar-customization-target > *` | `browser/base/content/navigator-toolbox.inc.xhtml:127` |
+| `nav-bar-customization-target` | element (runtime) | Toolbar item container observed for placement changes. | `attachToolbarNavigationAlignment`, `getPanelNavigatorToolbarTarget` | `browser/base/content/navigator-toolbox.inc.xhtml:127` |
 | `urlbar` | element (runtime) | Native urlbar; Bento intercepts pointer and focus events on it and opens its own address overlay. | `attachTopUrlbarModalListener` | `browser/base/content/navigator-toolbox.inc.xhtml:165` |
 | `urlbar-input` | source (engine only) | Native urlbar text input; Bento blurs it and opens its own address overlay instead. | `attachTopUrlbarModalListener` | `browser/components/urlbar/content/UrlbarInputBase.mjs:458` |
-| `stop-reload-button` | source (engine only) | Native toolbar button positioned with the back/forward cluster; user-customizable, so no runtime probe. It is the third control of the Bookmarks view top-bar slide, named by id so the stagger order does not depend on the toolbar layout. | `attachToolbarNavigationAlignment`, `src/browser/base/content/bento-shell-mount.css#nav-bar-customization-target > *` | `browser/base/content/navigator-toolbox.inc.xhtml:142` |
-| `back-button` | source (engine only) | Native back button aligned with the Bento sidebar edge; user-customizable, so no runtime probe. It is the first control of the Bookmarks view top-bar slide (named by id, so the stagger order does not depend on the toolbar layout). | `attachToolbarNavigationAlignment`, `src/browser/base/content/bento-shell-mount.css#nav-bar-customization-target > *` | `browser/base/content/navigator-toolbox.inc.xhtml:128` |
-| `forward-button` | source (engine only) | Native forward button aligned with the Bento sidebar edge; user-customizable, so no runtime probe. It is the second control of the Bookmarks view top-bar slide (named by id, so the stagger order does not depend on the toolbar layout). | `attachToolbarNavigationAlignment`, `src/browser/base/content/bento-shell-mount.css#nav-bar-customization-target > *` | `browser/base/content/navigator-toolbox.inc.xhtml:135` |
+| `stop-reload-button` | source (engine only) | Native toolbar button positioned with the back/forward cluster; user-customizable, so no runtime probe. | `attachToolbarNavigationAlignment` | `browser/base/content/navigator-toolbox.inc.xhtml:142` |
+| `back-button` | source (engine only) | Native back button aligned with the Bento sidebar edge; user-customizable, so no runtime probe. | `attachToolbarNavigationAlignment` | `browser/base/content/navigator-toolbox.inc.xhtml:128` |
+| `forward-button` | source (engine only) | Native forward button aligned with the Bento sidebar edge; user-customizable, so no runtime probe. | `attachToolbarNavigationAlignment` | `browser/base/content/navigator-toolbox.inc.xhtml:135` |
 | `identity-box` | element (runtime) | Native identity box that Bento reads for security state. | `readSidebarAddressSecurity` | `browser/base/content/navigator-toolbox.inc.xhtml:216` |
 | `identity-icon` | element (runtime) | Native identity icon read for the sidebar security button. | `readSidebarAddressSecurity` | `browser/base/content/navigator-toolbox.inc.xhtml:230` |
 | `identity-icon-label` | element (runtime) | Native identity label read for the sidebar security button. | `readSidebarAddressSecurity` | `browser/base/content/navigator-toolbox.inc.xhtml:231` |
@@ -4609,8 +5110,8 @@ below is generated; edit the registry, then run
 | `personal-bookmarks` | source (engine only) | Firefox bookmark items of the bookmarks toolbar (the Places toolbar; a customizable toolbar item, so no runtime probe). While the Bookmarks manager is on in a regular window the stylesheet hides it (display: none) in favour of the Bento toolbar frame. If the id changes, both toolbars show side by side. | `src/browser/base/content/bento-shell-mount.css#personal-bookmarks` | `browser/base/content/navigator-toolbox.inc.xhtml:562` |
 | `personal-toolbar-empty` | source (engine only) | Firefox hint shown on an empty bookmarks toolbar. The stylesheet hides it (display: none) while the Bento toolbar frame is in use. If the id changes, an empty Firefox profile shows the hint under the Bento frame. | `src/browser/base/content/bento-shell-mount.css#personal-toolbar-empty` | `browser/base/content/navigator-toolbox.inc.xhtml:555` |
 | `skipintoolbarset` | source (engine only) | Attribute on #bento-bookmarks-toolbar-host. CustomizableUI skips such children of a customizable toolbar when it builds placements, saves them and resets, so the host is not mistaken for a widget and removed. | `createBookmarksToolbarHost` | `browser/components/customizableui/CustomizableUI.sys.mjs:1553` |
-| `PlacesCommandHook.bookmarkPage` | method (runtime) | The one function behind Cmd+D, the Bookmarks menu and app menu items, the page context menu and Firefox star. In a regular window with the Bookmarks manager on, Bento replaces it (once per window, at script start: browser-places.js loads before the mount script) with a request for the bookmark popup; private windows and the opt-out call the original. | `patchBookmarkPageCommand` | `browser/base/content/browser-places.js:410` |
-| `Browser:AddBookmarkAs` | source (engine only) | The command Cmd+D and the Bookmarks menu run. Its handler in browser-sets.js calls PlacesCommandHook.bookmarkPage(), which is where Bento intercepts it. If the handler stops calling it, Cmd+D bypasses the Bento popup. | `patchBookmarkPageCommand` | `browser/base/content/browser-sets.js:166` |
+| `PlacesCommandHook.bookmarkPage` | method (runtime) | The one function behind Cmd+D, the Bookmarks menu and app menu items, the page context menu and Firefox star. Bento replaces it once per window, at script start (browser-places.js loads before the mount script): in a regular window with the Bookmarks manager on it requests the bookmark popup; in a private window or with the manager off it adds the page to Other Bookmarks as the address row star does, and leaves a bookmarked page as it is. The original is never called: its edit panel anchors to the address-bar star Bento hides. | `patchBookmarkPageCommand` | `browser/base/content/browser-places.js:410` |
+| `Browser:AddBookmarkAs` | source (engine only) | The command Cmd+D and the Bookmarks menu run. Its handler in browser-sets.js calls PlacesCommandHook.bookmarkPage(), which is where Bento intercepts it. If the handler stops calling it, Cmd+D bypasses Bento (the popup, or the direct add with the manager off) and reaches the Firefox panel, which has no anchor in Bento. | `patchBookmarkPageCommand` | `browser/base/content/browser-sets.js:166` |
 | `manBookmarkKb` | element (runtime) | Firefox's Show All Bookmarks (Library) key in mainKeyset. Bento removes its command attribute (keeping the value on the key in data-bento-library-command) and listens for the command event the key then raises on itself, to toggle the Bookmarks view. Turning the Bookmarks manager off in Settings puts the command attribute back, so the key opens the Library again. The menu items and toolbar buttons keep Browser:ShowAllBookmarks, so the Library stays reachable. A private window keeps the stock key. | `retargetLibraryKeyToBookmarksView`, `restoreLibraryKey` | `browser/base/content/browser-sets.inc.xhtml:292` |
 | `mainPopupSet` | element (runtime) | Popup set that hosts the Bento chrome menus: the panel history popup and the native sidebar right-click menu. | `ensurePanelHistoryPopup`, `showNativeSidebarMenu` | `browser/base/content/main-popupset.inc.xhtml:5` |
 | `menu and menuitem image attribute (.menu-icon srcset)` | source (engine only) | The sidebar menu's workspace rows set image (a data: URL) on a menuitem-iconic or menu-iconic item; menu.js copies it to the srcset of the item's .menu-icon <html:img>, the first child of the item's markup. | `appendNativeMenuItems` | `toolkit/content/widgets/menu.js:196` |
@@ -4646,7 +5147,7 @@ below is generated; edit the registry, then run
 | `moz-src:///toolkit/components/search/SearchUtils.sys.mjs` | module (runtime) | Fetches engine icons for the search settings. | `extensions/bento-tools/experiments/bento-privacy/api.js#SearchUtils` | `toolkit/components/search/SearchUtils.sys.mjs:152` |
 | `SearchUtils.fetchIcon` | source (engine only) | Fetches an engine icon over a privileged channel. | `extensions/bento-tools/experiments/bento-privacy/api.js#iconUrlToDataUrl` | `toolkit/components/search/SearchUtils.sys.mjs:602` |
 | `SearchEngine.getIconURL` | source (engine only) | Reads an engine icon URL (optional call). Configured engines return blob:system/<uuid>, which the experiment fetches; user-added and add-on engines return data: or moz-extension: URLs. | `extensions/bento-tools/experiments/bento-privacy/api.js#getEngineIconUrl` | `toolkit/components/search/SearchEngine.sys.mjs:1677` |
-| `resource://gre/modules/Timer.sys.mjs` | module (runtime) | Timers for the search icon fetch timeout. An experiment scope has no setTimeout or clearTimeout, and a missing export leaves every search icon empty. | `extensions/bento-tools/experiments/bento-privacy/api.js#setTimeout` | `toolkit/modules/Timer.sys.mjs:96` |
+| `resource://gre/modules/Timer.sys.mjs` | module (runtime) | Timers for the search icon fetch timeout and the session merge icon store deadline. An experiment scope has no setTimeout or clearTimeout; a missing export leaves every search icon empty and every merged tab without an icon. | `extensions/bento-tools/experiments/bento-privacy/api.js#setTimeout`, `extensions/bento-tools/experiments/bento-external-sessions/api.js#TIMER_URL` | `toolkit/modules/Timer.sys.mjs:96` |
 | `Timer.clearTimeout` | source (engine only) | Cancels the search icon fetch timer once the icon has been read. | `extensions/bento-tools/experiments/bento-privacy/api.js#clearTimeout` | `toolkit/modules/Timer.sys.mjs:161` |
 | `IconHandler.createIconURL` | source (engine only) | Makes the blob:system/<uuid> object URLs that getIconURL returns for configured engines. The experiment fetches only that form; a change of origin or scheme leaves the search icons empty. | `extensions/bento-tools/experiments/bento-privacy/api.js#SYSTEM_BLOB_ICON_URL` | `toolkit/components/search/ConfigSearchEngine.sys.mjs:154` |
 | `layout.css.devPixelsPerPx` | source (engine only) | The interface scale. An absolute float, device pixels per CSS pixel, whose default -1 follows the display, so Bento writes the chosen factor times the display's own ratio (a string pref, which is how a float static pref is stored) and clears the pref at a factor of 1. A change of type, default or meaning breaks every scale. | `extensions/bento-tools/experiments/bento-privacy/api.js#UI_SCALE_PREF` | `modules/libpref/init/StaticPrefList.yaml:11266` |
@@ -4659,8 +5160,11 @@ below is generated; edit the registry, then run
 | `nsCocoaWindow windowDidChangeScreen reports a move` | source (engine only) | On macOS a window that changes screen updates its backing scale and then reports a move, so MozUpdateWindowPos follows a drag to a display of another density and Window.desktopToDeviceScale already answers for the new screen. If the move report went away, the scale would stay at the old display until the next activation. | `extensions/bento-tools/experiments/bento-privacy/api.js#MozUpdateWindowPos` | `widget/cocoa/nsCocoaWindow.mm:8005` |
 | `screen-information-changed observer topic` | source (engine only) | Notified when the display setup changes (a monitor added or removed, a resolution or arrangement change). The experiment reads the display ratio again, because the pref it wrote for the old setup is absolute. | `extensions/bento-tools/experiments/bento-privacy/api.js#screen-information-changed` | `widget/ScreenManager.cpp:71` |
 | `browser-delayed-startup-finished observer topic` | source (engine only) | Notified with a browser window once it has finished starting. The experiment adds its activate and MozUpdateWindowPos listeners to that window and applies the interface scale if no earlier window could. | `extensions/bento-tools/experiments/bento-privacy/api.js#browser-delayed-startup-finished` | `browser/base/content/browser-init.js:749` |
-| `moz-src:///browser/components/migration/MigrationUtils.sys.mjs` | module (runtime) | Opens the migration wizard from the welcome flow. | `showEmbeddedBrowserImportFromWelcome`, `restartToBrowserImportFromWelcome` | `browser/components/migration/MigrationUtils.sys.mjs:1279` |
-| `MigrationUtils.showMigrationWizard` | source (engine only) | Shows the migration wizard with the NEWTAB entrypoint. | `restartToBrowserImportFromWelcome` | `browser/components/migration/MigrationUtils.sys.mjs:616` |
+| `moz-src:///browser/components/migration/MigrationUtils.sys.mjs` | module (runtime) | Opens the migration wizard from the welcome flow, and from the Bookmarks manager's Import from Another Browser (bento-places). | `showEmbeddedBrowserImportFromWelcome`, `restartToBrowserImportFromWelcome`, `extensions/bento-tools/experiments/bento-places/api.js#MigrationUtils.sys.mjs` | `browser/components/migration/MigrationUtils.sys.mjs:1279` |
+| `MigrationUtils.showMigrationWizard` | source (engine only) | Shows the migration wizard: with the NEWTAB entrypoint from the welcome flow, and with the PLACES entrypoint (the Library's own) for the Bookmarks manager's Import from Another Browser. | `restartToBrowserImportFromWelcome`, `extensions/bento-tools/experiments/bento-places/api.js#showMigrationWizard(` | `browser/components/migration/MigrationUtils.sys.mjs:616` |
+| `MigrationUtils.showMigrationWizard tabModal` | source (engine only) | The Bookmarks manager's Import from Another Browser opens the wizard as a dialog over the asking window's selected tab; without tabModal it opens about:preferences in the most recent window, which can be a private one. | `extensions/bento-tools/experiments/bento-places/api.js#tabModal: true` | `browser/components/migration/MigrationUtils.sys.mjs:687` |
+| `ExtensionCommon SchemaAPIManager._createExtGlobal (experiment sandbox globals)` | source (engine only) | The globals an experiment API script has: ChromeUtils, the listed XPCOM and extension names, and no web globals (URL, TextDecoder, fetch). experimentSandbox.ts copies the list; the experiment tests fail on any other global. | `extensions/bento-tools/src/experimentSandbox.ts#_createExtGlobal` | `toolkit/components/extensions/ExtensionCommon.sys.mjs:1823` |
+| `MigrationUtils.MIGRATION_ENTRYPOINTS.PLACES` | source (engine only) | The entrypoint the Library passes to the migration wizard; bento-places passes the same one. | `extensions/bento-tools/experiments/bento-places/api.js#MIGRATION_ENTRYPOINTS.PLACES` | `browser/components/migration/MigrationUtils.sys.mjs:1205` |
 | `resource:///modules/ExtensionsUI.sys.mjs` | module (runtime) | Bento re-subscribes ExtensionsUI to the permission-prompt topics when startup missed them. | `ensureExtensionsUIObservers` | `browser/modules/ExtensionsUI.sys.mjs:65` |
 | `ExtensionsUI observer topics` | source (engine only) | The four webextension-*-prompt topics ExtensionsUI observes; Bento adds the observer for each if missing. | `ensureExtensionsUIObservers` | `browser/modules/ExtensionsUI.sys.mjs:73` |
 | `moz-src:///browser/components/sessionstore/SessionStore.sys.mjs` | module (runtime) | Workspace assignment is stored as a custom tab value. | `getSessionStore` | `browser/components/sessionstore/SessionStore.sys.mjs:9517` |
@@ -4673,7 +5177,7 @@ below is generated; edit the registry, then run
 | `extension.tabManager.getWrapper` | source (engine only) | Maps a chrome tab element to the WebExtension tab wrapper (its id), and to nothing for a tab the extension may not see, so bento-tab-state reports page errors by tab id. | `extensions/bento-tools/experiments/bento-tab-state/api.js#getWrapper` | `toolkit/components/extensions/parent/ext-tabs-base.js:2269` |
 | `EveryWindow.registerCallback` | source (engine only) | Runs the page-error observer and progress listener, and the creation-kind TabOpen listener, in every browser window once its startup is done, including windows opened later, and removes them when a window closes or the listener (or the extension context) goes away. A tab opened before its window finished delayed startup has no creation kind ("unknown"). | `extensions/bento-tools/experiments/bento-tab-state/api.js#registerCallback` | `browser/modules/EveryWindow.sys.mjs:60` |
 | `EveryWindow.readyWindows` | source (engine only) | Lists the browser windows whose startup is done when bento-tab-state reads which tabs show a failure page. | `extensions/bento-tools/experiments/bento-tab-state/api.js#readyWindows` | `browser/modules/EveryWindow.sys.mjs:43` |
-| `extension.tabManager.get` | source (engine only) | Resolves a WebExtension tab id to its tab element for getCreationKind; it throws for a tab the extension may not see, which bento-tab-state answers with "unknown". | `extensions/bento-tools/experiments/bento-tab-state/api.js#getCreationKind` | `browser/components/extensions/parent/ext-browser.js:1279` |
+| `extension.tabManager.get` | source (engine only) | Resolves a WebExtension tab id to its tab element for getCreationKind and for the icons applyImportedFavicons sets on merged tabs; it throws for a tab the extension may not see (or one that closed), which bento-tab-state answers with "unknown" and the merge skips. | `extensions/bento-tools/experiments/bento-tab-state/api.js#getCreationKind`, `extensions/bento-tools/experiments/bento-external-sessions/api.js#tabManager` | `browser/components/extensions/parent/ext-browser.js:1279` |
 | `TabOpen fires synchronously inside addTab` | source (engine only) | Tabbrowser dispatches TabOpen from addTab (and createTabsForSessionRestore) on the caller's stack, so the synchronous frames of a TabOpen listener (Components.stack and its caller chain) include whoever created the tab. bento-tab-state reads that stack. | `extensions/bento-tools/experiments/bento-tab-state/api.js#onTabOpen` | `browser/components/tabbrowser/Tabbrowser.sys.mjs:4074` |
 | `tabs.onCreated a microtask after TabOpen` | source (engine only) | TabTracker emits tabs.onCreated one microtask after TabOpen, so the creation kind is recorded before bento-tools can ask for it, and the custom values a synchronous SessionStore restore attaches after TabOpen (undoCloseTab, window restores) are present by the time bento-tools reads them. | `extensions/bento-tools/src/tabs/CreatedTab.ts#getCreationKind` | `browser/components/extensions/parent/ext-browser.js:554` |
 | `SessionStore module URL on the TabOpen stack` | source (engine only) | bento-tab-state calls a tab "restoring" when a frame of its TabOpen stack has this filename. A module URL change (moz-src to resource, a rename or a split of SessionStore) would make every restored tab look new and take the no-wait path; rerun the creation-kind probe (Tab Creation Kind in docs/firefox-core-touchpoints.md). | `extensions/bento-tools/experiments/bento-tab-state/api.js#SESSION_STORE_URL` | `browser/base/content/browser.js:93` |
@@ -4793,6 +5297,15 @@ below is generated; edit the registry, then run
 | `migration-wizard .resource-progress` | source (engine only) | Progress list the host restyles. | `src/browser/base/content/bento-migration-host.js#resource-progress` | `browser/components/migration/content/migration-wizard.mjs:129` |
 | `migration-wizard .resource-progress-group` | source (engine only) | Progress rows the host restyles. | `src/browser/base/content/bento-migration-host.js#resource-progress-group` | `browser/components/migration/content/migration-wizard.mjs:130` |
 | `IOUtils::Encryption::MAGIC_NUMBER` | source (engine only) | The header IOUtils writes before an encrypted file. SessionWriter encrypts session files only when browser.sessionstore.encryption.available and .enabled are both true. The session merge reader reads no keys, so when a snapshot fails to decode and starts with 'mozEnc' it reports the source as encrypted instead of importing an older plaintext backup. A changed header makes it fall back silently again. | `extensions/bento-tools/experiments/bento-external-sessions/api.js#ENCRYPTED_SESSION_MAGIC` | `xpcom/ioutils/IOUtils.h:820` |
+| `gBrowser.setIcon` | source (engine only) | Sets a merged tab's icon while the tab is still lazy (no linkedPanel), as SessionStore does for a pending tab (#updateTabLabelAndIcon). It accepts only chrome:, about:, resource: and data: URLs (a remote URL is refused and logged); Bento passes only a data:image URI built from sniffed bytes. It stores the URL as browser.mIconURL, which is not one of the lazy browser's bound properties, so it does not insert the browser and the tab stays asleep. TabAttrModified(image) then reaches tabs.onUpdated as favIconUrl (ext-browser _favIconUrl reads getIcon). The tab is reached through its documentGlobal. | `extensions/bento-tools/experiments/bento-external-sessions/api.js#setUnloadedTabIcon` | `browser/components/tabbrowser/Tabbrowser.sys.mjs:1652` |
+| `Node.documentGlobal` | source (engine only) | The chrome window of a tab element (the name Firefox now uses for ownerGlobal); the session merge reaches the tab's gBrowser through it to set an imported icon. | `extensions/bento-tools/experiments/bento-external-sessions/api.js#documentGlobal` | `dom/webidl/Node.webidl:117` |
+| `tabs.onUpdated favIconUrl from TabAttrModified image` | source (engine only) | A tab's icon change (setIcon fires TabAttrModified with image) reaches tabs.onUpdated as favIconUrl, whose value is gBrowser.getIcon(tab) (ext-browser _favIconUrl). This is how an icon the session merge sets on a sleeping tab reaches TabRegistry and the sidebar. | `extensions/bento-tools/src/tabs/TabRegistry.ts#favIconUrl` | `browser/components/extensions/parent/ext-tabs.js:362` |
+| `Sqlite.openConnection` | source (engine only) | Opens the session merge's private copy of a source browser's icon database (resource://gre/modules/Sqlite.sys.mjs, export Sqlite; read-write, because a read-only pager fails with SQLITE_READONLY_ROLLBACK on a copied hot journal), runs its SELECTs with positional parameters and an onRow callback so rows are not buffered, interrupts them at a deadline (interrupt) and closes the connection; a BLOB column comes back as an array of byte values. | `extensions/bento-tools/experiments/bento-external-sessions/api.js#SQLITE_URL` | `toolkit/modules/Sqlite.sys.mjs:1408` |
+| `MozBrowser.permanentKey` | source (engine only) | The key SessionStore's caches use for a tab's browser, a plain object Tabbrowser assigns when it creates the browser (a lazy tab's stand-in has it too, and reading it does not insert the browser). The session merge passes it to TabStateCache.update. | `extensions/bento-tools/experiments/bento-external-sessions/api.js#permanentKey` | `browser/components/tabbrowser/Tabbrowser.sys.mjs:3188` |
+| `TabStateCache.update` | source (engine only) | SessionStore's per-browser cache of tab state (moz-src:///browser/components/sessionstore/TabStateCache.sys.mjs, export TabStateCache). update merges fields by permanentKey; a null value deletes the field. The merge passes { image: null } so the saved session reads the icon from the tab (see the two entries below). | `extensions/bento-tools/experiments/bento-external-sessions/api.js#setUnloadedTabIcon`, `extensions/bento-tools/experiments/bento-external-sessions/api.js#TAB_STATE_CACHE_URL` | `browser/components/sessionstore/TabStateCache.sys.mjs:110` |
+| `SessionStore caches a restored tab image` | source (engine only) | tabs.create({ discarded }) ends in SessionStore.setTabState, whose #restoreTab caches image: "" for a tab state without an icon. Left there, that empty image is what the session saves (and what #updateTabLabelAndIcon sets when the tab wakes), so a merged tab would lose its icon on restart. | `extensions/bento-tools/experiments/bento-external-sessions/api.js#setUnloadedTabIcon` | `browser/components/sessionstore/SessionStore.sys.mjs:6903` |
+| `TabState.collect saves getIcon` | source (engine only) | With no image in the tab's cached state, TabState.collect saves gBrowser.getIcon(tab), which is how a merged tab's icon reaches Bento's own session and comes back after a restart. | `extensions/bento-tools/experiments/bento-external-sessions/api.js#setUnloadedTabIcon` | `browser/components/sessionstore/TabState.sys.mjs:232` |
+| `Places favicons.sqlite schema` | source (engine only) | The session merge reads a Firefox or Zen profile's favicons.sqlite (a private copy) for merged tabs' icons: moz_pages_w_icons.page_url joined through moz_icons_to_pages to moz_icons (width, data), and moz_icons by icon_url for a session icon URL or a site's root /favicon.ico. Places records an SVG's width as 65535. A renamed table or column makes the query fail and the tabs keep the default icon; the source profile may come from another Firefox version, so this tracks the current schema only. | `extensions/bento-tools/experiments/bento-external-sessions/api.js#firefoxIcons` | `toolkit/components/places/nsPlacesTables.h:227` |
 | `FINAL_TARGET_FILES.actors` | source (engine only) | Bento actors ship through browser/actors/moz.build and load from resource:///actors/. The shell bus relay actors (BentoShellBus) sit in a second FINAL_TARGET_FILES.actors block beside the sorted list; the parent module is imported by the chrome-bridge experiment and the actor registration under the same resource:///actors/ URL, because resource:// and resource://app/ spellings load separate module instances. | `registerContentKeyActor`, `registerShellBusActor`, `patches/chrome-layout/04-bento-key-actors.patch#BentoKeyChild`, `patches/chrome-layout/04-bento-key-actors.patch#BentoShellBusChild`, `registerAboutThemes`, `patches/chrome-layout/04-bento-key-actors.patch#BentoAboutThemeChild` | `browser/actors/moz.build:92` |
 | `Animatable.getAnimations pseudoElement option` | source (engine only) | Selects only the owned native panel ::after animations so preparation can finish its running border-color CSSTransitions before mask collection, without scanning descendants or finishing other motion. | `src/browser/actors/BentoModePresentation.sys.mjs#settleNativeFocusRings` | `dom/webidl/Animatable.webidl:27` |
 | `Window.windowUtils` | source (engine only) | Submits current native/child style state through privileged window utilities before releasing the shared opaque UI hold. | `src/browser/actors/BentoModePresentation.sys.mjs#windowUtils`, `src/browser/actors/BentoShellBusChild.sys.mjs#windowUtils` | `dom/webidl/Window.webidl:602` |
@@ -4805,7 +5318,7 @@ below is generated; edit the registry, then run
 | `JSActor.sendQuery` | source (engine only) | Waits for the overlay actor to apply parent-owned presentation state synchronously before native reveal or focus. | `src/browser/base/content/bento-shell-mount.js#setOverlayPresentation`, `src/browser/actors/BentoShellBusParent.sys.mjs#sendQuery`, `src/browser/actors/BentoShellBusChild.sys.mjs#sendQuery` | `dom/chrome-webidl/JSActor.webidl:16` |
 | `JSWindowActorChild.document` | source (engine only) | Binds presentation updates to the actor document; a WindowProxy may already refer to a replacement page during navigation. | `src/browser/actors/BentoShellBusChild.sys.mjs#this.document` | `dom/chrome-webidl/JSWindowActor.webidl:60` |
 | `CanonicalBrowsingContext.topChromeWindow` | source (engine only) | The BentoShellBus parent actor reads it to find the browser window that hosts a shell frame, and takes the document's window id and privacy from it (embedderElement.ownerGlobal is null for these frames). preferences.js reads the window that hosts about:preferences to copy its Bento color mode onto the page root. It reads it again on every 'bento-ui-color-mode' notification, on visibilitychange and on focus, because a tab moved to another window keeps the document. | `patches/core-ui/12-center-native-preferences.patch#topChromeWindow`, `src/browser/actors/BentoShellBusParent.sys.mjs#topChromeWindow` | `dom/chrome-webidl/BrowsingContext.webidl:355` |
-| `DOMFrameContentLoaded` | source (engine only) | Chrome-only event fired on a top window, capture phase, when a frame's document has parsed; SubDialog injects its sheets on the same event. On the about:preferences window gSubDialog's dialogOptions.styleSheets carries bento-chrome-tokens.css and preferences.js copies the page root's data-bento-theme and data-color-mode onto a .dialogFrame document's root. On the browser window the mount script does the same for a .dialogFrame whose document links preferences.css (Clear recent history through gDialogBox): it inserts the token sheet before preferences.css and sets the Default theme and the window's mode. Either way the token sheet's aliases resolve in the dialog from its first paint. | `patches/core-ui/12-center-native-preferences.patch#DOMFrameContentLoaded`, `bridgePreferenceDialog` | `toolkit/modules/SubDialog.sys.mjs:857` |
+| `DOMFrameContentLoaded` | source (engine only) | Chrome-only event fired on a top window, capture phase, when a frame's document has parsed; SubDialog injects its sheets on the same event. On the about:preferences window gSubDialog's dialogOptions.styleSheets carries bento-chrome-tokens.css and preferences.js copies the page root's data-bento-theme and data-color-mode onto a .dialogFrame document's root. On the browser window the mount script does the same for a .dialogFrame whose document links preferences.css (Clear recent history through gDialogBox): it inserts the token sheet before preferences.css and sets the Default theme and the window's mode. Either way the token sheet's Mux tokens resolve in the dialog from its first paint. | `patches/core-ui/12-center-native-preferences.patch#DOMFrameContentLoaded`, `bridgePreferenceDialog` | `toolkit/modules/SubDialog.sys.mjs:857` |
 | `dialogFrame` | source (engine only) | Class of the <browser> in the about:preferences dialog template that SubDialog clones into #dialogStack for each Settings subdialog. preferences.js matches it on DOMFrameContentLoaded and queries #dialogStack .dialogFrame on each color mode change to copy the mode onto open subdialog roots. | `patches/core-ui/12-center-native-preferences.patch#dialogFrame` | `browser/components/preferences/preferences.xhtml:279` |
 | `window-modal-dialog-template` | source (engine only) | The browser window's gDialogBox clones this template's <browser class="dialogFrame"> into #window-modal-dialog for each window-modal dialog (Clear recent history among them). The mount script matches .dialogFrame on DOMFrameContentLoaded and queries every .dialogFrame in the window on each color mode write (writeGrantedChromeMode), bridging only those whose document links preferences.css; tab-modal frames from #dialogStackTemplate carry the same class. | `bridgePreferenceDialog` | `browser/base/content/browser.xhtml:142` |
 | `JSWindowActorParent.manager` | source (engine only) | The BentoShellBus parent actor reads its WindowGlobalParent to check which document a relayed message comes from. | `src/browser/actors/BentoShellBusParent.sys.mjs#manager` | `dom/chrome-webidl/JSWindowActor.webidl:26` |
@@ -4836,6 +5349,78 @@ below is generated; edit the registry, then run
 | `ExtensionPermissions.get` | source (engine only) | Reads the permissions stored for an add-on id (module resource://gre/modules/ExtensionPermissions.sys.mjs). The private window grant skips an add-on whose stored permissions already include private browsing, such as the old built-in uBlock Origin in an existing profile. | `extensions/bento-tools/experiments/bento-privacy/api.js#ExtensionPermissions.get` | `toolkit/components/extensions/ExtensionPermissions.sys.mjs:351` |
 | `ExtensionPermissions.add` | source (engine only) | Stores a permission for an add-on id. The private window grant calls it with internal:privateBrowsingAllowed, as the about:addons toggle does, and then reloads the add-on because an extension reads the permission only at startup. | `extensions/bento-tools/experiments/bento-privacy/api.js#ExtensionPermissions.add` | `toolkit/components/extensions/ExtensionPermissions.sys.mjs:431` |
 | `internal:privateBrowsingAllowed` | source (engine only) | The stored permission that lets an add-on run in private windows. Only a privileged add-on gets it automatically, and an addons.mozilla.org add-on is not privileged, so Bento stores it once for uBlock Origin. A renamed permission makes the grant do nothing. | `extensions/bento-tools/experiments/bento-privacy/api.js#PRIVATE_BROWSING_PERMISSION` | `toolkit/components/extensions/Extension.sys.mjs:177` |
+| `resource://gre/modules/PlacesUtils.sys.mjs` | module (runtime) | The Places API. The Bookmarks view and popup read and write bookmarks through bento-places, and the mount script reads bookmark state for the panel header star. | `getPlacesUtils`, `extensions/bento-tools/experiments/bento-places/api.js#PlacesUtils.sys.mjs` | `toolkit/components/places/PlacesUtils.sys.mjs:416` |
+| `resource://gre/modules/ExtensionUtils.sys.mjs` | module (runtime) | ExtensionError is the only error an experiment method can throw that its caller sees; a plain Error reaches the extension with a hidden message. | `extensions/bento-tools/experiments/bento-places/api.js#ExtensionUtils.sys.mjs` | `toolkit/components/extensions/ExtensionUtils.sys.mjs:44` |
+| `PlacesUtils.bookmarks` | source (engine only) | A lazy getter that returns a frozen Proxy over Bookmarks.sys.mjs, falling back to nsINavBookmarksService. Every PlacesUtils.bookmarks member below is looked up in Bookmarks.sys.mjs. | `extensions/bento-tools/experiments/bento-places/api.js#PlacesUtils.bookmarks` | `toolkit/components/places/PlacesUtils.sys.mjs:3038` |
+| `PlacesUtils.promiseBookmarksTree` | source (engine only) | getTree reads the whole bookmarks tree in one call: each item carries tags as one comma-separated string, the URL's first keyword, the page charset, dates in microseconds, and the type as a TYPE_X_MOZ_PLACE* string. remove reads each removed subtree first to remember its charsets and keywords. renameTag reads the tags root's children (the tag folders, titled with the tag) to find the folder a change of case retitles. | `extensions/bento-tools/experiments/bento-places/api.js#promiseBookmarksTree` | `toolkit/components/places/PlacesUtils.sys.mjs:1736` |
+| `PlacesUtils.isValidGuid` | source (engine only) | Checks every GUID an experiment method receives before it reaches Places. | `extensions/bento-tools/experiments/bento-places/api.js#isValidGuid` | `toolkit/components/places/PlacesUtils.sys.mjs:505` |
+| `PlacesUtils.{TYPE_X_MOZ_PLACE,TYPE_X_MOZ_PLACE_CONTAINER,TYPE_X_MOZ_PLACE_SEPARATOR}` | source (engine only) | The type strings promiseBookmarksTree puts on its items; getTree maps them to bookmark, folder and separator. | `extensions/bento-tools/experiments/bento-places/api.js#TYPE_X_MOZ_PLACE]`, `extensions/bento-tools/experiments/bento-places/api.js#TYPE_X_MOZ_PLACE_CONTAINER`, `extensions/bento-tools/experiments/bento-places/api.js#TYPE_X_MOZ_PLACE_SEPARATOR` | `toolkit/components/places/PlacesUtils.sys.mjs:418` |
+| `PlacesUtils.keywords.fetch` | source (engine only) | Lists every keyword of a URL (onResult sees each, in cache insertion order) for getTree, keyword events, added bookmarks and fetchUrlMeta, from Places' in-memory keyword cache. setKeyword fetches `previous` by keyword (a string) to check it belongs to the URL before EditKeyword replaces it. | `extensions/bento-tools/experiments/bento-places/api.js#keywords.fetch` | `toolkit/components/places/PlacesUtils.sys.mjs:2439` |
+| `PlacesUtils.keywords.insert` | source (engine only) | Puts back a keyword an undo of Bento's removal left out (the undo restores only the URL's first). Places keeps one keyword per URL and POST data and moves a keyword another URL holds, so bento-places inserts only a keyword no URL holds, for POST data the URL has no keyword for. | `extensions/bento-tools/experiments/bento-places/api.js#keywords.insert(` | `toolkit/components/places/PlacesUtils.sys.mjs:2521` |
+| `PlacesUtils.tagging` | source (engine only) | A lazy service getter for @mozilla.org/browser/tagging-service;1. Tags belong to a URL, not to one bookmark. | `extensions/bento-tools/experiments/bento-places/api.js#tagging` | `toolkit/components/places/PlacesUtils.sys.mjs:3051` |
+| `PlacesUtils.favicons` | source (engine only) | A lazy service getter for @mozilla.org/browser/favicon-service;1. | `extensions/bento-tools/experiments/bento-places/api.js#favicons` | `toolkit/components/places/PlacesUtils.sys.mjs:3027` |
+| `PlacesUtils.observers` | source (engine only) | The PlacesObservers namespace. bento-places listens for bookmark additions, GUID changes and tag, keyword, favicon and time changes only while the extension listens. | `extensions/bento-tools/experiments/bento-places/api.js#observers.addListener`, `extensions/bento-tools/experiments/bento-places/api.js#observers.removeListener` | `toolkit/components/places/PlacesUtils.sys.mjs:464` |
+| `PlacesObservers.addListener` | source (engine only) | Registers one callback for a list of event types; it receives batches of events. | `extensions/bento-tools/experiments/bento-places/api.js#observers.addListener` | `dom/chrome-webidl/PlacesObservers.webidl:23` |
+| `PlacesObservers.removeListener` | source (engine only) | Removes the callback addListener registered, with the same type list. | `extensions/bento-tools/experiments/bento-places/api.js#observers.removeListener` | `dom/chrome-webidl/PlacesObservers.webidl:29` |
+| `bookmarks-restore-{begin,success,failed}` | source (engine only) | Observer topics (Services.obs) that bracket an HTML or JSON import and a restore. bento-places forwards them as restore phases; tools reloads the whole tree when a restore succeeds, because the individual changes are not all reported. | `extensions/bento-tools/experiments/bento-places/api.js#'bookmarks-restore-begin'`, `extensions/bento-tools/experiments/bento-places/api.js#'bookmarks-restore-success'`, `extensions/bento-tools/experiments/bento-places/api.js#'bookmarks-restore-failed'` | `toolkit/components/places/PlacesUtils.sys.mjs:460` |
+| `PlacesUtils.bookmarks.fetch` | source (engine only) | Resolves the default save folder (a GUID must name an existing item) and reads a new or restored item's lastModified (a Date) for bookmark-added, which does not carry it. | `extensions/bento-tools/experiments/bento-places/api.js#bookmarks.fetch(` | `toolkit/components/places/Bookmarks.sys.mjs:1560` |
+| `PlacesUtils.bookmarks.fetchTags` | source (engine only) | Lists every tag with the number of bookmarks that have it, for the tag suggestions and the Tags list. | `extensions/bento-tools/experiments/bento-places/api.js#bookmarks.fetchTags()` | `toolkit/components/places/Bookmarks.sys.mjs:1760` |
+| `PlacesUtils.bookmarks.getLocalizedTitle` | source (engine only) | The localized name of a root folder (the database holds "toolbar", "menu"). It throws for an item that is not a user root, which getTree guards against. | `extensions/bento-tools/experiments/bento-places/api.js#getLocalizedTitle` | `toolkit/components/places/Bookmarks.sys.mjs:229` |
+| `PlacesUtils.bookmarks.userContentRoots` | source (engine only) | The four user roots (toolbar, menu, unfiled, mobile), whose titles are localized. | `extensions/bento-tools/experiments/bento-places/api.js#userContentRoots` | `toolkit/components/places/Bookmarks.sys.mjs:136` |
+| `PlacesUtils.bookmarks.{rootGuid,menuGuid,toolbarGuid,unfiledGuid,mobileGuid}` | source (engine only) | The fixed GUIDs of the root and the four user roots: the tree starts at the root, and the default save folder falls back to the toolbar. | `extensions/bento-tools/experiments/bento-places/api.js#rootGuid`, `extensions/bento-tools/experiments/bento-places/api.js#toolbarGuid`, `extensions/bento-tools/experiments/bento-places/api.js#['toolbar', 'menu', 'unfiled']`, `extensions/bento-tools/experiments/bento-places/api.js#mobileGuid` | `toolkit/components/places/Bookmarks.sys.mjs:122` |
+| `PlacesUtils.bookmarks.tagsGuid` | source (engine only) | The tags root, which holds the tag folders and is never a place to save to. getTree leaves it out. | `extensions/bento-tools/experiments/bento-places/api.js#tagsGuid` | `toolkit/components/places/Bookmarks.sys.mjs:130` |
+| `PlacesUtils.bookmarks.{TYPE_BOOKMARK,TYPE_FOLDER,TYPE_SEPARATOR}` | source (engine only) | The numeric item types: bookmark-added itemType is compared with TYPE_BOOKMARK, and the default folder must be TYPE_FOLDER. | `extensions/bento-tools/experiments/bento-places/api.js#TYPE_BOOKMARK`, `extensions/bento-tools/experiments/bento-places/api.js#TYPE_FOLDER` | `toolkit/components/places/Bookmarks.sys.mjs:79` |
+| `PlacesUtils.tagging.getTagsForURI` | source (engine only) | Reads a URL's current tags so setTags untags and tags only the difference, and for fetchUrlMeta after a bookmark's URL changed. | `extensions/bento-tools/experiments/bento-places/api.js#tagging.getTagsForURI` | `toolkit/components/places/TaggingService.sys.mjs:271` |
+| `PlacesUtils.favicons.getFaviconForPage` | source (engine only) | Resolves a page's icon, at a preferred width, to an nsIFavicon or null. The shell cannot load page-icon: URLs, so the parent hands over data URLs. | `extensions/bento-tools/experiments/bento-places/api.js#favicons.getFaviconForPage` | `toolkit/components/places/nsIFaviconService.idl:137` |
+| `nsIFavicon.dataURI` | source (engine only) | The icon as a data: URL; bento-places drops one longer than 128 KB. | `extensions/bento-tools/experiments/bento-places/api.js#dataURI` | `toolkit/components/places/nsIFaviconService.idl:184` |
+| `PlacesEventType.{bookmark-tags-changed,bookmark-keyword-changed,favicon-changed,bookmark-time-changed}` | source (engine only) | The Places event types bento-places subscribes to for what browser.bookmarks does not report. favicon-changed fires for every page, not only bookmarked ones. | `extensions/bento-tools/experiments/bento-places/api.js#'bookmark-tags-changed'`, `extensions/bento-tools/experiments/bento-places/api.js#'bookmark-keyword-changed'`, `extensions/bento-tools/experiments/bento-places/api.js#'favicon-changed'`, `extensions/bento-tools/experiments/bento-places/api.js#'bookmark-time-changed'` | `dom/chrome-webidl/PlacesEvent.webidl:34` |
+| `PlacesEventType.{bookmark-added,bookmark-guid-changed}` | source (engine only) | bookmark-added is read for what a new or restored item carries beyond browser.bookmarks' onCreated: Sync's tags (its merge sends no tags or keyword event), the URL's keywords, the page charset (put back when an undo finds it gone), the visits and the modified time; tools takes the creation itself from browser.bookmarks. bookmark-guid-changed (Sync deduplication gives an item a new GUID, which browser.bookmarks does not report) makes tools read the whole tree again. | `extensions/bento-tools/experiments/bento-places/api.js#'bookmark-added'`, `extensions/bento-tools/experiments/bento-places/api.js#'bookmark-guid-changed'` | `dom/chrome-webidl/PlacesEvent.webidl:16` |
+| `PlacesBookmark.itemType` | source (engine only) | Tells a bookmark from a folder or separator on bookmark-added; only a bookmark has tags, keywords, a charset or visits. | `extensions/bento-tools/experiments/bento-places/api.js#event.itemType` | `dom/chrome-webidl/PlacesEvent.webidl:171` |
+| `PlacesBookmarkAddition.tags` | source (engine only) | A new bookmark's tags as one comma-separated string. Sync's merge reports a new bookmark's tags only here, so bento-places forwards them as a tags change. | `extensions/bento-tools/experiments/bento-places/api.js#splitTags(event.tags)` | `dom/chrome-webidl/PlacesEvent.webidl:240` |
+| `PlacesEvent.type` | source (engine only) | Tells the four event types apart in one listener. | `extensions/bento-tools/experiments/bento-places/api.js#event.type` | `dom/chrome-webidl/PlacesEvent.webidl:89` |
+| `PlacesBookmark.{guid,url,isTagging}` | source (engine only) | The bookmark an event is about: its GUID and URL, and isTagging for the bookmarks Places keeps under the tags root, which bento-places drops. | `extensions/bento-tools/experiments/bento-places/api.js#event.guid`, `extensions/bento-tools/experiments/bento-places/api.js#event.url`, `extensions/bento-tools/experiments/bento-places/api.js#event.isTagging` | `dom/chrome-webidl/PlacesEvent.webidl:176` |
+| `PlacesBookmarkChanged.lastModified` | source (engine only) | The new modified time (milliseconds) on tag and time events. | `extensions/bento-tools/experiments/bento-places/api.js#event.lastModified` | `dom/chrome-webidl/PlacesEvent.webidl:400` |
+| `PlacesBookmarkTags.tags` | source (engine only) | The tags a bookmark has after a bookmark-tags-changed event (a sequence, copied with Array.from). It fires once per bookmark that shares the URL. | `extensions/bento-tools/experiments/bento-places/api.js#event.tags` | `dom/chrome-webidl/PlacesEvent.webidl:462` |
+| `PlacesBookmarkTime.dateAdded` | source (engine only) | The added time (milliseconds) after bookmark-time-changed, which fires only when dateAdded or lastModified is set through the Bookmarks API. | `extensions/bento-tools/experiments/bento-places/api.js#event.dateAdded` | `dom/chrome-webidl/PlacesEvent.webidl:484` |
+| `PlacesFavicon.url` | source (engine only) | The page whose icon changed, so tools can drop its cached data URL. | `extensions/bento-tools/experiments/bento-places/api.js#event.url` | `dom/chrome-webidl/PlacesEvent.webidl:538` |
+| `resource://gre/modules/PlacesTransactions.sys.mjs` | source (engine only) | Firefox's bookmark undo manager, shared with the Library, the sidebar and the star panel: every bento-places write is one of its transactions or one batch of them, so Undo in either place undoes the other's edits. Loaded lazily by the experiment, so it is not in the runtime probe list. | `extensions/bento-tools/experiments/bento-places/api.js#PlacesTransactions.sys.mjs` | `toolkit/components/places/PlacesTransactions.sys.mjs:307` |
+| `PlacesTransactions.{batch,undo,redo,topUndoEntry,topRedoEntry}` | source (engine only) | A batch is one history entry; a failed member is logged and skipped (its result undefined). undo and redo act on the top entry and resolve when done. topUndoEntry and topRedoEntry return the history arrays themselves, which keep their identity while they move between the undo and redo sides, so bento-places numbers them (a WeakMap) to name one step. Places reports no change of the stack, so tools reads it again after each write and delta. | `extensions/bento-tools/experiments/bento-places/api.js#PT().batch(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().undo()`, `extensions/bento-tools/experiments/bento-places/api.js#PT().redo()`, `extensions/bento-tools/experiments/bento-places/api.js#topUndoEntry`, `extensions/bento-tools/experiments/bento-places/api.js#topRedoEntry` | `toolkit/components/places/PlacesTransactions.sys.mjs:314` |
+| `PlacesTransactions.clearTransactionsHistory` | source (engine only) | Clears the shared undo stack (the Library's too) after a restore: every step on it names nodes the restore replaced. | `extensions/bento-tools/experiments/bento-places/api.js#clearTransactionsHistory()` | `toolkit/components/places/PlacesTransactions.sys.mjs:401` |
+| `Bookmarks.update (title of a tag folder)` | source (engine only) | A tag's change of case (a rename, or the inspector's tag edit) retitles its folder under the tags root (EditTitle, whose undo restores the old title), with the saved searches that name the tag in the same step. Places treats a tag folder's title change as a tag rename: it reports bookmark-tags-changed for every bookmark with the tag, which tools applies, and the tagging service follows the new title. | `extensions/bento-tools/experiments/bento-places/api.js#recaseTransactions` | `toolkit/components/places/Bookmarks.sys.mjs:953` |
+| `PlacesTransactions.{NewBookmark,NewFolder,NewSeparator}` | source (engine only) | Create nodes; each resolves to the GUID Places chose (none can be given), which tools hands back as BookmarksChange.created. NewBookmark takes the tags too; a keyword is an EditKeyword in the same batch. The input property names are part of the contract. | `extensions/bento-tools/experiments/bento-places/api.js#PT().NewBookmark(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().NewFolder(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().NewSeparator(` | `toolkit/components/places/PlacesTransactions.sys.mjs:1070` |
+| `PlacesTransactions.{Move,EditTitle,EditUrl,EditKeyword,SortByName,Remove}` | source (engine only) | The edits. Move's newIndex is the drop slot before the move (-1 appends). EditTitle on a tag folder renames the tag (a change of case only: RenameTag's Tag and Untag match a tag case-blind, and Tag's undo would untag). EditUrl moves the old URL's tags to the new one. EditKeyword replaces oldKeyword (keeping its POST data) on the URL that keyword names, '' removes it; its undo puts oldKeyword back, so a keyword given at creation names the URL's keyword without POST data it replaces. SortByName sorts each run between separators, folders first. Remove's undo puts subtrees back with their GUIDs, dates, tags and the URL's first keyword, but not the page charset or the other keywords. | `extensions/bento-tools/experiments/bento-places/api.js#.Move({ guids`, `extensions/bento-tools/experiments/bento-places/api.js#PT().EditTitle(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().EditUrl(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().EditKeyword(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().SortByName(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().Remove(` | `toolkit/components/places/PlacesTransactions.sys.mjs:1206` |
+| `PlacesTransactions.{Tag,Untag,RenameTag}` | source (engine only) | Tag and untag several URLs in one step, and rename a tag (a name another tag has merges them; place: queries naming the tag follow). Tag makes a bookmark in Other Bookmarks for a URL that has none, so tools refuses unbookmarked URLs. | `extensions/bento-tools/experiments/bento-places/api.js#PT().Tag(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().Untag(`, `extensions/bento-tools/experiments/bento-places/api.js#PT().RenameTag(` | `toolkit/components/places/PlacesTransactions.sys.mjs:1509` |
+| `PlacesUtils.promiseDBConnection` | source (engine only) | The read-only Places connection getVisits queries with executeCached. | `extensions/bento-tools/experiments/bento-places/api.js#promiseDBConnection` | `toolkit/components/places/PlacesUtils.sys.mjs:1579` |
+| `moz_places.{url,visit_count,last_visit_date,url_hash}, moz_bookmarks.{type,fk}` | source (engine only) | getVisits reads the visit count and last visit (microseconds) of every bookmarked page in one query, or of listed URLs through url_hash, hash() and carray() as History.fetchMany does. The Library's Visit Count and Most Recent Visit columns show the same two columns. | `extensions/bento-tools/experiments/bento-places/api.js#VISITS_SQL` | `toolkit/components/places/nsPlacesTables.h:10` |
+| `History.fetchMany url_hash and carray` | source (engine only) | The SQL shape getVisits copies for a list of URLs: Places' hash() and the carray() binding of a JS array. | `extensions/bento-tools/experiments/bento-places/api.js#carray(:urls)` | `toolkit/components/places/History.sys.mjs:1157` |
+| `PlacesUtils.history.{fetch,update}, PlacesUtils.CHARSET_ANNO` | source (engine only) | A page charset is a page annotation: fetch with includeAnnotations reads it (fetchUrlMeta, bookmark-added), and update with an annotations Map puts back the one a removal remembered when an undo finds the orphaned page expired. | `extensions/bento-tools/experiments/bento-places/api.js#history.fetch(`, `extensions/bento-tools/experiments/bento-places/api.js#history.update(`, `extensions/bento-tools/experiments/bento-places/api.js#CHARSET_ANNO` | `toolkit/components/places/PlacesUtils.sys.mjs:440` |
+| `History.{fetch includeAnnotations,update annotations}` | source (engine only) | fetch's includeAnnotations option gives the page's annotations as a Map (pageInfo.annotations); update with an annotations Map writes them. The charset is read and put back through these. | `extensions/bento-tools/experiments/bento-places/api.js#includeAnnotations: true`, `extensions/bento-tools/experiments/bento-places/api.js#annotations: new Map(` | `toolkit/components/places/History.sys.mjs:158` |
+| `OpenedConnection.executeCached` | source (engine only) | Runs the visits query on the read-only Places connection; resolves to rows read with getResultByName. | `extensions/bento-tools/experiments/bento-places/api.js#executeCached(` | `toolkit/modules/Sqlite.sys.mjs:700` |
+| `PlacesEventType.{page-visited,page-removed,history-cleared}` | source (engine only) | Keep the visit count and last visit of bookmarked pages current: page-visited carries both, page-removed and history-cleared make tools read them again. page-visited fires for every page. | `extensions/bento-tools/experiments/bento-places/api.js#'page-visited'`, `extensions/bento-tools/experiments/bento-places/api.js#'page-removed'`, `extensions/bento-tools/experiments/bento-places/api.js#'history-cleared'` | `dom/chrome-webidl/PlacesEvent.webidl:11` |
+| `PlacesVisit.{url,visitTime,visitCount}` | source (engine only) | A visit's page, time (milliseconds) and the page's visit count after it. | `extensions/bento-tools/experiments/bento-places/api.js#event.visitTime`, `extensions/bento-tools/experiments/bento-places/api.js#event.visitCount` | `dom/chrome-webidl/PlacesEvent.webidl:97` |
+| `PlacesBookmarkAddition.{dateAdded,visitCount,lastVisitDate}` | source (engine only) | A new or restored bookmark's added time and its page's visits, sent with the bookmark-added payload. | `extensions/bento-tools/experiments/bento-places/api.js#event.lastVisitDate` | `dom/chrome-webidl/PlacesEvent.webidl:250` |
+| `browser.bookmarks.showMobileBookmarks` | source (engine only) | Sync sets it when the account has mobile bookmarks; Firefox then shows Mobile Bookmarks in the Library and sidebar. bento-places reads and observes it, and the manager shows the root while it is true or the root has children. | `extensions/bento-tools/experiments/bento-places/api.js#MOBILE_PREF` | `toolkit/components/places/PlacesSyncUtils.sys.mjs:28` |
+| `browser.tabs.{warnOnOpen,maxOpenBeforeWarn}` | source (engine only) | The prefs behind the Library's prompt before opening many bookmarks in tabs. bookmarks/prepareOpen answers them so the view asks first the same way. | `extensions/bento-tools/experiments/bento-places/api.js#WARN_ON_OPEN_PREF`, `extensions/bento-tools/experiments/bento-places/api.js#MAX_OPEN_PREF` | `browser/app/profile/firefox.js:1159` |
+| `moz-src:///browser/components/places/PlacesUIUtils.sys.mjs` | source (engine only) | The Library's UI helpers. bento-places pastes through them and reads the Library's dialog titles. Loaded lazily by the experiment, so it is not in the runtime probe list. | `extensions/bento-tools/experiments/bento-places/api.js#PlacesUIUtils.sys.mjs` | `browser/components/places/PlacesUIUtils.sys.mjs:353` |
+| `PlacesUIUtils.handleTransferItems` | source (engine only) | The Library's paste and drop: copies Places nodes of this session by GUID (PT.Copy), moves them for a cut of this profile (PT.Move), and makes new bookmarks from URL and text items, all in one PlacesTransactions batch (one undo step). bento-places passes a duck-typed insertion point { isTag: false, guid, getIndex() } and a null view (no result batching). An item whose type is not a supported flavour, or a container from another session, makes it throw, so bento-places drops those first. | `extensions/bento-tools/experiments/bento-places/api.js#handleTransferItems(` | `browser/components/places/PlacesUIUtils.sys.mjs:1172` |
+| `PlacesUIUtils.promptLocalization` | source (engine only) | The Library's prompt strings (browser/placesPrompts.ftl), so the file dialogs bento-places opens carry the same localized titles and filter name. | `extensions/bento-tools/experiments/bento-places/api.js#promptLocalization.formatValueSync` | `browser/components/places/PlacesUIUtils.sys.mjs:1890` |
+| `places-bookmarks-{import,export,backup-title,restore-title,restore-filter-name}` | source (engine only) | The Fluent ids of the Library's Import, Export, Backup and Restore dialog titles and the JSON filter name. A missing id leaves a dialog without a title. | `extensions/bento-tools/experiments/bento-places/api.js#'places-bookmarks-import'`, `extensions/bento-tools/experiments/bento-places/api.js#'places-bookmarks-export'`, `extensions/bento-tools/experiments/bento-places/api.js#'places-bookmarks-backup-title'`, `extensions/bento-tools/experiments/bento-places/api.js#'places-bookmarks-restore-title'`, `extensions/bento-tools/experiments/bento-places/api.js#'places-bookmarks-restore-filter-name'` | `browser/locales/en-US/browser/placesPrompts.ftl:11` |
+| `PlacesUtils.{wrapNode,unwrapNodes,getFolderContents,instanceId,endl}` | source (engine only) | Copy serializes history result nodes (from getFolderContents with items included, closed afterwards) with wrapNode, as the Library's controller does: Places JSON carries itemGuid, parentGuid and instanceId, the session id paste compares to copy or move by GUID. Text flavours are joined by endl. Paste parses the clipboard with unwrapNodes (JSON for Places flavours, URL and title pairs, one URL per text line, place: skipped, unparsable addresses listed as invalid). | `extensions/bento-tools/experiments/bento-places/api.js#PU.wrapNode(`, `extensions/bento-tools/experiments/bento-places/api.js#PU.unwrapNodes(`, `extensions/bento-tools/experiments/bento-places/api.js#getFolderContents(`, `extensions/bento-tools/experiments/bento-places/api.js#PU.instanceId`, `extensions/bento-tools/experiments/bento-places/api.js#PU.endl` | `toolkit/components/places/PlacesUtils.sys.mjs:485` |
+| `PlacesUtils.{TYPE_X_MOZ_URL,TYPE_HTML,TYPE_PLAINTEXT}` | source (engine only) | The clipboard flavours after Places JSON, in the Library's order: URL and title pairs, HTML, plain text. | `extensions/bento-tools/experiments/bento-places/api.js#PU.TYPE_X_MOZ_URL`, `extensions/bento-tools/experiments/bento-places/api.js#PU.TYPE_HTML`, `extensions/bento-tools/experiments/bento-places/api.js#PU.TYPE_PLAINTEXT` | `toolkit/components/places/PlacesUtils.sys.mjs:429` |
+| `text/x-moz-place-action and text/x-moz-place-empty (Library cut and paste)` | source (engine only) | The clipboard contract between the Library and bento-places: the action flavour, last, is "copy,<profile>" or "cut,<profile>" with the profile folder's leaf name; a cut pastes as a move only in the same profile; after a cut is pasted the clipboard holds only text/x-moz-place-empty, so a second paste finds nothing. A change here breaks cut and paste between the two. | `extensions/bento-tools/experiments/bento-places/api.js#ACTION_FLAVOR`, `extensions/bento-tools/experiments/bento-places/api.js#EMPTY_FLAVOR`, `extensions/bento-tools/experiments/bento-places/api.js#'ProfD'` | `browser/components/places/content/controller.js:75` |
+| `PlacesUtils.TYPE_X_MOZ_PLACE_ACTION` | source (engine only) | The action flavour's name, which bento-places spells out. | `extensions/bento-tools/experiments/bento-places/api.js#'text/x-moz-place-action'` | `toolkit/components/places/PlacesUtils.sys.mjs:435` |
+| `resource://gre/modules/{BookmarkHTMLUtils,BookmarkJSONUtils,PlacesBackups}.sys.mjs` | source (engine only) | The modules behind the Library's Import and Backup menu, loaded lazily by bento-places. | `extensions/bento-tools/experiments/bento-places/api.js#BookmarkHTMLUtils.sys.mjs`, `extensions/bento-tools/experiments/bento-places/api.js#BookmarkJSONUtils.sys.mjs`, `extensions/bento-tools/experiments/bento-places/api.js#PlacesBackups.sys.mjs` | `toolkit/components/places/moz.build:79` |
+| `BookmarkHTMLUtils.{exportToFile,importFromURL}` | source (engine only) | Export to and import from an HTML file, as the Library's menu does. The import adds to the bookmarks (replace defaults to false) and brackets itself with the bookmarks-restore topics. | `extensions/bento-tools/experiments/bento-places/api.js#BookmarkHTMLUtils.exportToFile(`, `extensions/bento-tools/experiments/bento-places/api.js#BookmarkHTMLUtils.importFromURL(` | `toolkit/components/places/BookmarkHTMLUtils.sys.mjs:106` |
+| `PlacesTransactions.RenameTag saved searches (place: queries naming a tag)` | source (engine only) | RenameTag points the saved searches (place: queries) naming the old tag at the new one, but only those naming its exact spelling, and a change of case is a retitle that edits none. bento-places finds them with RenameTag's own query (the place: url_hash range, url LIKE '%tag=%'), reads the tag parameters from the query (by hand: the experiment's global has no URLSearchParams; %XX decoded as Places' query parser (NS_UnescapeURL) decodes it, and the new name written with encodeURIComponent, where RenameTag writes a space as +, which that parser keeps), and points every one naming the tag in any case at the new name (EditUrl, and EditTitle for one titled with the tag) in the same step, before RenameTag, which then finds none. | `extensions/bento-tools/experiments/bento-places/api.js#TAG_QUERIES_SQL`, `extensions/bento-tools/experiments/bento-places/api.js#queryRetags` | `toolkit/components/places/PlacesTransactions.sys.mjs:1646` |
+| `PlacesUtils.keywords.reassign (a bookmark changes URL)` | source (engine only) | A bookmark's new URL (Bookmarks.update, so EditUrl) moves every keyword of the old URL to the new one and first deletes the keywords the new URL had; EditUrl's undo moves the moved ones back but cannot restore the deleted ones. bento-places refuses a change between two URLs that both have keywords, and the view says why before sending it. | `extensions/bento-tools/experiments/bento-places/api.js#requireKeywordsKept` | `toolkit/components/places/PlacesUtils.sys.mjs:2709` |
+| `BookmarkJSONUtils backup format and import` | source (engine only) | What a restore accepts. import() erases every bookmark, drops a top-level node rooted at tagsFolder, resolves a root without a GUID by its `root` name (or the mobile annotation) and skips any root that is not a user root, so a JSON file of another shape erased the collection and imported nothing. bento-places checks the file the same way first (at least one user root, and under the roots only folders, separators and bookmarks with a URL) and refuses anything else. import() reads only the root object's children, so the extra keywords Bento keeps in `bento.keywords` on the root are ignored by plain Firefox. | `extensions/bento-tools/experiments/bento-places/api.js#backupBookmarkCount`, `extensions/bento-tools/experiments/bento-places/api.js#BACKUP_ROOT_NAMES`, `extensions/bento-tools/experiments/bento-places/api.js#MOBILE_ROOT_ANNO` | `toolkit/components/places/BookmarkJSONUtils.sys.mjs:258` |
+| `PrivateBrowsingUtils.isWindowPrivate (bento-places)` | source (engine only) | A file dialog or the migration wizard opens only over the regular window that asked; a private one is refused. | `extensions/bento-tools/experiments/bento-places/api.js#PrivateBrowsingUtils.sys.mjs`, `extensions/bento-tools/experiments/bento-places/api.js#isWindowPrivate(` | `toolkit/modules/PrivateBrowsingUtils.sys.mjs:18` |
+| `extension.windowManager.get` | source (engine only) | bento-places maps the WebExtension window id tools passes (the window that sent the action) to its browser window, so a file dialog and the migration wizard open over that window and never over whichever is in front. get throws for an id the extension cannot see; the wrapper's window is the chrome window. | `extensions/bento-tools/experiments/bento-places/api.js#windowManager.get(` | `browser/components/extensions/parent/ext-browser.js:1353` |
+| `BookmarkJSONUtils.importFromFile` | source (engine only) | Restore from a .json or .jsonlz4 backup with replace: true, which removes every bookmark first; bracketed by the bookmarks-restore topics. bento-places calls it only with a confirmed request, on a staged copy of the bytes it checked, and again on its safety backup when the import throws or brings back no bookmark (it skips entries it cannot insert, such as a numeric title, and returns the count). | `extensions/bento-tools/experiments/bento-places/api.js#BookmarkJSONUtils.importFromFile(` | `toolkit/components/places/BookmarkJSONUtils.sys.mjs:97` |
+| `BookmarkJSONUtils.exportToFile` | source (engine only) | Writes the safety backup bento-places takes before a restore erases anything, as plain JSON and without touching the automatic backups folder (saveBookmarksToJSONFile would). | `extensions/bento-tools/experiments/bento-places/api.js#BookmarkJSONUtils.exportToFile(` | `toolkit/components/places/BookmarkJSONUtils.sys.mjs:156` |
+| `PlacesUtils.keywords.remove` | source (engine only) | Removes a keyword beyond Latin-1 that a keyword edit replaces, outside the undo step: its removal notifies an empty keyword, while EditKeyword's undo would put it back and throw, clearing the undo history. | `extensions/bento-tools/experiments/bento-places/api.js#keywords.remove(` | `toolkit/components/places/PlacesUtils.sys.mjs:2645` |
+| `PlacesBackups.{getBackupFiles,getDateForFile,getBookmarkCountForFile,getFilenameForDate,saveBookmarksToJSONFile}` | source (engine only) | The automatic backups the Library's Restore menu lists (paths newest first; the date and the bookmark count come from the file name, the count as a string or null), the default backup file name, and a JSON backup to a chosen file. | `extensions/bento-tools/experiments/bento-places/api.js#PlacesBackups.getBackupFiles()`, `extensions/bento-tools/experiments/bento-places/api.js#PlacesBackups.getDateForFile(`, `extensions/bento-tools/experiments/bento-places/api.js#PlacesBackups.getBookmarkCountForFile(`, `extensions/bento-tools/experiments/bento-places/api.js#PlacesBackups.getFilenameForDate()`, `extensions/bento-tools/experiments/bento-places/api.js#PlacesBackups.saveBookmarksToJSONFile(` | `toolkit/components/places/PlacesBackups.sys.mjs:166` |
+| `browser.bookmarks.defaultLocation` | source (engine only) | The pref behind PlacesUIUtils.defaultParentGuid, which the native star panel and the Library use as the default save folder. bento-places reads and writes it with the same meaning: empty is the toolbar; "toolbar", "menu" and "unfiled" name those roots; any other value is a GUID that must exist, else the toolbar. | `extensions/bento-tools/experiments/bento-places/api.js#DEFAULT_LOCATION_PREF` | `browser/components/places/PlacesUIUtils.sys.mjs:1903` |
 
 <!-- firefox-compat:end -->
 <!-- prettier-ignore-end -->

@@ -110,6 +110,8 @@ describe('private window protocol handling', () => {
       { type: 'tabs/setFolder', ids: [900], folderId: 'f1' },
       { type: 'pinnedPanel/add', tabId: 900 } as Action,
       { type: 'externalMerge/requestSources', requestId: 'r1' },
+      { type: 'bookmarks/requestSnapshot' },
+      { type: 'bookmarks/remove', guids: ['aaaaaaaaaaaa'] },
     ];
 
     it.each(refused)('drops $type', async (action) => {

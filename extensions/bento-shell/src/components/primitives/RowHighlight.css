@@ -19,7 +19,8 @@
   inline-size: var(--bento-row-highlight-width, 0);
   block-size: var(--bento-row-highlight-height, 0);
   transform: translate(var(--bento-row-highlight-x, 0), var(--bento-row-highlight-y, 0));
-  border-radius: var(--muxui-item-radius);
+  /* The command palette row's own radius (Mux's palette item), so the slab is the row's shape. */
+  border-radius: var(--muxui-semantic-control-radius);
   background-color: var(--bento-palette-highlight-bg);
   opacity: 0;
   pointer-events: none;

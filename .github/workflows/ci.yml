@@ -194,12 +194,6 @@ jobs:
       - name: Lint (tools)
         run: pnpm --filter @bento/tools lint
 
-      - name: Legacy token alias cap
-        # Fails when a shell stylesheet, or the total, uses more legacy aliases
-        # (--neutral-*, --color-*, --space-*, --radius-*, --shadow-*) than
-        # .legacy-alias-cap.json allows. The cap only goes down.
-        run: pnpm run lint:aliases
-
       - name: Undefined shell tokens and bento layer order
         # Fails when shell CSS reads var(--x) with no fallback and nothing in the
         # shell CSS or the public @muxui/react styles declares --x, or uses a

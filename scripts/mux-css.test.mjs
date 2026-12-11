@@ -247,9 +247,8 @@ test('theme layers reject component rules, unknown layers and changed public lay
   );
 });
 
-const preset = (id, collection = 'standard', presetId = id) => ({
+const preset = (id, collection = 'standard') => ({
   id,
-  presetId,
   collection,
   name: id,
   description: `${id} theme`,
@@ -279,19 +278,7 @@ test('validateThemePresets rejects an unusable list', () => {
     () => validateThemePresets([preset('a'), preset('a')]),
     shapeError(/repeats theme id a/),
   );
-  assert.throws(
-    () => validateThemePresets([preset('a', 'monochrome', 'x'), preset('b', 'monochrome', 'x')]),
-    shapeError(/repeats monochrome preset id x/),
-  );
   assert.throws(() => validateThemePresets([preset('a')], 'b'), shapeError(/default theme b/));
-});
-
-test('validateThemePresets allows the same preset id across collections', () => {
-  const presets = [
-    preset('standard-terracotta', 'standard', 'terracotta'),
-    preset('monochrome-terracotta', 'monochrome', 'terracotta'),
-  ];
-  assert.equal(validateThemePresets(presets).length, 2);
 });
 
 test('exitOnMuxSourceError prints shape errors, exits, and rethrows anything else', async () => {

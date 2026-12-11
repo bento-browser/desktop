@@ -6,6 +6,7 @@ import type { PinnedPanelsStore } from '../pinnedPanels/PinnedPanelsStore';
 import type { SettingsStore } from '../settings/SettingsStore';
 import type { SavedPanelsStore } from '../saved-panels/SavedPanelsStore';
 import { DEFAULT_SETTINGS } from '../settings/SettingsStore';
+import { toPortableSnapshot } from './portableSnapshot';
 
 const STORAGE_KEY = 'bento.backups';
 const STORAGE_VERSION = 1;
@@ -14,7 +15,6 @@ interface StoredBackupEntry {
   id: string;
   createdAt: number;
   data: BentoExportSchema;
-  privacySafety?: 'private-filtered-v1' | string;
 }
 
 interface StoredBackups {
@@ -179,14 +179,14 @@ export class BackupStore {
       url: sp.url,
     }));
 
-    return {
+    return toPortableSnapshot({
       schemaVersion: 2,
       bentoVersion: '0.0.0',
       exportedAt: Date.now(),
       workspaces,
       settings: Object.keys(overrides).length > 0 ? overrides : undefined,
       savedPanels,
-    };
+    });
   }
 
   async listBackups(): Promise<BackupListEntry[]> {
@@ -197,8 +197,6 @@ export class BackupStore {
         createdAt: e.createdAt,
         workspaceCount: e.data.workspaces.length,
         tabCount: e.data.workspaces.reduce((sum, ws) => sum + ws.tabs.length, 0),
-        privacySafety:
-          e.privacySafety === 'private-filtered-v1' ? 'private-filtered-v1' : 'legacy-unknown',
       }));
     });
   }
@@ -228,7 +226,6 @@ export class BackupStore {
           id: crypto.randomUUID(),
           createdAt: Date.now(),
           data,
-          privacySafety: 'private-filtered-v1',
         });
         while (stored.entries.length > maxCount) {
           stored.entries.shift();

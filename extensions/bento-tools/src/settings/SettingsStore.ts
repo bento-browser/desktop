@@ -8,7 +8,7 @@
 // storage payload small and lets us evolve defaults without migrating data.
 
 import type { BentoSettings, ColorStamp } from '@shared/protocol';
-import { dropRetiredSettings, isValidBentoSettingsPatch } from '@shared/export-schema';
+import { isValidBentoSettingsPatch } from '@shared/export-schema';
 import { DEFAULT_UI_SCALE } from '@shared/ui-scale';
 
 const STORAGE_KEY = 'bento.settings';
@@ -49,7 +49,7 @@ export const DEFAULT_SETTINGS: Readonly<BentoSettings> = Object.freeze({
   panelShadowsEnabled: true,
   panelCornerRadiusPx: 12,
   panelSplitterSizePx: 14,
-  bookmarksEnabled: true,
+  bookmarksEnabled: false,
   autoBackupEnabled: true,
   autoBackupIntervalMinutes: 30,
   autoBackupMaxCount: 5,
@@ -85,11 +85,11 @@ async function load(): Promise<{
     const raw = (await browser.storage.local.get(STORAGE_KEY)) as Record<string, unknown>;
     const stored = raw[STORAGE_KEY] as StoredShape | undefined;
     if (!stored || typeof stored !== 'object') return { overrides: {}, overrideKeys: new Set() };
-    if (stored.version !== 1 && stored.version !== VERSION) {
+    if (stored.version !== VERSION) {
       console.warn('[bento-tools] settings: unknown version', stored.version, '— ignoring');
       return { overrides: {}, overrideKeys: new Set() };
     }
-    const overrides = dropRetiredSettings(stored.overrides ?? {});
+    const overrides = stored.overrides ?? {};
     return {
       overrides,
       overrideKeys: new Set(Object.keys(overrides) as Array<keyof BentoSettings>),
@@ -113,11 +113,6 @@ export class SettingsStore {
   async init(): Promise<void> {
     const loaded = await load();
     const { overrides } = loaded;
-    // Content color mode stays an explicit Firefox content override.
-    // Profiles from older builds may have 'system' persisted there; map it
-    // back to the content default while allowing uiColorMode='system'.
-    if ((overrides.contentColorMode as string | undefined) === 'system')
-      overrides.contentColorMode = 'light';
     if (!isValidBentoSettingsPatch(overrides)) {
       console.warn('[bento-tools] settings: invalid stored overrides — ignoring');
       this.#overrideKeys.clear();

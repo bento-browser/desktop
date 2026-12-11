@@ -2,9 +2,17 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useRowHighlight } from './useRowHighlight';
 
+// One ref per test, and the effects recorded, so a test can run the `rearmOn` effect by hand.
+const react = vi.hoisted(() => ({
+  ref: { current: undefined as unknown },
+  effects: [] as (() => void)[],
+}));
 vi.mock('react', () => ({
-  useRef: () => ({ current: undefined }),
+  useRef: () => react.ref,
   useCallback: (callback: unknown) => callback,
+  useEffect: (effect: () => void) => {
+    react.effects.push(effect);
+  },
 }));
 
 /** Delivers only subscribed attributes, like the browser's MutationObserver. */
@@ -72,6 +80,8 @@ function measuredList() {
 }
 
 beforeEach(() => {
+  react.ref.current = undefined;
+  react.effects = [];
   ObservedAttributes.instances = [];
   vi.stubGlobal('MutationObserver', ObservedAttributes);
   vi.stubGlobal(
@@ -120,6 +130,96 @@ describe('useRowHighlight', () => {
     ObservedAttributes.instances[0]!.deliver('data-muxui-state-current');
     expect(fixture.properties.get('--bento-row-highlight-y')).toBe('44px');
     expect(fixture.properties.get('--bento-row-highlight-height')).toBe('64px');
+    ref(null);
+  });
+});
+
+/** Stands in for the DOM's PointerEvent, whose `isTrusted` a test cannot set. */
+class FakePointerEvent {
+  stopped = false;
+  constructor(
+    readonly type: string,
+    init: { clientX?: number; clientY?: number; target?: unknown; isTrusted?: boolean } = {},
+  ) {
+    this.clientX = init.clientX ?? 0;
+    this.clientY = init.clientY ?? 0;
+    this.target = init.target ?? null;
+    this.isTrusted = init.isTrusted ?? false;
+  }
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly target: unknown;
+  readonly relatedTarget = null;
+  readonly isTrusted: boolean;
+  readonly pointerType = 'mouse';
+  stopPropagation() {
+    this.stopped = true;
+  }
+}
+
+class FakeNode {}
+
+/** A document that runs its capturing listeners in order, and a list holding one row. */
+function hoverFixture() {
+  const listeners = new Map<string, ((event: unknown) => void)[]>();
+  const doc = {
+    addEventListener: (type: string, listener: (event: unknown) => void) =>
+      listeners.set(type, [...(listeners.get(type) ?? []), listener]),
+    removeEventListener: (type: string, listener: (event: unknown) => void) =>
+      listeners.set(
+        type,
+        (listeners.get(type) ?? []).filter((candidate) => candidate !== listener),
+      ),
+    dispatchEvent: (event: FakePointerEvent) => {
+      for (const listener of listeners.get(event.type) ?? []) listener(event);
+      return true;
+    },
+    elementFromPoint: () => null,
+  };
+  const row = new FakeNode();
+  const list = {
+    ownerDocument: doc,
+    offsetHeight: 0,
+    style: { setProperty() {} },
+    setAttribute() {},
+    removeAttribute() {},
+    querySelector: () => null,
+    contains: (node: unknown) => node === row,
+  };
+  /** A real event at (x, y); a `pointerover` lands on the row. Returns whether it was stopped. */
+  const real = (type: string, x: number, y: number) => {
+    const event = new FakePointerEvent(type, {
+      clientX: x,
+      clientY: y,
+      isTrusted: true,
+      target: type === 'pointerover' ? row : null,
+    });
+    doc.dispatchEvent(event);
+    return event.stopped;
+  };
+  return { list: list as unknown as HTMLElement, real };
+}
+
+describe('the hover gate', () => {
+  beforeEach(() => {
+    vi.stubGlobal('PointerEvent', FakePointerEvent);
+    vi.stubGlobal('Node', FakeNode);
+  });
+
+  it('closes again on a rearm, so a resting pointer cannot hover the row a closed menu uncovers', () => {
+    const fixture = hoverFixture();
+    const ref = useRowHighlight(undefined, 'menu open');
+    ref(fixture.list);
+    // A real move (over the open actions menu) opens the document-wide gate.
+    fixture.real('pointermove', 10, 10);
+    expect(fixture.real('pointerover', 10, 10)).toBe(false);
+    // The menu closes: the rearm key changes and the effect runs.
+    react.effects.at(-1)!();
+    // The row under the resting pointer is reported without movement: React must not see it.
+    expect(fixture.real('pointerover', 10, 10)).toBe(true);
+    // The first real move reopens the gate.
+    fixture.real('pointermove', 12, 10);
+    expect(fixture.real('pointerover', 12, 10)).toBe(false);
     ref(null);
   });
 });

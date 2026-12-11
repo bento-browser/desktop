@@ -49,12 +49,12 @@ index 2771a6b03e0cd4605190c9f33678c346f1e7a52b..7e8de6111612cd07df79dd4b7454de19
 + * the registered bento-about-themes.css sheet. */
 +:root,
 +:host {
-+  --border-radius-small: var(--radius-s) !important;
-+  --border-radius-medium: var(--radius-m) !important;
-+  --border-radius-circle: var(--radius-full) !important;
++  --border-radius-small: var(--muxui-reference-dimension-radius-s) !important;
++  --border-radius-medium: var(--muxui-reference-dimension-radius-m) !important;
++  --border-radius-circle: var(--muxui-reference-dimension-radius-full) !important;
 +  --border-width: 1px !important;
-+  --box-shadow-level-2: var(--shadow-l) !important;
-+  --popup-box-shadow: var(--shadow-l) !important;
++  --box-shadow-level-2: var(--muxui-reference-effect-shadow-l) !important;
++  --popup-box-shadow: var(--muxui-reference-effect-shadow-l) !important;
 +}
 +
  /* [hidden] isn't applying to elements in Shadow DOM. */
@@ -69,7 +69,7 @@ index e37717573f99a87d62397c0a09311c99d6978405..03da8b2fc702179867f5e073dd60ce81
    inset-inline-start: 315px;
    width: 232px;
 -  box-shadow: 2px 2px 10px 1px rgba(0, 0, 0, 0.18);
-+  box-shadow: var(--shadow-l);
++  box-shadow: var(--muxui-reference-effect-shadow-l);
    inset-block-start: 0;
  }
  

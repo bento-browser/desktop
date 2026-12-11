@@ -363,6 +363,9 @@ export default function AddressBar({
   });
 
   useAddressBarGrow(dialog, placement, openVersion);
+  // The centered new-tab palette (Cmd+T) appears at once; chrome skips its host fade for the
+  // same open (revealPendingAddrbar).
+  const instantOpen = mode === 'newTab' && !placement;
 
   const enginePickerDisabled = !searchEnginesHydrated || availableSearchEngines.length === 0;
   const backdropStyle = useMemo<AddressBarBackdropStyle>(() => {
@@ -469,7 +472,7 @@ export default function AddressBar({
         <CommandPalette.Popup
           ref={setDialog}
           aria-label="Address bar"
-          className={`bento-address-bar__dialog bento-address-bar__popup${placement ? ' bento-address-bar__popup--anchored' : ''}`}
+          className={`bento-address-bar__dialog bento-address-bar__popup${placement ? ' bento-address-bar__popup--anchored' : ''}${instantOpen ? ' bento-address-bar__popup--instant' : ''}`}
           onPointerDownCapture={handlePalettePointerDownCapture}
         >
           <CommandPalette.Title className="bento-address-bar__sr-only">

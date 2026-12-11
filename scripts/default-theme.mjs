@@ -44,22 +44,6 @@ function harbourLadder(harbourDeclarations) {
   return ladder;
 }
 
-/**
- * The text colours the Harbour derivation emits, under their Mux names and the legacy names
- * Bento's token bridge gives them (--color-N-fg, --neutral-N-fg, --neutral-default-N-fg).
- */
-function harbourTextColourNames(textColourTokens) {
-  const names = new Set();
-  for (const token of textColourTokens) {
-    names.add(token);
-    const match = token.match(/^--muxui-semantic-color-(color|neutral)-(\d+)-fg$/);
-    if (!match) continue;
-    names.add(`--${match[1]}-${match[2]}-fg`);
-    if (match[1] === 'neutral') names.add(`--neutral-default-${match[2]}-fg`);
-  }
-  return names;
-}
-
 /** Every declaration in `css` with the selector (and enclosing at-rules) it sits under. */
 function declarations(css, errors) {
   const found = [];
@@ -118,10 +102,8 @@ function declarations(css, errors) {
 export function defaultThemeSourceErrors(css, harbourSchemes, shades) {
   const ladder = harbourLadder(harbourSchemes.light);
   const foregrounds = harbourTextColours(harbourSchemes);
-  const textColours = harbourTextColourNames([
-    ...foregrounds.light.keys(),
-    ...foregrounds.dark.keys(),
-  ]);
+  // The text colours the Harbour derivation emits.
+  const textColours = new Set([...foregrounds.light.keys(), ...foregrounds.dark.keys()]);
   const required = [
     ...shades.brand.map((shade) => `--brand-${shade}`),
     ...shades.neutral.map((shade) => `--neutral-default-${shade}`),

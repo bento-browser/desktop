@@ -15,6 +15,7 @@ import type { Action, BentoSettings, Event } from '@shared/protocol';
 import type { AudienceEvent } from '@shared/audience-event';
 import { installFakeChromeTitle } from './fakeChromeTitle';
 import type { ToolsFamily } from './useToolsPort';
+import { SAMPLE_SNAPSHOT } from '../state/__fixtures__/bookmarks';
 
 function audienceEvent(audience: AudienceEvent['audience'], event: Event): AudienceEvent {
   return { type: 'audience/event', audience, event };
@@ -322,6 +323,8 @@ async function joinDocument({
   const { usePanelsStore } = await import('../state/panels');
   const { useSettingsStore } = await import('../state/settings');
   const { useWorkspacesStore, selectActiveIdForWindow } = await import('../state/workspaces');
+  const { useDuplicatesViewStore } = await import('../state/duplicatesView');
+  const { useBookmarksStore } = await import('../state/bookmarks');
   const applied = { panels: 0 };
   usePanelsStore.subscribe(() => (applied.panels += 1));
   initToolsPort({ families: families ?? TOOLS_FAMILIES });
@@ -335,6 +338,8 @@ async function joinDocument({
     useSettingsStore,
     useWorkspacesStore,
     selectActiveIdForWindow,
+    useDuplicatesViewStore,
+    useBookmarksStore,
     applied,
   };
 }
@@ -463,7 +468,7 @@ describe('shell bus bootstrap', () => {
   // empty and useWorkspaceTheme/useFirefoxTheme never had a theme or mode to apply.
   it('hydrates the inputs of the theme hooks in an overlay that only joins the bus', async () => {
     tools.assignWindow(7, 'ws-2');
-    tools.setWorkspaceTheme('ws-2', 'teal');
+    tools.setWorkspaceTheme('ws-2', 'monochrome-teal');
     tools.setSettings({ uiColorMode: 'dark' } as BentoSettings);
     tools.boot();
 
@@ -471,7 +476,7 @@ describe('shell bus bootstrap', () => {
 
     const workspaces = tooltip.useWorkspacesStore.getState();
     expect(tooltip.selectActiveIdForWindow(workspaces, 7)).toBe('ws-2');
-    expect(workspaces.byId['ws-2']?.themeId).toBe('teal');
+    expect(workspaces.byId['ws-2']?.themeId).toBe('monochrome-teal');
     expect(tooltip.useSettingsStore.getState().current?.uiColorMode).toBe('dark');
   });
 
@@ -534,6 +539,25 @@ describe('shell bus bootstrap', () => {
     expect(overlay.applied.panels).toBe(0);
     expect(Object.keys(overlay.useWorkspacesStore.getState().byId)).toEqual(WORKSPACE_IDS);
     expect(overlay.useSettingsStore.getState().current).not.toBeNull();
+  });
+
+  it('delivers a duplicates close result only to documents that mirror duplicates', async () => {
+    tools.boot();
+    const sidebar = await joinDocument({ sidebarWindowId: 1 });
+    const palette = await joinDocument({
+      windowId: 1,
+      families: ['tabs', 'workspaces', 'settings', 'panels'],
+    });
+    sidebar.useDuplicatesViewStore.getState().closed('op-1');
+    palette.useDuplicatesViewStore.getState().closed('op-1');
+
+    tools.emit({ type: 'tabs/duplicatesClosed', operationId: 'op-1', windowId: 1, count: 2 });
+
+    expect(sidebar.useDuplicatesViewStore.getState().notice).toEqual({
+      operationId: 'op-1',
+      count: 2,
+    });
+    expect(palette.useDuplicatesViewStore.getState().pendingOperationId).toBe('op-1');
   });
 
   // Snapshots go out only on the connection's replayed boot, so families added later
@@ -1112,6 +1136,37 @@ describe('shell bus bootstrap', () => {
     });
   });
 
+  describe('the Bookmarks manager switch', () => {
+    const BOOKMARKS_SNAPSHOT: Event = { type: 'bookmarks/snapshot', snapshot: SAMPLE_SNAPSHOT };
+    const withBookmarks = (bookmarksEnabled: boolean) =>
+      ({ ...tools.savedSettings(), bookmarksEnabled }) as BentoSettings;
+
+    it('drops bookmarks events while the settings say off', async () => {
+      tools.setSettings(withBookmarks(false));
+      tools.boot();
+      const sidebar = await joinDocument({ sidebarWindowId: 1 });
+
+      tools.emit(BOOKMARKS_SNAPSHOT);
+      tools.emit({ type: 'bookmarks/changed', change: { viewMode: 'list' } });
+
+      expect(sidebar.useBookmarksStore.getState().snapshot).toBeNull();
+    });
+
+    it('mirrors the bookmarks while on and drops the copy when the setting goes off', async () => {
+      tools.setSettings(withBookmarks(true));
+      tools.boot();
+      const sidebar = await joinDocument({ sidebarWindowId: 1 });
+      tools.emit(BOOKMARKS_SNAPSHOT);
+      expect(sidebar.useBookmarksStore.getState().snapshot).not.toBeNull();
+
+      tools.emit({ type: 'settings/changed', settings: withBookmarks(false) });
+      tools.emit({ type: 'bookmarks/changed', change: { viewMode: 'list' } });
+
+      expect(sidebar.useBookmarksStore.getState().snapshot).toBeNull();
+      expect(sidebar.useBookmarksStore.getState().nodes.size).toBe(0);
+    });
+  });
+
   describe('sidebar forwarding of panels to chrome', () => {
     const WINDOW_ID = 7;
     /** Every settings field the chrome BENTO_PANELS consumer reads
@@ -1127,7 +1182,7 @@ describe('shell bus bootstrap', () => {
       panelShadowsEnabled: false,
       panelCornerRadiusPx: 9,
       panelSplitterSizePx: 5,
-      bookmarksEnabled: false,
+      bookmarksEnabled: true,
     } satisfies Partial<BentoSettings>;
     const persistedSettings = CHROME_SETTINGS as BentoSettings;
     type ChromePanels = {

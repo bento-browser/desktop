@@ -32,8 +32,7 @@ When changing core functionality, manually verify at least the affected subset:
   to their places, top rows first and the toggle first; the address bar folds under the
   list and never shows through it; the active highlight retracts into its square and
   extends back out of it; the footer divider rises with the backdrop and no row shows
-  under it; the hover highlight is hidden during the move and returns on the next pointer
-  move; Cmd+S again mid-move in both directions and ten quick presses end in the last
+  under it; no row hover fill shows during the move; Cmd+S again mid-move in both directions and ten quick presses end in the last
   state with no offset left behind (in the Browser Toolbox Console,
   `document.documentElement.hasAttribute('data-bento-rail-transition')` is false in the
   shell document, and no element in it has an inline `--bento-rail-x` or
@@ -151,6 +150,19 @@ When changing core functionality, manually verify at least the affected subset:
 - video fullscreen from the main content slot and from a side panel while side
   panels are present, with the side-panel video visible and no Bento loading
   overlay, spinner, or neutral chrome background replacing it;
+- the Bookmarks manager against Firefox's Library (full steps in
+  [bookmarks.md](bookmarks.md#manual-verification)): Cmd+C, Cmd+X and Cmd+V both ways between
+  the view and the Library, a cut dimmed until pasted, paste before the selected item and at
+  the end when sorted, the clipboard keys inert in the search and inspector fields; Export,
+  Import, Back up and Restore from the "..." menu with their toasts, Restore asking first and
+  Cancel changing nothing; Import from another browser closing the view onto the wizard;
+  Cmd+Z and Shift+Cmd+Z; a middle-click opening a background tab; the list's columns and sort
+  surviving a relaunch;
+- Cmd+D, the Bookmarks menu item and the page context menu item with the Bookmarks manager off
+  and in a private window: the page is added to Other Bookmarks with no panel and the sidebar
+  star fills; on a bookmarked page nothing changes and the Browser Console shows no
+  `No anchor node for bookmark` (steps 24 and 25 in
+  [bookmarks.md](bookmarks.md#manual-verification));
 - theme switch and sidebar footer UI light/dark/Auto switch;
 - the Firefox app menu from the sidebar footer button: "Bento Settings" sits
   directly above "Settings", once after repeated opens and in a second window;
@@ -289,7 +301,7 @@ or in the relevant feature section before closing the task.
 The chrome menu overlay (`extensions/bento-shell/src/menu/ChromeMenu.tsx`)
 composes public Mux `Menu.Submenu`, `Menu.Item`, `Menu.Popup`, and `Menu.List`
 parts from serialized chrome menu payloads. Nested popups explicitly use
-`placement="end-top"`, also the public submenu default in `@muxui/react@0.1.0-rc.6`.
+`placement="end-top"`, also the public submenu default in `@muxui/react@0.1.0-rc.7`.
 Keep placement explicit: the former RC1 default could resolve below the item and
 overlap subsequent root rows.
 Verify in the `menu.html` overlay that pointer travel from a submenu trigger
@@ -413,3 +425,35 @@ in Firefox overlay windows, so it runs directly, only when focus is already in
 that category list. It does not implement arrow selection or move focus from search/results/outside. Verify Home/End/arrows from
 the current focused tab, Enter/Space keeping that selection, and search typing
 preserving input focus when changing the package.
+
+## Tab duplicates
+
+Mechanism: [workspaces.md](workspaces.md#duplicate-tabs). Ladle: "Duplicates View / *" and
+"Tab List / With duplicates". In a running browser, with one
+workspace holding a pinned copy and a loose copy of one address, three copies of another (one
+in a folder, one asleep) and the current tab open twice:
+
+1. No tab row shows a number or other duplicate mark, the current tab included. A blank tab
+   opened twice adds nothing to the line below.
+2. The line after the last tab reads "4 duplicates"; Review opens the view with Close 4
+   duplicates. Scroll the list first and check Back returns to the same place.
+3. Right-click a duplicated tab: Review duplicates opens the view at that address. Run Review
+   duplicate tabs from the command palette, also with the sidebar collapsed (it expands).
+4. In the view, pick another copy and see the count follow; Close, see the rows leave in one
+   step and "Closed 4 duplicate tabs" appear; Undo and see them return in place, folder
+   included, with the same tab selected. With the current tab marked Close, it moves to the
+   kept copy first. Close again and switch workspace: the card leaves at once.
+   With a copy whose page asks before leaving (a form with typed text), close and choose
+   Stay on page: the card counts one tab fewer, and that copy keeps its folder.
+   Open one address 30 times, close its duplicates, Undo: all 29 come back (the oldest four
+   unloaded, at their places), and the tab you were on is selected. Open one `file://` page 36
+   times and review its duplicates: the button reads "Close 25 duplicates" with "10 stay
+   open" above it; close them: "Closed 25 duplicate tabs", ten copies stay open, and Undo
+   brings all 25 back. Unload a copy (tab menu), close and Undo: it comes back unloaded. Close duplicates in a
+   private window, close the window before Undo, and check nothing reopens elsewhere.
+5. Open the same address in two other workspaces: the row shows no workspace squares, and the
+   tab menu's Also open in lists both workspaces. With that workspace shown in another window,
+   choosing it brings that window forward with the copy selected. Open Also open in, navigate
+   the listed copy to another address in its workspace, then choose the item: nothing happens.
+6. Collapse the sidebar with the view open: the view closes, and the rail shows nothing for
+   duplicates.

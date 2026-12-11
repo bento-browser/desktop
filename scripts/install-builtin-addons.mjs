@@ -161,12 +161,7 @@ function replaceMarkerBlock(file, names) {
     const end = base.indexOf(END_MARKER, start) + END_MARKER.length;
     base = `${base.slice(0, start)}${base.slice(end)}`;
   }
-  // Remove the single unmarked line emitted by the legacy integration.
-  // This is deliberately exact so unrelated upstream DIRS declarations remain.
-  base = base.replace(/^DIRS \+= \["bento-shell", "bento-tools", "ublock-origin"\]\r?\n?/m, '');
-  base = base.trimEnd();
-
-  writeFileIfChanged(file, `${base}\n\n${builtinAddonBuildBlock(names)}\n`);
+  writeFileIfChanged(file, `${base.trimEnd()}\n\n${builtinAddonBuildBlock(names)}\n`);
 }
 
 /** Copies the XPI unchanged, with the moz.build that places it in `distribution/extensions/`. */

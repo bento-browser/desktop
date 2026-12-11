@@ -17,9 +17,15 @@
  *   4. Collapses Scale's fg-override selectors into compound form
  *      anchored on the <html> element (data-bento-theme +
  *      data-color-mode), dropping the legacy class-based mode siblings.
- *   5. Writes extensions/bento-shell/src/theme/presets/<id>.css.
- *   6. Runs scripts/sync-theme-presets.mjs so the generated CSS and metadata
+ *   5. Renames Scale's text colour overrides to their Mux names
+ *      (--color-N-fg: var(--color-M) becomes
+ *      --muxui-semantic-color-color-N-fg: var(--muxui-semantic-color-color-M)).
+ *      Bento declares no short names, and the sync rejects them, so the
+ *      importer refuses, writing nothing, when a short name remains elsewhere.
+ *   6. Writes extensions/bento-shell/src/theme/presets/<id>.css.
+ *   7. Runs scripts/sync-theme-presets.mjs so the generated CSS and metadata
  *      registry include the repo-local theme alongside the public Mux themes.
+ *      If the sync rejects the preset, the previous file (or none) is put back.
  *
  * After running, regenerate the chrome stylesheet so the chrome window
  * picks up the new theme too:
@@ -29,11 +35,12 @@
  * and deterministically regenerates index.css and index.ts.
  */
 
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
+import { muxForegroundOverrides, shortColourNames } from './theme-colour-names.mjs';
 import { rewriteThemeSelectors } from './theme-selector.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -105,7 +112,22 @@ if (!neutralMatch) {
   );
   process.exit(1);
 }
-const css = rewriteThemeSelectors(raw, id, { attributeQuote: '"' });
+const css = muxForegroundOverrides(rewriteThemeSelectors(raw, id, { attributeQuote: '"' }));
+
+// The sync rejects a preset that declares or reads a colour name nothing declares (a short name
+// outside a text colour override, such as --display-color: var(--neutral-90)); refuse here so
+// no preset is left behind that fails every later sync.
+// Each name once: line numbers in the converted preset would not match the input.
+const shortNames = new Map(shortColourNames(css).map(({ name, mux }) => [name, mux]));
+if (shortNames.size > 0) {
+  console.error(
+    `import-theme: ${inputPath} uses colour names nothing declares outside its text colour ` +
+      'overrides; rename them to their Mux names in the input and import again ' +
+      '(docs/themes.md). Nothing was written.\n  ' +
+      [...shortNames].map(([name, mux]) => `${name} → ${mux}`).join('\n  '),
+  );
+  process.exit(1);
+}
 
 // ─── Write the preset file ─────────────────────────────────────────────
 const header =
@@ -129,6 +151,13 @@ const header =
   ' */\n\n';
 
 const outputPath = resolve(PRESETS_DIR, `${id}.css`);
+// Read without an existence check first; a missing preset (a new theme) is null.
+let previous = null;
+try {
+  previous = readFileSync(outputPath, 'utf-8');
+} catch (error) {
+  if (error?.code !== 'ENOENT') throw error;
+}
 writeFileSync(outputPath, header + css.trimEnd() + '\n');
 console.log('import-theme: wrote', outputPath);
 
@@ -138,6 +167,13 @@ const syncResult = spawnSync(
   { stdio: 'inherit' },
 );
 if (syncResult.status !== 0) {
+  // Put the presets back as they were, so the rejected file does not fail every later sync.
+  if (previous === null) rmSync(outputPath);
+  else writeFileSync(outputPath, previous);
+  console.error(
+    `import-theme: the sync rejected the preset; ${previous === null ? 'removed' : 'restored'}`,
+    outputPath,
+  );
   process.exit(syncResult.status ?? 1);
 }
 

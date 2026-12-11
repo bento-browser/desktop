@@ -42,7 +42,7 @@ export const PUBLIC_CLOSURE_SELECTOR = `:root,
 [data-muxui-density],
 [data-muxui-direction]`;
 
-/** Theme collections the picker and the legacy-id aliases know how to group. */
+/** Theme collections the picker knows how to group. */
 const THEME_COLLECTIONS = new Set(['standard', 'monochrome']);
 
 export class MuxSourceError extends Error {
@@ -79,7 +79,7 @@ function topLevelBlocks(css, source) {
   }
 }
 
-/** Keep Mux's public layers separate so component roots cannot enter the token bridge. */
+/** Keep Mux's public layers separate so component roots cannot enter the projected token blocks. */
 function publicLayerCss(css, source) {
   const blocks = topLevelBlocks(css, source);
   const order = '@layer muxui.tokens, muxui.components, muxui.utilities;';
@@ -275,21 +275,18 @@ export function themeSchemeDeclarations(rules) {
 
 /**
  * Check the MUXUI_THEME_PRESETS record list. The count is whatever the package ships: the
- * checks are that it is non-empty, every record is well formed, ids are unique, legacy
- * monochrome preset ids are unique (they become the alias table), and Mux's own default
- * theme is one of them.
+ * checks are that it is non-empty, every record is well formed, ids are unique, and Mux's
+ * own default theme is one of them.
  */
 export function validateThemePresets(presets, defaultPresetId) {
   if (!Array.isArray(presets) || presets.length === 0) {
     throw new MuxSourceError(`${THEMES_MODULE} must export a non-empty MUXUI_THEME_PRESETS array`);
   }
   const ids = new Set();
-  const monochromePresetIds = new Set();
   for (const theme of presets) {
     if (
       !theme ||
       typeof theme.id !== 'string' ||
-      typeof theme.presetId !== 'string' ||
       !THEME_COLLECTIONS.has(theme.collection) ||
       typeof theme.name !== 'string' ||
       typeof theme.description !== 'string' ||
@@ -308,12 +305,6 @@ export function validateThemePresets(presets, defaultPresetId) {
     if (ids.has(theme.id))
       throw new MuxSourceError(`${THEMES_MODULE} repeats theme id ${theme.id}`);
     ids.add(theme.id);
-    if (theme.collection === 'monochrome') {
-      if (monochromePresetIds.has(theme.presetId)) {
-        throw new MuxSourceError(`${THEMES_MODULE} repeats monochrome preset id ${theme.presetId}`);
-      }
-      monochromePresetIds.add(theme.presetId);
-    }
   }
   if (defaultPresetId !== undefined && !ids.has(defaultPresetId)) {
     throw new MuxSourceError(

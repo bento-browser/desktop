@@ -12,7 +12,36 @@
         "name": "readSnapshot",
         "type": "function",
         "async": true,
-        "parameters": [{ "name": "sourceId", "type": "string" }]
+        "parameters": [
+          { "name": "sourceId", "type": "string" },
+          {
+            "name": "options",
+            "type": "object",
+            "optional": true,
+            "properties": {
+              "forPreview": { "type": "boolean", "optional": true }
+            }
+          }
+        ]
+      },
+      {
+        "name": "applyImportedFavicons",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "sourceId", "type": "string" },
+          {
+            "name": "tabs",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tabId": { "type": "integer", "minimum": 0 },
+                "url": { "type": "string" }
+              }
+            }
+          }
+        ]
       }
     ]
   }

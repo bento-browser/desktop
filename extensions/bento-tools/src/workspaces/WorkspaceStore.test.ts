@@ -43,6 +43,31 @@ describe('WorkspaceStore active workspace persistence', () => {
     );
   });
 
+  it('keeps only emoji icons from storage, create and update', async () => {
+    vi.mocked(browser.storage.local.get).mockResolvedValue({
+      'bento.workspaces': {
+        version: 1,
+        workspaces: [
+          { id: 'ws-emoji', name: 'Emoji', icon: '🚀', createdAt: 1 },
+          { id: 'ws-path', name: 'Path', icon: 'chrome://example/airplane.svg', createdAt: 2 },
+        ],
+        activeId: 'ws-emoji',
+      },
+    });
+    const store = new WorkspaceStore();
+    await store.init();
+    expect(store.snapshot().workspaces.map((w) => w.icon)).toEqual(['🚀', undefined]);
+    expect(store.snapshot().workspaces[1]).not.toHaveProperty('icon');
+
+    const created = store.create({ name: 'Text', icon: 'Txt' }, 1);
+    expect(created.icon).toBeUndefined();
+
+    store.update('ws-emoji', { icon: 'not an emoji' });
+    expect(store.snapshot().workspaces[0]?.icon).toBeUndefined();
+    store.update('ws-emoji', { icon: ' 🌊 ' });
+    expect(store.snapshot().workspaces[0]?.icon).toBe('🌊');
+  });
+
   it('keeps multi-window per-window activations out of the global fallback', async () => {
     const store = new WorkspaceStore();
     await store.init();
@@ -153,13 +178,15 @@ describe('WorkspaceStore active workspace persistence', () => {
       {
         id: '{zen-space-1}',
         name: 'Research',
-        icon: 'R',
-        themeId: 'teal',
+        icon: '🔬',
+        themeId: 'monochrome-teal',
         createdAt: 100,
       },
       {
         id: '{zen-space-2}',
         name: 'Personal',
+        // An icon that is not an emoji is dropped: the workspace shows its initial.
+        icon: 'chrome://browser/skin/icons/airplane.svg',
         createdAt: 101,
       },
     ]);
@@ -172,8 +199,8 @@ describe('WorkspaceStore active workspace persistence', () => {
       {
         id: '{zen-space-1}',
         name: 'Research',
-        icon: 'R',
-        themeId: 'teal',
+        icon: '🔬',
+        themeId: 'monochrome-teal',
         createdAt: 100,
       },
       {

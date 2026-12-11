@@ -15,9 +15,9 @@ Shell theme flow:
   `scripts/generate-chrome-tokens.mjs` shares; it derives the theme list from the
   package (no fixed count) and fails with a message naming the file and block
   when a rule, token or color-scheme pair is missing. It emits
-  the shared `theme/presets/index.ts` registry (canonical ids, legacy
-  monochromatic aliases), `theme/presets/index.css` (the Default theme and the
-  legacy token bridge, imported by every entry), and one sheet per other theme,
+  the shared `theme/presets/index.ts` registry (canonical ids only),
+  `theme/presets/index.css` (the Default theme, imported by every entry), and one
+  sheet per other theme,
   `extensions/bento-shell/public/themes/<id>.css`. Canonical sheets hold that
   theme's `data-muxui-theme` rules inside `@layer muxui`; repo-local custom
   themes are unlayered. All of these are tracked generated files.
@@ -29,26 +29,37 @@ Shell theme flow:
   selector, and the sync fails unless each is a `--brand-N` or
   `--neutral-default-N` equal to Harbour's `--muxui-reference-color-*` value in
   `MUX_THEMES_CSS`, every shade the projection needs is present, and the file has
-  no at-rule. Text colours (Harbour's `-fg` names and their legacy
-  `--color-N-fg` / `--neutral-N-fg` aliases) get their own message;
+  no at-rule. Text colours (Harbour's `-fg` names) get their own message;
   `scripts/default-theme.test.mjs` feeds it the bypasses. It then appends Harbour's
   `--muxui-semantic-color-*-fg` declarations from the contrast 'standard' light and
   dark rules of `MUX_THEMES_CSS` to Default's light and dark blocks. Every other
   foreground role in `styles.css` (action, button, checkbox, tag, tabs, `on-solid`)
   is a `var()` alias of one of those, so all of Default's colour tokens resolve
   to Harbour's (measured 2026-11-15 in headless Chromium: 0 of 249 Harbour
-  colour tokens and 0 of 33 legacy `--color-N-fg` / `--neutral-N-fg` / accent
-  aliases differ, light and dark). Default's light and dark come from
+  colour tokens and 0 of 33 `-fg` and accent aliases of the token bridge, removed
+  2026-12-05, differ, light and dark). Default's light and dark come from
   `data-muxui-color-scheme` in the shell and `data-color-mode` in chrome, as for
   every theme; no Default rule reads `prefers-color-scheme`.
   `scripts/theme-sheets.test.mjs` asserts the ladders and text colours in
   `presets/index.css` and the chrome base sheet.
 - Repo-local custom themes (none ship) get no APCA choice. Their text colours are
   the fixed endpoints `styles.css` maps each shade to, resolved against the
-  custom ladder, plus any `-fg` overrides the source CSS carries
-  (`extractForegroundOverrides`). Bento computes no contrast and must not import
-  Mux's private compiler, so an APCA custom theme needs its `-fg` overrides
-  chosen outside Bento.
+  custom ladder, plus any `--muxui-semantic-color-*-fg` overrides the source CSS
+  declares, copied verbatim into the theme's light, dark or base projection rule
+  by the selector they sit under (`extractForegroundOverrides` in
+  `scripts/theme-colour-names.mjs`; a value ends at `;` or at the end of its
+  block). The base rule is `:root` or a plain `[data-bento-theme="<id>"]`, the
+  form the importer rewrites `:root` to. Mux's light and dark projection rules
+  redeclare every color and neutral `-fg`, so a base override shows only where
+  neither scheme rule applies; put mode overrides in the mode rules. The sync rejects a custom file that declares or reads a short colour
+  name (`--color-N`, `--neutral-N`, `--color-N-fg` and the like) or
+  `--muxui-semantic-color-neutral-default-N-fg`, listing each hit with its line
+  and Mux name: nothing declares those, and it no longer translates them. The
+  importer runs the same check on the preset it would write and refuses without
+  writing; if the sync still rejects the written preset, the importer puts the
+  previous file (or none) back. Bento computes
+  no contrast and must not import Mux's private compiler, so an APCA custom theme
+  needs its `-fg` overrides chosen outside Bento.
 - `extensions/bento-shell/src/theme/themeSheets.ts` attaches a theme's sheet as
   a `<link>` (`./themes/<id>.css`) only in documents that show the theme.
   `useWorkspaceTheme.ts` calls `applyRootTheme.ts`, which asks for the active
@@ -74,7 +85,7 @@ Shell theme flow:
   - Source: `bento-tools` still owns `Workspace.themeId`. `applyRootTheme.ts`
     mirrors the theme it applied to localStorage `workspace-theme`, beside
     `color-mode` and `resolved-color-mode` (`writeThemeHint` in `themeSheets.ts`).
-    It stores the resolved id (an alias or unknown id never reaches it; Default
+    It stores the resolved id (an unknown id never reaches it; Default
     is stored as `default`) and writes only once the active workspace has
     reached the document and its sheet has loaded or failed (a failure stores
     `default`). The key is shared by every window of the profile, so the last
@@ -987,7 +998,8 @@ match wins:
 
 1. `pageError === 'crashed'`: `crashed`.
 2. `loading`: no state (the Mux progress circle stays, with no tint).
-3. `discarded`: `sleeping`.
+3. `discarded`: no state when it has a favicon (the favicon shows, faded and grayscale), else
+   `default`.
 4. Any other `pageError` (`unavailable`, `certificate-warning`, `blocked`): that state.
 5. `about:config` or `about:preferences`, with any `#section` or query:
    `internal-settings`.
@@ -998,7 +1010,8 @@ match wins:
 `unavailable`, `certificate-warning`, `blocked`, `crashed` and `internal-settings`.
 `customTabStateIconsEnabled` controls only `TabStateIcon`, which replaces the favicon
 slot for any state. With custom icons off, the loading indicator, real favicon and
-placeholder branch is today's. Actual discarded styling and loading/sleeping titles
+placeholder branch is today's. A sleeping (discarded) tab's favicon or `default` icon is faded
+(`--bento-tab-row-sleeping-favicon-opacity`) and grayscale; loading and sleeping titles
 remain tools-driven.
 
 `pageError` is read by `bento-tools` from the document the tab's browser shows (the
@@ -1017,7 +1030,7 @@ and `TabRow.test.tsx`).
 Quiet status backgrounds are `color-mix` of one Mux color token at 10% in light mode
 and 14% in resolved dark mode (`--bento-tab-row-state-tint`). They sit at one-class
 specificity before the active and selected rules, which therefore win. Default and
-sleeping are untinted.
+sleeping tabs are untinted.
 
 The state icons are the SVG masters in `components/TabRow/assets/`. `TabStateIcon`
 imports them with `?no-inline`, so the ordinary build emits each as
@@ -1151,24 +1164,29 @@ window.
   (expect `bento.tokens`, `bento.fonts`, `bento.components`, `bento.app`), or read
   the first `@layer` declarations of each built CSS asset.
 - Every native document that links `bento-chrome-tokens.css` needs
-  `data-bento-theme` and `data-color-mode` on its root. The legacy aliases
-  (`--neutral-*`, `--color-*`, `--radius-*`, `--shadow-*`, `--space-2xs`) and the
-  Mux mode blocks are declared only for elements with those attributes, so an
-  attribute-less document computes every alias to nothing. On `about:preferences`
-  that left `--background-color-box`, `--border-radius-circle` and every other
+  `data-bento-theme` and `data-color-mode` on its root. The Mux mode, closure and
+  Default theme blocks are declared only for elements with those attributes, so an
+  attribute-less document gets Mux's unscoped `:root` values (Mux's own light
+  neutral ramp, neutral-5 `#f9f8f8` against Default's `#fbfaf8`) instead of the
+  theme's. Until 2026-12-05 Bento's short-name token bridge
+  (`--neutral-*`, `--color-*`, `--radius-*`, `--shadow-*`, `--space-2xs`) was
+  declared only under those attributes too, so such a document computed every
+  short name to nothing. On `about:preferences` that left `--background-color-box`, `--border-radius-circle` and every other
   token patch 12 maps onto an alias empty, and the unscoped
   `:root { --space-large: var(--space-2xs) }` (also `--space-medium`, `-small`,
   `-xsmall`, `-xxsmall`) emptied those five Firefox spacing tokens, so cards had
   no fill or radius and every rule that spaces with one of the five lost it.
   `moz-card` padding comes from `--card-padding-*` (`--space-xlarge`), which the
-  bridge does not touch, so card padding was unaffected. It came in with the Tale
+  bridge did not touch, so card padding was unaffected. It came in with the Tale
   to Mux migration, which moved the aliases from `:root` to the attribute scope;
-  found 2026-10-12. Disabling the sheet does not show the cause: the aliases
-  vanish with it.
-- `data-color-mode` without `data-bento-theme` resolves the aliases but not the
+  found 2026-10-12. The five Firefox spacing tokens are now declared on `:root` as
+  well. To check a document, read `--neutral-default-5` on its root: it is declared
+  only under `[data-bento-theme='default']`, so it is empty when the attributes or
+  the sheet are missing.
+- `data-color-mode` without `data-bento-theme` resolves the mode but not the
   theme: the Default ladders and APCA text colours are declared on
-  `[data-bento-theme='default']`, so such a root shows Mux's unscoped values (cool
-  neutrals, WCAG text). The about:logins documents and megalist carried only
+  `[data-bento-theme='default']`, so such a root shows Mux's unscoped values (Mux's
+  own neutral ramp, WCAG text). The about:logins documents and megalist carried only
   `data-color-mode="light"` until 2026-11-15. Their colours now come from the
   about: page sheet and their root attributes from the BentoAboutTheme actor and the
   mount script (see [About pages](#about-pages)); the token sheet they still link
@@ -1189,9 +1207,11 @@ window.
   check, read `document.styleSheets` in the page: a token sheet with
   `cssRules.length` 0 is a sheet the process could not read.
 - The same applies to every document that loads `preferences.css`, not only the
-  page: its token block maps Firefox tokens onto Bento aliases, so a document
-  without `bento-chrome-tokens.css` and the two root attributes computes
-  `--border-color`, `--button-background-color` and the rest to nothing. Settings
+  page: its token block maps Firefox tokens onto Mux tokens, so a document
+  without `bento-chrome-tokens.css` computes `--border-color`,
+  `--button-background-color` and the rest to nothing, and one without the two root
+  attributes takes Mux's unscoped values rather than the theme's (until 2026-12-05
+  the block read Bento's short-name bridge, which computed to nothing there too). Settings
   subdialogs (Connection Settings, Delete browsing data) rendered radios,
   checkboxes, fields, the select and Cancel/OK with no border or fill on 159.0.1
   and 160.0 until `gSubDialog` injected the sheet and `preferences.js` copied the
@@ -1199,8 +1219,8 @@ window.
   `about:preferences` that links `preferences.css` itself (Clear recent history
   through the browser window's `gDialogBox`) had the same gap; the mount script's
   `bridgePreferenceDialog` covers it on `DOMFrameContentLoaded` and on each mode
-  write. To check a dialog, read `--neutral-20` on its `documentElement`: empty
-  means the bridge is missing. A Firefox token that the block does not map keeps
+  write. To check a dialog, read `--neutral-default-20` on its `documentElement`:
+  empty means the bridge is missing. A Firefox token that the block does not map keeps
   Firefox's palette: the Delete button's red was
   `--button-background-color-destructive`, now mapped to
   `--muxui-semantic-action-danger-background` with Firefox's red as the `var()`
@@ -1218,17 +1238,19 @@ window.
   `prefers-color-scheme` dark (measured with macOS in Dark appearance and
   `browser.theme.toolbar-theme` 0), that resolved to `#42414d` in Bento's light mode
   (found 2026-11-14, fixed 2026-11-18). The theme and token sheets were
-  present and the aliases resolved (`--neutral-5` was `#fbfaf8` on the root), so
-  this was a name gap, not a missing bridge. To check, compare the computed
+  present and the tokens resolved (the then `--neutral-5` alias of
+  `--muxui-semantic-color-neutral-5` was `#fbfaf8` on the root), so this was a name
+  gap, not a missing bridge. To check, compare the computed
   `background-color` of the History field's shadow `#input` with the Bookmarks
   field (`.bento-bookmarks-search-input`). Mapping the names is the fix. A
   document-level `color-scheme` would give `#ffffff` rather than the theme's
-  `--neutral-5`, and this sheet also loads in `browser.xhtml`. Patch core-ui/12
+  `--muxui-semantic-color-neutral-5`, and this sheet also loads in `browser.xhtml`. Patch core-ui/12
   had the same gap in `preferences.css`. The Settings search field and the Site Data
   dialog's search field took Firefox's fallback there too, with an 8px radius.
   Because Settings sets `color-scheme` from `data-color-mode`, the fallback
   followed Bento's mode: `#ffffff` in light and `#42414d` in dark. The patch now
-  sets the current names (`--neutral-10`, `--radius-s`).
+  sets the current names (`--muxui-semantic-color-neutral-10`,
+  `--muxui-reference-dimension-radius-s`).
 - Do not add standalone theme title writes on shell mount. Theme and
   `uiColorMode` must ride together inside `BENTO_PANELS`; otherwise a
   theme-only title can overwrite the first panel sync before chrome reads it.
@@ -1291,7 +1313,7 @@ window.
   alone is not enough. A new Bento theme needs `pnpm run theme:sync` (shell
   sheet) and `pnpm run import` (chrome sheet).
 - A rem token is a different length in chrome (system UI font, 11 px on macOS) and
-  the shell (`--font-size-root`, 16 px). The generator pins the rem tokens chrome
+  the shell (16 px). The generator pins the rem tokens chrome
   sizes shell-laid-out geometry from (`SHELL_SIZED_TOKENS`: the collapsed rail width
   and the add-panel trailer's button, gap, padding and select widths) in px in the
   chrome sheet; see
@@ -1319,7 +1341,8 @@ window.
   `infobar.css`. Keep `patches/core-ui/10-bento-infobar-accent-token.patch` in
   place: it makes the stripe read `--info-bar-accent-background`, and Bento sets
   that token to `none` while using an inverted neutral scheme
-  (`--neutral-90` background, `--neutral-5` text/icon, light neutral action
+  (`--muxui-semantic-color-neutral-90` background, `--muxui-semantic-color-neutral-5`
+  text/icon, light neutral action
   buttons) so notification bars pop against both light and dark chrome.
 - A colour that reaches the paint through an unregistered custom property inside a gradient
   does not fade with the mode flip, and it looks like a bug in the rule, not in the surface.

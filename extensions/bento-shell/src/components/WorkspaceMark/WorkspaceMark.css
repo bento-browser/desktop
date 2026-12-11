@@ -1,0 +1,20 @@
+/* The workspace square (WorkspaceMark.tsx): sidebar search results and the duplicates view.
+ * The component sets --bento-workspace-mark-color inline. */
+@layer bento.components {
+  .bento-workspace-mark {
+    /* The inline colour wins over this default. */
+    --bento-workspace-mark-color: var(--bento-workspace-accent);
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--bento-favicon-size);
+    height: var(--bento-favicon-size);
+    border-radius: var(--muxui-reference-dimension-radius-xs);
+    background-color: var(--bento-workspace-mark-color);
+    color: var(--muxui-semantic-color-neutral-5);
+    font-size: var(--bento-tab-row-font-size);
+    line-height: 1;
+    overflow: hidden;
+  }
+}

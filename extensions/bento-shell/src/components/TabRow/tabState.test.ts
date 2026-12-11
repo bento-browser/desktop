@@ -27,12 +27,13 @@ describe('tabStateOf precedence', () => {
     }
   });
 
-  it('shows a discarded tab as sleeping before page-specific states', () => {
-    expect(tabStateOf({ discarded: true })).toBe('sleeping');
+  it('shows a discarded tab by its favicon, or the default icon, before page-specific states', () => {
+    expect(tabStateOf({ discarded: true, url: SITE, favIconUrl: SITE_ICON })).toBeNull();
+    expect(tabStateOf({ discarded: true })).toBe('default');
     expect(tabStateOf({ discarded: true, url: SITE, pageError: 'certificate-warning' })).toBe(
-      'sleeping',
+      'default',
     );
-    expect(tabStateOf({ discarded: true, url: 'about:config' })).toBe('sleeping');
+    expect(tabStateOf({ discarded: true, url: 'about:config' })).toBe('default');
   });
 });
 

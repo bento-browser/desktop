@@ -7,7 +7,7 @@ export const Default = () => {
   const [themeId, setThemeId] = useState('standard-blueprint');
 
   return (
-    <Column gap="m" style={{ padding: 'var(--space-l)' }}>
+    <Column gap="m" style={{ padding: 'var(--muxui-reference-dimension-space-l)' }}>
       <WorkspaceThemePicker
         workspaceName="Workspace 2"
         selectedThemeId={themeId}
@@ -23,7 +23,7 @@ export const LongWorkspaceName = () => {
   const [themeId, setThemeId] = useState('monochrome-mountain-meadow');
 
   return (
-    <Column gap="m" style={{ padding: 'var(--space-l)' }}>
+    <Column gap="m" style={{ padding: 'var(--muxui-reference-dimension-space-l)' }}>
       <WorkspaceThemePicker
         workspaceName="Research workspace with an intentionally long name"
         selectedThemeId={themeId}

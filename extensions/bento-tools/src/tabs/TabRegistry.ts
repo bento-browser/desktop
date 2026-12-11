@@ -36,6 +36,7 @@ function toSnapshot(t: browser.tabs.Tab): TabSnapshot {
     muted: t.mutedInfo?.muted ?? false,
     loading: t.status === 'loading',
     discarded: t.discarded ?? false,
+    ...(typeof t.lastAccessed === 'number' ? { lastAccessed: t.lastAccessed } : {}),
   };
 }
 
@@ -961,13 +962,21 @@ export class TabRegistry {
   };
 
   #onActivated = (info: browser.tabs._OnActivatedActiveInfo) => {
+    // Both the tab selected and the one left were in use until now. The time rides the `active`
+    // change each already sends, so recording it costs no delta.
+    const now = Date.now();
     for (const t of this.#tabs.values()) {
       if (t.windowId !== info.windowId) continue;
       this.#nextActiveRead(t.id);
       const wasActive = t.active;
       t.active = t.id === info.tabId;
       if (t.active !== wasActive) {
-        this.#enqueue({ kind: 'updated', id: t.id, changes: { active: t.active } });
+        t.lastAccessed = now;
+        this.#enqueue({
+          kind: 'updated',
+          id: t.id,
+          changes: { active: t.active, lastAccessed: now },
+        });
       }
     }
     this.#enqueue({ kind: 'activated', id: info.tabId, windowId: info.windowId });

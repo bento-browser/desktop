@@ -33,6 +33,7 @@ import {
 } from '@shared/settings-client-protocol';
 import { splitWindowLocalSettings } from '@shared/windowLocalSettings';
 import { validateExportSchema } from '../backup/ExportSchema';
+import { toPortableSnapshot } from '../backup/portableSnapshot';
 import { executeImport } from '../backup/ImportExecutor';
 import type { BackupStore } from '../backup/BackupStore';
 import type { BentoMutationCoordinator } from '../mutations/BentoMutationCoordinator';
@@ -473,8 +474,19 @@ export class SettingsDomainService {
             components: GRAPH_COMPONENTS,
           },
           async () => {
-            const data = await this.#ctx.backup.getBackupData(backupId);
-            if (!data) throw new SettingsError('not_found');
+            const stored = await this.#ctx.backup.getBackupData(backupId);
+            if (!stored) throw new SettingsError('not_found');
+            // A stored backup passes the same check as a file, so one in another format is refused.
+            // Auto-backups written before collectSnapshot made its output portable can hold empty
+            // panels, other unsupported pages, long titles or high pin orders: they are made
+            // portable the same way first. Anything the normalizer cannot read is refused.
+            let data: BentoExportSchema | null = null;
+            try {
+              data = validateExportSchema(toPortableSnapshot(stored));
+            } catch {
+              data = null;
+            }
+            if (!data) throw new SettingsError('schema_invalid');
             return this.#importGraph('backup/restore', operationId, caller, data, RESTORE_OPTIONS);
           },
         );

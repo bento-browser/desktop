@@ -31,10 +31,6 @@
   );
   const BENTO_PANEL_NEWTAB_PATH = '/dist/panel-newtab.html';
   const BENTO_WELCOME_STEP_ENV = 'BENTO_WELCOME_STEP';
-  // Current post-import onboarding step (the Privacy step, index 4 in
-  // WELCOME_STEPS). The welcome page also includes the exact next step in its
-  // title signal; this is only a compatibility fallback.
-  const BENTO_WELCOME_POST_IMPORT_STEP = '4';
   const BENTO_WELCOME_RESUME_HASH_KEY = 'bentoWelcomeStep';
   const BENTO_DEFAULT_UI_COLOR_MODE = 'light';
   const CHROME_DARK_QUERY = '(prefers-color-scheme: dark)';
@@ -324,6 +320,8 @@
       'resource://gre/modules/AddonManager.sys.mjs': 'AddonManager',
       'resource://gre/modules/ExtensionPermissions.sys.mjs': 'ExtensionPermissions',
       'resource://gre/modules/Timer.sys.mjs': 'setTimeout',
+      'resource://gre/modules/PlacesUtils.sys.mjs': 'PlacesUtils',
+      'resource://gre/modules/ExtensionUtils.sys.mjs': 'ExtensionError',
       'chrome://devtools-startup/content/DevToolsShim.sys.mjs': 'DevToolsShim',
     },
     // members that need more than the owner path
@@ -517,10 +515,11 @@
   // @muxui/react's public styles and themes by
   // scripts/generate-chrome-tokens.mjs (runs as part of `pnpm run import`)
   // and registered in chrome via the jar.mn entry. Loading it as a <link>
-  // stylesheet exposes the generated Bento alias bridge on the chrome
-  // <window>'s :root, so chrome inline styles can use `var(--color-60)`,
-  // `var(--neutral-90)`, `var(--radius-m)`, etc. The existing data-bento-theme
-  // and data-color-mode attributes select the same values as the shell.
+  // stylesheet exposes the public Mux tokens on the chrome <window>'s :root,
+  // so chrome inline styles can use `var(--muxui-semantic-color-color-60)`,
+  // `var(--muxui-reference-dimension-radius-m)`, etc. The existing
+  // data-bento-theme and data-color-mode attributes select the same values as
+  // the shell.
   //
   // We keep `var()` references (no manual hex constants) so changes to the
   // public Mux primitives flow in on the next import without touching this
@@ -1039,10 +1038,10 @@
   function syncArrowPanelTheme(panel) {
     if (!panel || panel.localName !== 'panel' || panel.getAttribute('type') !== 'arrow') return;
 
-    const background = resolveChromeToken('--neutral-10');
-    const color = resolveChromeToken('--neutral-90');
-    const borderColor = resolveChromeToken('--neutral-20');
-    const radius = resolveChromeToken('--radius-l');
+    const background = resolveChromeToken('--muxui-semantic-color-neutral-10');
+    const color = resolveChromeToken('--muxui-semantic-color-neutral-90');
+    const borderColor = resolveChromeToken('--muxui-semantic-color-neutral-20');
+    const radius = resolveChromeToken('--muxui-reference-dimension-radius-l');
 
     if (background) panel.style.setProperty('--panel-background', background, 'important');
     if (color) panel.style.setProperty('--panel-color', color, 'important');
@@ -1818,9 +1817,10 @@
 
   // Resolve THIS chrome window's WebExtension windowId. We pass it
   // through to every shell document we host (sidebar, palette, confirm,
-  // edit-workspace, etc.) as a `?bentoWindowId=<N>` query param so the
-  // shell document can stamp it on its outgoing dispatches via the
-  // WireAction `__windowId` envelope.
+  // edit-workspace, etc.) in the `#bentoWindowId=<N>` URL hash (a query
+  // string would change the BrowsingContextGroup) so the shell document can
+  // stamp it on its outgoing dispatches via the WireAction `__windowId`
+  // envelope.
   //
   // Why not call browser.windows.getCurrent() from the shell document?
   // Bento's chrome-mounted <browser> frames (e.g. #bento-shell-frame)
@@ -1870,9 +1870,9 @@
   // otherwise the spam can starve other startup work and the chrome
   // window's shell never paints (observed: blank chrome from infinite
   // retry loop). After this many failures, give up and load the URL
-  // WITHOUT the windowId param. The shell document then dispatches with
-  // __windowId=null and bento-tools falls back to legacy global semantics
-  // — degraded but still functional (matches pre-A.1 behaviour).
+  // without the bentoWindowId hash. The shell document then dispatches with
+  // __windowId=null and bento-tools uses its current single-window fallback
+  // (WorkspaceStore's #fallbackActiveId): degraded but still functional.
   const SET_FRAME_SRC_MAX_RETRIES = 20; // ~1s @ 50ms
   // The extension policy can register well after a slow cold start, so that
   // branch backs off (50 ms doubling to a 2 s ceiling) and only gives up after
@@ -2004,7 +2004,7 @@
   }
 
   // Chrome's root font size in px. Chrome's rem is not the shell's (11px against 16px), so the
-  // gutter above the main panels (`--space-3xs`, bento-shell-mount.css) is a different length in
+  // gutter above the main panels (Mux space-3xs, bento-shell-mount.css) is a different length in
   // each. The sidebar of a private window reads this from its frame URL (#bentoChromeRem,
   // public/boot.js) and scales the same token, so its Private band starts level with the panels.
   function chromeRemPx() {
@@ -2079,7 +2079,10 @@
   }
 
   let __bentoWelcomeResumeStep;
-  let __bentoPendingWelcomeResumeStep = BENTO_WELCOME_POST_IMPORT_STEP;
+  // The step onboarding resumes on after a restart into the import, set from the import title.
+  // Every import title carries one and the embedded import opens only after such a title, so a
+  // restart always has it; empty (none) leaves no '#bentoWelcomeStep' hash.
+  let __bentoPendingWelcomeResumeStep = '';
   function takeBentoWelcomeResumeStep() {
     if (__bentoWelcomeResumeStep !== undefined) return __bentoWelcomeResumeStep;
 
@@ -2099,18 +2102,15 @@
   }
 
   // The resume step in 'BENTO_IMPORT_BROWSER_DATA_<step>_...' (or the title of another sentinel with
-  // the same shape, named by `prefix`).
+  // the same shape, named by `prefix`); empty when the title carries none.
   function parseWelcomeImportResumeStep(title, prefix = WELCOME_IMPORT_BROWSER_DATA_PREFIX) {
-    if (!title.startsWith(prefix + '_')) {
-      return BENTO_WELCOME_POST_IMPORT_STEP;
-    }
+    if (!title.startsWith(prefix + '_')) return '';
 
-    const suffix = title.slice(prefix.length + 1);
-    const parts = suffix.split('_');
-    if (parts.length < 2) return BENTO_WELCOME_POST_IMPORT_STEP;
+    const parts = title.slice(prefix.length + 1).split('_');
+    if (parts.length < 2) return '';
 
     const step = Number.parseInt(parts[0] || '', 10);
-    return Number.isInteger(step) && step >= 0 ? String(step) : BENTO_WELCOME_POST_IMPORT_STEP;
+    return Number.isInteger(step) && step >= 0 ? String(step) : '';
   }
 
   function setBentoWelcomeSrc() {
@@ -2282,8 +2282,8 @@
   // factory.
   //
   // The host fades on an inline modal transition unless `inlineFade` is false: the Bookmarks view
-  // host takes its enter and exit roles from bento-shell-mount.css, where the colour-mode fade
-  // can twin them (an inline transition loses to the fade's catch-all).
+  // host takes its (lack of) motion from bento-shell-mount.css, where the colour-mode fade can twin
+  // it (an inline transition loses to the fade's catch-all).
   function ensureOverlayHost(opts) {
     const { hostId, zIndex, parentId = 'browser', inlineFade = true } = opts;
     if (document.getElementById(hostId)) return;
@@ -2362,14 +2362,14 @@
     scrim.setAttribute('popover', 'manual');
     // Override the UA popover layout (centered, fit-content) into a
     // top strip. Height is set on show from the live toolbar rect.
-    // background = --scrim (neutral-100 @ 48%), the SAME token Mux's
-    // Dialog.Backdrop uses (--modal-backdrop-bg: var(--scrim)), so the
-    // toolbar dim matches the content dim exactly. Painted once.
+    // background = --muxui-semantic-effect-scrim (neutral-100 @ 48%), the
+    // SAME token Mux's Dialog.Backdrop uses, so the toolbar dim matches the
+    // content dim exactly. Painted once.
     scrim.style.cssText =
       'position: fixed; top: 0; left: 0; right: 0; bottom: auto; width: auto;' +
       ' height: 0; max-width: none; max-height: none; margin: 0; padding: 0;' +
       ' border: 0; overflow: hidden; pointer-events: auto; opacity: 0;' +
-      ' background-color: var(--scrim, rgba(0, 0, 0, 0.48));' +
+      ' background-color: var(--muxui-semantic-effect-scrim, rgba(0, 0, 0, 0.48));' +
       ' transition: opacity var(--muxui-semantic-motion-modal-transition);';
     parent.appendChild(scrim);
   }
@@ -2395,8 +2395,8 @@
   // The Bookmarks view: a full-window view, not a modal. Its host is the lowest overlay of the
   // stack on purpose, so the palettes, the menu, the address bar, confirm and the tooltip still
   // open above it. It fills #browser; the toolbar strip above it stays Firefox's own (the window
-  // controls), see the :root[bento-bookmarks-view] block in bento-shell-mount.css. Its fade is in
-  // that stylesheet too (modal in, modal-dismiss out), so no inline transition.
+  // controls), see the :root[bento-bookmarks-view] block in bento-shell-mount.css. It appears and
+  // goes at once, with no transition (also set in that stylesheet, so none inline).
   ensureOverlayHost({
     hostId: 'bento-bookmarks-host',
     zIndex: 99000,
@@ -2618,8 +2618,8 @@
     }
     dismissMergePalette();
     dismissSettingsPalette();
+    // The command palette is not a modal: it leaves the toolbar undimmed (no toolbar scrim).
     openOverlay('palette', () => {
-      showOverlayToolbarScrim('palette');
       cancelMotion(host, 'hide');
       host.style.display = 'flex';
       host.removeAttribute('hidden');
@@ -2636,11 +2636,7 @@
   function hidePalette() {
     overlays.cancel('palette');
     const host = document.getElementById('bento-palette-host');
-    if (!host) {
-      hideOverlayToolbarScrim('palette');
-      return;
-    }
-    hideOverlayToolbarScrim('palette');
+    if (!host) return;
     host.style.opacity = '0';
     hideOverlayHostAfterFade(host);
   }
@@ -2777,8 +2773,7 @@
   // closes, and the Library key is Firefox's again (applyChromeBookmarksEnabled).
 
   // Open from the moment its reveal sets the root attribute until its hide removes it, and while an
-  // open waits for the document. (The host stays visible through the fade-out, so a reopen or a
-  // toggle during it must not count it as open.)
+  // open waits for the document.
   function isBookmarksViewOpen() {
     return (
       document.documentElement.hasAttribute(BOOKMARKS_VIEW_ATTR) ||
@@ -2793,8 +2788,11 @@
   let bookmarksViewSelectedBrowser = null;
 
   // Whether the Bookmarks manager is on in Settings. BENTO_PANELS carries it; until the first one
-  // arrives the window assumes the setting's default (on).
-  let currentBookmarksEnabled = true;
+  // arrives the window assumes the setting's default (off).
+  let currentBookmarksEnabled = false;
+  // Whether a BENTO_PANELS with the setting has arrived. Until then a regular window does not know
+  // whether Cmd+D asks for the popup or adds to Places, so patchBookmarkPageCommand does nothing.
+  let bookmarksSettingKnown = false;
 
   // The overlays whose hosts stack above the view: all of them but the view and the tooltip, whose
   // host stays laid out and never takes the focus. scripts/overlay-surfaces.test.mjs keeps this
@@ -2886,12 +2884,16 @@
       cancelMotion(host, 'hide');
       host.style.display = 'flex';
       host.removeAttribute('hidden');
-      void host.getBoundingClientRect();
-      // The root attribute goes with the opacity, in one style flush: the stylesheet gives the
-      // fade-in the modal role while the attribute is set and the fade-out modal-dismiss when it is
-      // not, and the chrome beneath hides when the fade-in ends (a visibility transition there).
+      // The root attribute goes with the opacity, in one style flush, and nothing transitions: the
+      // view (made visible by the attribute) and the hidden chrome beneath it land in one frame.
       host.style.opacity = '1';
       document.documentElement.setAttribute(BOOKMARKS_VIEW_ATTR, 'true');
+      // Lay the host out before the show goes. The closed host is display:none, and Gecko tells the
+      // frame's document that its embedder is hidden; that document's elements cannot take the
+      // focus until the frame is laid out again and the change reaches its process. Laying out
+      // now sends that change ahead of the show, so the search field can take the focus the show
+      // gives it. Without it the show arrives first after a tab change, and the field stays blank.
+      void host.getBoundingClientRect();
       // The show goes out with the reveal, to a document that is listening.
       dispatchBookmarksViewShow(focus);
       // The focus lands on the next tick; an overlay that opened in between keeps it.
@@ -2904,9 +2906,10 @@
     });
   }
 
-  // `immediate` is for a dialog about to open in the page area under the view: the host goes at
-  // once, with no fade and no focus move (the dialog takes the focus).
-  function hideBookmarksView({ immediate = false } = {}) {
+  // Every close is at once: the host has no transition, so hideOverlayHostAfterFade commits
+  // display:none and `hidden` now. `immediate` is for a dialog in the page area under the view,
+  // which takes the focus: no focus move, unless `dialogOpening` says the dialog opens now (below).
+  function hideBookmarksView({ immediate = false, dialogOpening = false } = {}) {
     overlays.cancel('bookmarks');
     const root = document.documentElement;
     // An open that was cancelled before its reveal never set the attribute and moved no focus.
@@ -2914,13 +2917,19 @@
     root.removeAttribute(BOOKMARKS_VIEW_ATTR);
     const host = document.getElementById('bento-bookmarks-host');
     if (!host) return;
+    // Read before the host goes: whether the focus is still in the view.
+    const viewHasFocus = document.activeElement === document.getElementById('bento-bookmarks-frame');
     host.style.opacity = '0';
-    // No display, no transition: hideOverlayHostAfterFade hides a host that is already gone now.
-    if (immediate) host.style.display = 'none';
     hideOverlayHostAfterFade(host);
     // The document stays loaded, so it is told: an open inline editor or search is dropped now.
     dispatchBookmarksViewHide();
-    restoreBookmarksViewFocus(wasShown && !immediate);
+    // A dialog gives the focus back, when it closes, to the element that had it when it opened
+    // (SubDialogManager records document.activeElement in open()). DOMWillOpenModalDialog, which
+    // every page prompt fires, comes before that record, so the focus still in the view goes back
+    // now, as a usual close gives it: left in the hidden frame, it would be handed back to nothing.
+    // A dialog that already has the focus keeps it. dialogopen comes after the record: a dialog
+    // without the first event (print preview) still gets the focus, but its close finds the frame.
+    restoreBookmarksViewFocus(wasShown && (!immediate || (dialogOpening && viewHasFocus)));
   }
 
   function toggleBookmarksView() {
@@ -2991,7 +3000,7 @@
       '.browserSidebarContainer',
     );
     if (!container) return;
-    if (isPageContainerShown(container)) hideBookmarksView({ immediate: true });
+    if (isPageContainerShown(container)) hideBookmarksView({ immediate: true, dialogOpening: true });
     else recheckBookmarksViewDialogLater();
   }
 
@@ -3052,10 +3061,13 @@
   }
 
   // The Bookmarks manager turned on or off in Settings (BENTO_PANELS, handlePanelsTitle). Off closes
-  // a view that is open or waiting for its document, with the usual fade, and gives the Library its
-  // key back; showBookmarksView refuses from then on. On points the key at the view again. Stored
-  // bookmarks are not touched: bento-tools keeps serving them.
+  // a view that is open or waiting for its document, as a usual close does, and gives the Library its
+  // key back; showBookmarksView refuses from then on. On points the key at the view again. Firefox's
+  // bookmarks are not touched either way; while off, bento-tools stops following Places and refuses
+  // every bookmarks/* action, the Library is Firefox's own, and the stars and Cmd/Ctrl+D use
+  // Places directly (addPlacesBookmarkForSelectedPage).
   function applyChromeBookmarksEnabled(enabled) {
+    bookmarksSettingKnown = true;
     // The toolbar follows the payload, not a change: the first one confirms the default.
     applyBookmarksToolbar(enabled);
     if (enabled === currentBookmarksEnabled) return;
@@ -3119,8 +3131,16 @@
     return { left: anchor.left + dx, top: anchor.top + dy, width: anchor.width, height: anchor.height };
   }
 
+  // A Places GUID: 12 characters of base64url (PlacesUtils.isValidGuid).
+  const BOOKMARK_GUID_PATTERN = /^[A-Za-z0-9_-]{12}$/;
+  function isBookmarkGuid(value) {
+    return typeof value === 'string' && BOOKMARK_GUID_PATTERN.test(value);
+  }
+
   // The payload of BENTO_BOOKMARK_POPUP_OPEN (extensions/bento-shell/src/bridge/bookmarkPopup.ts)
-  // as { request, requestId }, or null for anything that is not one. Only the fields of the
+  // as { request, requestId }, or null for anything that is not one. The kinds are 'edit' (the
+  // save/edit popover of a page), 'folder' (the menu of a Bookmarks toolbar folder) and 'overflow'
+  // (the toolbar items that do not fit); any other kind is refused. Only the fields of the
   // request's kind are kept. The anchor is still the sender frame's.
   function readBookmarkPopupRequest(payload) {
     if (!payload || typeof payload !== 'object') return null;
@@ -3135,15 +3155,11 @@
       ) {
         request = { kind: 'edit', tabId: payload.tabId, url: payload.url, title: payload.title, anchor };
       }
-    } else if (payload.kind === 'group') {
-      if (typeof payload.groupId === 'string' && payload.groupId) {
-        request = { kind: 'group', groupId: payload.groupId, anchor };
-      }
-    } else if (payload.kind === 'spaces') {
-      request = { kind: 'spaces', anchor };
+    } else if (payload.kind === 'folder') {
+      if (isBookmarkGuid(payload.guid)) request = { kind: 'folder', guid: payload.guid, anchor };
     } else if (payload.kind === 'overflow') {
-      if (Array.isArray(payload.groupIds) && payload.groupIds.every((id) => typeof id === 'string')) {
-        request = { kind: 'overflow', groupIds: [...payload.groupIds], anchor };
+      if (Array.isArray(payload.guids) && payload.guids.every(isBookmarkGuid)) {
+        request = { kind: 'overflow', guids: [...payload.guids], anchor };
       }
     }
     if (!request) return null;
@@ -3155,12 +3171,12 @@
     return `bp_${Date.now().toString(36)}_${bookmarkPopupIdSeq}`;
   }
 
-  // Whether Bento's store would save a page at this (normalized) spec: web and file pages, not
-  // Firefox's own pages or a privileged scheme. The same allowlist as bento-tools'
-  // isSavableTabUrl and the shell's isSavableUrl (http, https, file, ftp), kept in step by hand:
-  // chrome must not open the full-window popup for a page the store would refuse.
+  // Whether the Bookmarks manager would save a page at this (normalized) spec: web and file pages,
+  // not Firefox's own pages or a privileged scheme. The same allowlist as the shell's
+  // isSavableUrl (http, https, file), kept in step by hand: chrome must not open the full-window
+  // popup for a page that bento-tools would refuse to bookmark (its create check refuses ftp).
   function isBentoSavableUrlSpec(spec) {
-    return /^(?:https?|file|ftp):/.test(spec);
+    return /^(?:https?|file):/.test(spec);
   }
 
   // Whether the selected tab is still the page an edit request names: its WebExtension id and
@@ -3437,9 +3453,54 @@
     });
   }
 
+  // Cmd+D and the other bookmarkPage entry points in a window that does not use the Bento store
+  // (manager off, or a private window): the address row star's add, with no panel. A page the
+  // star cannot bookmark is skipped, and a page that already has a bookmark outside Saved panels
+  // is left as it is. The bookmark goes to Other Bookmarks (unfiled), titled from the page. The
+  // star's in-flight set keeps a repeated Cmd+D, or one during a star click, from adding twice.
+  // Never rejects: callers ignore or only log the promise.
+  async function addPlacesBookmarkForSelectedPage() {
+    const browserEl = getActiveMainBrowser();
+    const spec = normalizeBookmarkUrlSpec(activeMainBrowserSpec());
+    if (!browserEl || !isBookmarkableUrlSpec(spec)) return;
+    const inflightKey = `${getSelectedWebExtensionTabId() ?? 'unknown'}:${spec}`;
+    if (sidebarAddressBookmarkTogglesInFlight.has(inflightKey)) return;
+    sidebarAddressBookmarkTogglesInFlight.add(inflightKey);
+    try {
+      const PlacesUtils = getPlacesUtils();
+      const bookmarks = await getBookmarksForUrl(PlacesUtils, spec);
+      const savedPanelsFolderGuid = await getSavedPanelsFolderGuid(PlacesUtils);
+      if (classifyRegularBookmarks(bookmarks, savedPanelsFolderGuid).length > 0) return;
+      // The tab or its page may have changed while Places answered.
+      if (browserEl !== getActiveMainBrowser()) return;
+      if (normalizeBookmarkUrlSpec(activeMainBrowserSpec()) !== spec) return;
+      let title = spec;
+      try {
+        title = browserEl.contentTitle || spec;
+      } catch {
+        /* the spec stands in for the title */
+      }
+      await PlacesUtils.bookmarks.insert({
+        parentGuid: PlacesUtils.bookmarks.unfiledGuid,
+        url: spec,
+        title,
+      });
+      // The row star follows Places (bookmark-added); the panel header stars are redrawn here.
+      refreshPanelHeaderBookmarkButtons();
+    } catch (err) {
+      console.warn('[bento-shell-mount] Cmd+D bookmark add failed:', err);
+    } finally {
+      sidebarAddressBookmarkTogglesInFlight.delete(inflightKey);
+      scheduleSidebarAddressSnapshot();
+    }
+  }
+
   // PlacesCommandHook.bookmarkPage is the one function behind Cmd+D, the Bookmarks menu, the
   // app menu, the page context menu and Firefox's own star. In a window that uses the Bento
-  // store it asks for the popup instead; any other window gets Firefox's. PlacesCommandHook is a
+  // store it asks for the popup; in any other window it adds the page as the address row star
+  // does, once a regular window has received the setting (until then it does nothing). Firefox's
+  // own is never called: its edit panel anchors to the address-bar star Bento hides and throws
+  // without it. Firefox's callers pass no arguments. PlacesCommandHook is a
   // global of browser-places.js, which global-scripts.js loads before this script runs.
   function patchBookmarkPageCommand() {
     const hook = window.PlacesCommandHook;
@@ -3454,11 +3515,15 @@
     if (hook.__bentoBookmarkPagePatched) return;
     const original = hook.bookmarkPage;
     bentoCompatNoteNative('PlacesCommandHook.bookmarkPage', original);
-    // Without the native method there is nothing to fall back to.
+    // Without the native method Firefox no longer routes its entry points through it.
     if (typeof original !== 'function') return;
     hook.__bentoBookmarkPagePatched = true;
-    hook.bookmarkPage = function (...args) {
-      if (!isBentoBookmarksActive()) return original.apply(this, args);
+    hook.bookmarkPage = function () {
+      // A regular window waits for the setting rather than guess; a private window never uses the
+      // Bento store, so the setting does not change what it does.
+      const isPrivate = BentoPrivateBrowsingUtils.isWindowPrivate(window);
+      if (!bookmarksSettingKnown && !isPrivate) return Promise.resolve();
+      if (!isBentoBookmarksActive()) return addPlacesBookmarkForSelectedPage();
       requestBookmarkPopup();
       return Promise.resolve();
     };
@@ -3786,7 +3851,18 @@
       ? document.getElementById(pending.focusPreservingFrameId)
       : null;
     host.style.pointerEvents = 'auto';
-    host.style.opacity = '1';
+    if (pending.mode === 'newTab' && !pending.placement) {
+      // The centered new-tab palette (Cmd+T, the New tab menu items) appears at once: the
+      // host's opacity is committed with no transition, which then comes back, so the close
+      // still fades and hideOverlayHostAfterFade still measures it. Nothing waits on the fade-in.
+      const transition = host.style.transition;
+      host.style.transition = 'none';
+      host.style.opacity = '1';
+      void host.getBoundingClientRect();
+      host.style.transition = transition;
+    } else {
+      host.style.opacity = '1';
+    }
     // The row's border fades out as the anchored palette's fades in.
     if (pending.placement) setAddrbarOverSidebarRow(true);
     if (focusPreservingFrame) focusPreservingFrame.focus();
@@ -4364,7 +4440,7 @@
     const layer = document.createElement('div');
     layer.setAttribute('data-bento-toolbar-scrim-layer', 'true');
     layer.style.cssText =
-      'position: absolute; inset: 0; background-color: var(--scrim, rgba(0, 0, 0, 0.48));' +
+      'position: absolute; inset: 0; background-color: var(--muxui-semantic-effect-scrim, rgba(0, 0, 0, 0.48));' +
       ' opacity: 0; pointer-events: none;' +
       ' transition: opacity var(--muxui-semantic-motion-modal-transition);';
     return layer;
@@ -5168,7 +5244,8 @@
   // Settings and show the command palette again, which still holds its query.
   const SETTINGS_BACK_TO_PALETTE_PREFIX = 'BENTO_SETTINGS_BACK_TO_PALETTE';
   const FIREFOX_SEARCH_SETTINGS_OPEN_PREFIX = 'BENTO_OPEN_FIREFOX_SEARCH_SETTINGS';
-  // The Bookmarks view: opened by the sidebar and the command palette, closed by its own document.
+  // The Bookmarks view: opened by the sidebar and the command palette, closed by its own document
+  // (only the view's own frame is heard for the close).
   const BOOKMARKS_OPEN_PREFIX = 'BENTO_OPEN_BOOKMARKS';
   const BOOKMARKS_CLOSE_PREFIX = 'BENTO_CLOSE_BOOKMARKS';
   // The bookmark popup (showBookmarkPopup): opened by the sidebar and the Bookmarks toolbar,
@@ -5325,7 +5402,7 @@
     Services.obs.notifyObservers(window, BENTO_UI_COLOR_MODE_TOPIC, resolved);
   }
   // A dialog in this window whose document links preferences.css (Clear recent
-  // history through gDialogBox) reads the Bento aliases that patch core-ui/12's
+  // history through gDialogBox) reads the Mux tokens that patch core-ui/12's
   // token block maps Firefox tokens onto, so it gets what about:preferences
   // gives its own subdialogs: the token sheet before preferences.css, the
   // Default theme and this window's color mode on its root. It runs when the
@@ -7172,7 +7249,7 @@
         targetLeft: targetRect.left,
         targetWidth: targetRect.width,
         groupWidth,
-        edgeInset: tokenPx('--space-2xs', 8),
+        edgeInset: tokenPx('--muxui-reference-dimension-space-2xs', 8),
       };
     };
     const computeAlignedSidebarMinWidth = (metrics) => {
@@ -7473,11 +7550,7 @@
   }
 
   function parseAddrbarOpenPayload(encodedPayload) {
-    const decoded = decodeAddrbarPayload(encodedPayload).trim();
-    if (!decoded.startsWith('{')) {
-      return { mode: decoded === 'newTab' ? 'newTab' : 'current', initialQuery: '', requestId: '' };
-    }
-    const parsed = JSON.parse(decoded);
+    const parsed = JSON.parse(decodeAddrbarPayload(encodedPayload));
     const anchorRect =
       parsed?.anchorRect && typeof parsed.anchorRect === 'object'
         ? {
@@ -10928,7 +11001,7 @@
       // resolve to THIS window's active workspace — not the global
       // fallback. Without this stamp, panel/openAt from a chrome menu
       // item routes to whatever workspace getActiveId(null) returns
-      // (lastGlobalActiveId), so in multi-window setups the panel can
+      // (#fallbackActiveId), so in multi-window setups the panel can
       // get registered against a workspace that isn't this window's
       // current one: the new tab is created in this window (focused),
       // gets assigned this window's workspaceId via tabs.onCreated, but
@@ -11514,7 +11587,7 @@
     img.style.borderRadius = '2px';
     img.style.objectFit = 'cover';
     img.addEventListener('error', () => {
-      img.style.background = 'var(--neutral-30)';
+      img.style.background = 'var(--muxui-semantic-color-neutral-30)';
       img.removeAttribute('src');
     });
     return img;
@@ -11525,7 +11598,7 @@
     dot.style.width = faviconSize + 'px';
     dot.style.height = faviconSize + 'px';
     dot.style.borderRadius = '2px';
-    dot.style.background = 'var(--neutral-30)';
+    dot.style.background = 'var(--muxui-semantic-color-neutral-30)';
     dot.style.display = 'block';
     return dot;
   }
@@ -12310,10 +12383,10 @@
         indicator.style.bottom = Math.max(0, hostRect.height - (r.bottom - hostRect.top)) + 'px';
         indicator.style.left = Math.max(0, r.left - hostRect.left) + 'px';
         indicator.style.width = Math.max(0, r.width) + 'px';
-        indicator.style.border = '2px solid var(--color-60)';
-        indicator.style.borderRadius = 'var(--radius-s)';
+        indicator.style.border = '2px solid var(--muxui-semantic-color-color-60)';
+        indicator.style.borderRadius = 'var(--muxui-reference-dimension-radius-s)';
         indicator.style.boxSizing = 'border-box';
-        indicator.style.backgroundColor = 'color-mix(in srgb, var(--color-60) 12%, transparent)';
+        indicator.style.backgroundColor = 'color-mix(in srgb, var(--muxui-semantic-color-color-60) 12%, transparent)';
         return;
       }
       indicator.style.removeProperty('border');
@@ -16252,6 +16325,16 @@
         dispatchShellAction({ type: 'panel/add', id: tabId });
       } else if (itemId === 'close-tab') {
         dispatchShellAction({ type: 'tab/close', id: tabId });
+      } else if (itemId === 'review-duplicates') {
+        // The sidebar opens its duplicates view, at this tab's address when it is duplicated.
+        dispatchShellAction({ type: 'ui/reviewDuplicates', tabId });
+      } else if (typeof itemId === 'string' && itemId.startsWith('also-open-in:')) {
+        // The copy of this tab's address in another space that the item names. Tools goes there
+        // only if that tab still has this tab's address and is a regular tab of a regular window.
+        const copyId = Number(itemId.slice('also-open-in:'.length));
+        if (Number.isInteger(copyId) && copyId >= 0) {
+          dispatchShellAction({ type: 'tab/goToCopy', sourceId: tabId, copyId });
+        }
       } else if (itemId === 'close-tabs-above') {
         dispatchShellAction({ type: 'tabs/close', ids: closeMultipleTabIds.above });
       } else if (itemId === 'close-tabs-below') {
@@ -18044,8 +18127,7 @@
       // so the inline favicon row has room to render. Global (not
       // workspace-scoped) but rides on this payload because chrome
       // already reads BENTO_PANELS — see SavedPanelsStore in
-      // bento-tools. Missing key resets to 0 (legacy tools builds
-      // that haven't been rebuilt with the bookmarks permission).
+      // bento-tools. A missing or invalid count resets to 0.
       if (typeof decoded.savedPanelCount === 'number' && decoded.savedPanelCount >= 0) {
         currentSavedPanelCount = Math.round(decoded.savedPanelCount);
       } else {
@@ -18074,8 +18156,8 @@
       //   - Workspace-switch reconciles can look up the destination
       //     workspace's stored scrollLeft and apply it after the
       //     reconcile has finished laying out the new panel set.
-      // Missing field on the payload leaves the current map entry
-      // untouched (older tools, or no scroll recorded yet).
+      // Missing field on the payload (no scroll recorded yet) leaves
+      // the current map entry untouched.
       if (typeof decoded.stripScrollLeft === 'number' && decoded.stripScrollLeft >= 0) {
         stripScrollByWorkspace.set(incomingWorkspaceId, decoded.stripScrollLeft);
       }
@@ -19142,6 +19224,11 @@
             // Open in Bookmarks: the popup goes first, so the view does not record its frame.
             hideBookmarkPopup();
             showBookmarksView();
+          } else if (title.startsWith(CONFIRM_OPEN_PREFIX)) {
+            // A folder menu's Open all in panels at Firefox's warning count: the question comes
+            // once tools has counted, after the menu has closed.
+            const requestId = parseLayerOpenTitle(title, CONFIRM_OPEN_PREFIX);
+            if (requestId) showConfirm(requestId);
           }
         },
       ],
@@ -19353,8 +19440,8 @@
   // Chrome-side Esc handler, for focus anywhere in the chrome window. Capture phase so it wins
   // over any default handler. Esc follows what is on screen (topEscapeOverlay). Each overlay
   // keeps what Esc does to it: the welcome and the import card take it without closing (the
-  // onboarding is mandatory); the menu, Settings, the bookmark popup and the Bookmarks view
-  // handle their own once shown and focused; the rest close.
+  // onboarding is mandatory); the menu, the command palette, Settings, the bookmark popup and the
+  // Bookmarks view handle their own once shown and focused; the rest close.
   function attachPaletteEscListener() {
     window.addEventListener(
       'keydown',
@@ -19402,6 +19489,11 @@
           case 'merge-palette':
             return consume(hideMergePalette);
           case 'palette':
+            // Like Settings, the command palette document handles its own Esc while its frame has
+            // focus (an open row actions menu closes first; then the palette sends
+            // BENTO_CLOSE_PALETTE). Chrome takes Esc for an open still waiting for its document,
+            // and for focus left elsewhere in the window.
+            if (top.shown && targetId === 'bento-palette-frame') return;
             return consume(hidePalette);
           case 'bookmarks-popup':
             // The bookmark popup handles its own Esc while its frame has focus (an unsaved name is

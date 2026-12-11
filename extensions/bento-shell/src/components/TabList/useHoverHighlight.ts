@@ -1,38 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 
-const ROW_SELECTOR = '.bento-tab-list__row';
 const SEARCH_ACTION_SELECTOR = '.bento-tab-list__search-button';
 const ACTION_SELECTOR = `.bento-tab-list__new-action-button, ${SEARCH_ACTION_SELECTOR}`;
-
-interface RowHighlightOptions {
-  /** Row is indented under a folder (narrower highlight). */
-  indented?: boolean;
-  /** Row is fading out or otherwise not hoverable; the highlight hides. */
-  inert?: boolean;
-}
-
-/** Data attributes for a `.bento-tab-list__row` wrapper. The highlight reads
- * them straight from the DOM, so moving it never re-renders the list. `start`
- * is the same offset as the wrapper's `translateY`. */
-export function rowHighlightProps(start: number, { indented, inert }: RowHighlightOptions = {}) {
-  return {
-    'data-row-start': start,
-    'data-row-indented': indented ? '' : undefined,
-    'data-row-inert': inert ? '' : undefined,
-  };
-}
 
 /** Moves the highlight onto `target`; returns false when the target cannot be
  * highlighted, which hides it. */
 type Place = (highlight: HTMLElement, target: HTMLElement) => boolean;
-
-const placeRow: Place = (highlight, row) => {
-  if (row.hasAttribute('data-row-inert')) return false;
-  highlight.style.transform = `translateY(${row.dataset.rowStart ?? 0}px)`;
-  highlight.toggleAttribute('data-indented', row.hasAttribute('data-row-indented'));
-  return true;
-};
 
 // The action highlight does not track the button's rect. The Search trigger widens
 // on hover (and the New button shrinks with it) over a transition, so a rect read now
@@ -66,7 +40,8 @@ const settleAction = (highlight: HTMLElement) => {
 
 /**
  * Sliding hover highlight: one element that glides to the hovered target
- * instead of each target painting its own `:hover` background.
+ * instead of each target painting its own `:hover` background. Used only by the
+ * tab-list action bar; tab and folder rows paint their own instant `:hover` fill.
  *
  * A delegated `mouseover` on the container finds the target (`targetSelector`)
  * under the pointer and `place` positions the returned element imperatively: an
@@ -78,9 +53,8 @@ const settleAction = (highlight: HTMLElement) => {
  * which re-targets the element under a stationary pointer.
  *
  * The layout effect re-syncs after every commit, so the highlight follows its
- * target through reorders and shifts, and hides if that target unmounted
- * (closed tab, folder collapse, virtualizer recycling) rather than sitting at a
- * stale offset. A ResizeObserver re-syncs layout changes that are not commits,
+ * target through shifts, and hides if that target unmounted rather than
+ * sitting at a stale offset. A ResizeObserver re-syncs layout changes that are not commits,
  * such as the sidebar collapse resizing the action bar and removing the Search
  * trigger's box. `disabled` (a drag in progress, search open, the New menu open)
  * hides it and drops the tracked target.
@@ -150,17 +124,9 @@ function useHoverHighlight(
   return highlightRef;
 }
 
-/** Highlight for the virtualized tab list. Hidden for rows that are fading out. */
-export function useRowHoverHighlight(
-  viewportRef: RefObject<HTMLDivElement | null>,
-  disabled: boolean,
-): RefObject<HTMLDivElement | null> {
-  return useHoverHighlight(viewportRef, disabled, ROW_SELECTOR, placeRow);
-}
-
 /** Highlight for the New and Search buttons of the tab-list action bar. It
- * stays inside the bar: the list highlight handles the rows. Its geometry is
- * CSS's, selected by `data-target` (`new` or `search`). */
+ * stays inside the bar. Its geometry is CSS's, selected by `data-target`
+ * (`new` or `search`). */
 export function useActionHoverHighlight(
   barRef: RefObject<HTMLDivElement | null>,
   disabled: boolean,

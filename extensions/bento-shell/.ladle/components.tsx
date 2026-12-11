@@ -55,7 +55,7 @@ export const Provider: GlobalProvider = ({ children }) => {
       style={{
         minHeight: '100vh',
         backgroundColor: 'var(--bento-brand-bg)',
-        color: 'var(--neutral-90-fg)',
+        color: 'var(--muxui-semantic-color-neutral-90-fg)',
       }}
     >
       {children}

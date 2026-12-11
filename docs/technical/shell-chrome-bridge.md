@@ -136,7 +136,7 @@ shadow token globally. Keep
 `scripts/check-chrome-resize-guard.mjs` wired into token import paths so token
 bumps cannot suppress full elevation shadows during live resize.
 All panel-like chrome surfaces that should respect the setting must use
-`var(--bento-panel-frame-shadow)` rather than `var(--shadow-l)` directly.
+`var(--bento-panel-frame-shadow)` rather than `var(--muxui-reference-effect-shadow-l)` directly.
 The no-side-panels main-content frame must not add a live window/sidebar resize
 override; its `.browserSidebarContainer` keeps the same
 `var(--bento-panel-frame-shadow)` declaration before, during, and after the
@@ -144,7 +144,7 @@ gesture. The scoped no-panel resize guard enforces that full-shadow path.
 This includes ordinary split-view panel frames, subdivided-panel descendants, and
 the absolute layout chooser wrapper
 `#bento-side-panel-host > .bento-layout-chooser`. The chooser wrapper is the
-surface shown after `Subdivide panel`; if it uses `var(--shadow-l)` directly,
+surface shown after `Subdivide panel`; if it uses the Mux shadow token directly,
 the bottom chooser area keeps a drop shadow even when Panel shadows is off.
 The same chooser is focusable and participates in panel cycling. It receives the
 same `bento-panel--focused` / `bento-panel--cycle-focused` classes as panel
@@ -243,9 +243,12 @@ private windows cannot use that channel; see
 The Bookmarks document is not one of the 12 and takes no part in the boot replay: it calls
 `initToolsPort` (a 13th document on the bus) but needs only one snapshot, so it sends
 `bookmarks/requestSnapshot` when its port is ready and on every show instead of waiting for
-`tools/booted`. Tools sends `bookmarks/snapshot` to regular windows only and broadcasts the
-whole snapshot after every bookmarks change. Only the documents that mirror the `bookmarks`
-family (below) apply it to their copy of `state/bookmarks.ts`. See [bookmarks.md](bookmarks.md).
+`tools/booted`, both only while the Bookmarks manager is on. Tools sends `bookmarks/snapshot` to
+regular windows only, and only while the manager is on: on connect, on `bookmarks/requestSnapshot`,
+when the manager is turned on and after a burst or restore reload. Every other change goes out as a
+`bookmarks/changed` delta, and favicons as `bookmarks/favicons`. Only the documents that mirror the
+`bookmarks` family (below) apply them to their copy of `state/bookmarks.ts`, which the sidebar star,
+the toolbar, the popover and the Bookmarks view read. See [bookmarks.md](bookmarks.md).
 
 ### Per-document event families
 
@@ -256,7 +259,8 @@ are mirrors, and a document mirrors only the event families its entry names:
 one family per tools-fed store: `tabs`, `workspaces`, `settings`, `panels`
 (`panels/sync`), `pinnedPanels`, `tabFolders`, `savedPanels`, `bookmarks`,
 `privacy`, `searchEngines`, `addrbar` (address bar results), `panelFocus`
-(`panel/focusedChanged`) and `externalMerge`. `FAMILY_BY_EVENT` maps each
+(`panel/focusedChanged`), `externalMerge` and `duplicates` (`tabs/duplicatesClosed`,
+which feeds `state/duplicatesView.ts` and only the sidebar names). `FAMILY_BY_EVENT` maps each
 handled event type to its family; the bus handler drops an event of a family
 the document did not name before any store sees it, and the replayed-boot
 snapshot requests cover only named families. `tools/booted` reaches every
@@ -278,17 +282,17 @@ still receives and deserializes every message, but no longer keeps the
 families it does not read, so a document without `tabs` stops growing with the
 tab count (about 30 KB per open tab per document, measured 2026-11-13).
 
-| Entry                                                                    | Families                                                                                           |
-| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| sidebar (`main.tsx`)                                                     | tabs, workspaces, settings, panels, pinnedPanels, tabFolders, bookmarks, panelFocus, externalMerge |
-| address-bar                                                              | tabs, workspaces, settings, panels, savedPanels, searchEngines, addrbar                            |
-| bookmarks                                                                | tabs, workspaces, settings, panels, bookmarks                                                      |
-| bookmarks-popup, bookmarks-toolbar                                       | workspaces, settings, bookmarks                                                                    |
-| palette, workspace-palette, workspace-layers                             | tabs, workspaces, settings, panels                                                                 |
-| panel-trailer                                                            | workspaces, settings, savedPanels                                                                  |
-| merge-palette                                                            | workspaces, settings, externalMerge                                                                |
-| welcome                                                                  | workspaces, settings, privacy                                                                      |
-| menu, panel-navigator-tooltip, settings-palette                          | workspaces, settings                                                                               |
+| Entry                                           | Families                                                                                                       |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| sidebar (`main.tsx`)                            | tabs, workspaces, settings, panels, pinnedPanels, tabFolders, bookmarks, panelFocus, externalMerge, duplicates |
+| address-bar                                     | tabs, workspaces, settings, panels, savedPanels, searchEngines, addrbar                                        |
+| bookmarks                                       | tabs, workspaces, settings, panels, bookmarks                                                                  |
+| bookmarks-popup, bookmarks-toolbar              | workspaces, settings, bookmarks                                                                                |
+| palette, workspace-palette, workspace-layers    | tabs, workspaces, settings, panels                                                                             |
+| panel-trailer                                   | workspaces, settings, savedPanels                                                                              |
+| merge-palette                                   | workspaces, settings, externalMerge                                                                            |
+| welcome                                         | workspaces, settings, privacy                                                                                  |
+| menu, panel-navigator-tooltip, settings-palette | workspaces, settings                                                                                           |
 
 `workspaces` and `settings` are in every list because `useWorkspaceTheme` and
 `useFirefoxTheme` read them. `src/entries.test.ts` parses each module with the
@@ -599,16 +603,6 @@ documents, not chrome windows, and a chrome window is not a registered document.
   `extensions/bento-shell/src/theme/modeFade.ts`, used where the native bridge is absent) still
   schedules a local fade from it. `acceptChromeColorStamp` records only `{ run, seq }`, so a stale
   `flipAt` can never be replayed, and nothing about it is persisted.
-- Cached schema: a profile can still hold an older `notifyUiColorMode` schema whose `stamp` has
-  only `run` and `seq` (built-in add-on metadata is cached by version and this change adds no
-  version bump). That schema does not ignore `flipAt`: Firefox rejects the call for an unexpected
-  property, so the send fails and is only logged, and the direct event is lost (the
-  `BENTO_PANELS` route still carries the stamp, with its `flipAt`, later).
-  `createChromeColorModeSignal` therefore retries a failed send that carried
-  `flipAt` once with `{ run, seq }` only; the event then reaches chrome without a time, which
-  changes nothing about when it applies (the native presenter ignores `flipAt`; it is ordering
-  metadata only). Both failures are logged, together, only when the retry fails too, and nothing
-  is retried again (a stamp with no `flipAt` is not retried at all).
 - Hidden window: when the native presenter (`BentoModePresentation.sys.mjs`) begins a presentation
   it checks `document.hidden` (and the root's `bento-startup-loading`): a hidden window commits the
   mode instantly, with no capture and no fade. The presenter has no visibility listener, so a

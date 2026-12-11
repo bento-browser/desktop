@@ -35,6 +35,7 @@ import {
   referencedTokens,
 } from './about-page-themes.mjs';
 import { MUX_THEMES_CSS, parseDeclarations } from './mux-css.mjs';
+import { shortColourNames } from './theme-colour-names.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const GENERATOR = resolve(REPO_ROOT, 'scripts/generate-chrome-tokens.mjs');
@@ -113,7 +114,7 @@ const shellThemeIds = readdirSync(SHELL_SHEETS)
 test('chrome base sheet carries the shared tokens and the Default theme only', () => {
   const { directory, base } = generate();
   try {
-    assert.match(base, /--shadow-l:/);
+    assert.match(base, /--muxui-reference-effect-shadow-l:/);
     assert.match(base, /--font-size-root:/);
     assert.match(base, /\[data-bento-theme='default'\]/);
     for (const id of shellThemeIds) {
@@ -465,7 +466,7 @@ test('Default carries Harbour ladders and APCA text colours through shell and ch
     resolve(REPO_ROOT, 'extensions/bento-shell/src/theme/presets/index.css'),
     'utf8',
   );
-  const { directory, base: chrome } = generate();
+  const { directory, base: chrome, about, themesDir } = generate();
   try {
     const projections = [
       [
@@ -514,24 +515,26 @@ test('Default carries Harbour ladders and APCA text colours through shell and ch
       for (const [token, value] of ladder) {
         assert.equal(defaults.get(token)?.toLowerCase(), value.toLowerCase(), `${label} ${token}`);
       }
-      // No hand-set legacy text colour: each one only aliases the Mux role above.
-      for (const { selector, declarations } of sheetRules(css)) {
-        for (const [token, value] of declarations) {
-          if (!/^--(?:color|neutral)-\d+-fg$/.test(token)) continue;
-          assert.match(
-            value,
-            /^var\(--muxui-semantic-color-[a-z-]+-\d+-fg\)$/,
-            `${label} ${selector} ${token}`,
-          );
-        }
-      }
+      // No short colour name (--color-N, --neutral-N-fg and the like): nothing declares one.
+      assert.deepEqual(shortColourNames(css), [], label);
+    }
+    const sheetsIn = (label, dir) =>
+      readdirSync(dir)
+        .filter((name) => name.endsWith('.css'))
+        .map((name) => [`${label} ${name}`, readFileSync(join(dir, name), 'utf8')]);
+    for (const [label, css] of [
+      ['chrome about', about],
+      ...sheetsIn('shell', SHELL_SHEETS),
+      ...sheetsIn('chrome', themesDir),
+    ]) {
+      assert.deepEqual(shortColourNames(css), [], label);
     }
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 });
 
-// The base sheet's Default theme rules and alias bridge select on the root's Bento attributes,
+// The base sheet's Default theme rules select on the root's Bento attributes,
 // so a native document that links it statically gets Mux's unscoped values without them.
 // Each HTML document a patch or source overlay gives the token sheet must carry
 // data-bento-theme="default" and data-color-mode on its root.
@@ -699,8 +702,8 @@ test('the about: page sheet has a literal block for every theme and mode', () =>
         actions.add(block.declarations.get('--bento-about-muxui-semantic-action-background'));
       }
       assert.notEqual(
-        values.light.get('--bento-about-neutral-5'),
-        values.dark.get('--bento-about-neutral-5'),
+        values.light.get('--bento-about-muxui-semantic-color-neutral-5'),
+        values.dark.get('--bento-about-muxui-semantic-color-neutral-5'),
         `${id}: light and dark canvases differ`,
       );
     }
@@ -709,7 +712,7 @@ test('the about: page sheet has a literal block for every theme and mode', () =>
     assert.equal(rules.indexOf(themeBlock('default', 'light')), 0);
     // Default's canvas is the Harbour ladder the base sheet declares for Default.
     assert.equal(
-      themeBlock('default', 'light').declarations.get('--bento-about-neutral-5').toLowerCase(),
+      themeBlock('default', 'light').declarations.get('--bento-about-muxui-semantic-color-neutral-5').toLowerCase(),
       ruleDeclarations(base, "[data-bento-theme='default']").get('--neutral-default-5').toLowerCase(),
     );
   } finally {
@@ -792,23 +795,23 @@ test('the about: page sheet gives the logins list and the add-ons sidebar their 
 
     const logins = blockOf('logins');
     assert.deepEqual(declarationsOf(logins, `${ROOT} login-list`), {
-      'background-color': alias('neutral-12'),
-      'border-inline-end': `1px solid ${alias('neutral-20')}`,
-      '--background-color-box': alias('neutral-12'),
+      'background-color': alias('muxui-semantic-color-neutral-12'),
+      'border-inline-end': `1px solid ${alias('muxui-semantic-color-neutral-20')}`,
+      '--background-color-box': alias('muxui-semantic-color-neutral-12'),
     });
     // The selected row paints --background-color-canvas, so the list keeps the page's.
     // The search field sits in login-list's shadow tree: its rule stands alone.
     assert.deepEqual(declarationsOf(logins, 'login-filter'), {
-      '--background-color-box': alias('neutral-10'),
+      '--background-color-box': alias('muxui-semantic-color-neutral-10'),
     });
 
     const addons = blockOf('addons');
     assert.deepEqual(declarationsOf(addons, `${ROOT} #full > #sidebar`), {
-      'background-color': alias('neutral-12'),
-      'border-inline-end': `1px solid ${alias('neutral-20')}`,
+      'background-color': alias('muxui-semantic-color-neutral-12'),
+      'border-inline-end': `1px solid ${alias('muxui-semantic-color-neutral-20')}`,
     });
     assert.deepEqual(declarationsOf(addons, `${ROOT} .sticky-container`), {
-      'background-color': alias('neutral-5'),
+      'background-color': alias('muxui-semantic-color-neutral-5'),
     });
 
     // Each rule appears only in its own page's block.

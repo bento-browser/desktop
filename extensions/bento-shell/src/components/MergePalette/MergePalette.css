@@ -2,7 +2,9 @@
  * so Bento's popup sizing and in-palette import overlay overrides stay
  * unlayered with scoped selectors. */
 
-.muxui-command-palette__popup {
+/* Scoped to this palette's popup: all shell CSS ships as one sheet, so a bare popup selector
+ * would size every palette. */
+.muxui-command-palette__popup:has(> .bento-merge-palette__dialog) {
   width: min(var(--bento-command-palette-width), var(--bento-command-palette-max-inline));
   height: min(var(--bento-command-palette-height), var(--bento-command-palette-max-block));
 }
@@ -21,7 +23,7 @@
 
 .bento-column.bento-merge-palette__source-list {
   overflow: auto;
-  padding: var(--space-xs);
+  padding: var(--muxui-reference-dimension-space-xs);
 }
 
 /* Reserve a real search-row position so Clear/Refresh cannot cover Close. */
@@ -32,26 +34,26 @@
 
 .bento-merge-palette__refresh {
   flex: 0 0 auto;
-  margin-inline-end: var(--space-xs);
+  margin-inline-end: var(--muxui-reference-dimension-space-xs);
 }
 
 .muxui-command-palette__popup .bento-merge-palette__status {
   display: flex;
   align-items: center;
-  gap: var(--space-xs);
+  gap: var(--muxui-reference-dimension-space-xs);
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
 .muxui-command-palette__popup .bento-merge-palette__section-label {
-  padding-inline: var(--space-xs);
+  padding-inline: var(--muxui-reference-dimension-space-xs);
 }
 
 .muxui-command-palette__popup .bento-merge-palette__source-card {
-  padding: var(--space-xs);
-  background-color: var(--neutral-10);
-  border: 1px solid var(--neutral-20);
-  border-radius: var(--radius-s);
+  padding: var(--muxui-reference-dimension-space-xs);
+  background-color: var(--muxui-semantic-color-neutral-10);
+  border: 1px solid var(--muxui-semantic-color-neutral-20);
+  border-radius: var(--muxui-reference-dimension-radius-s);
 }
 
 .muxui-command-palette__popup .bento-merge-palette__source-row,
@@ -76,16 +78,16 @@
 }
 
 .muxui-command-palette__popup .bento-merge-palette__target-list {
-  padding-inline-start: var(--space-l);
+  padding-inline-start: var(--muxui-reference-dimension-space-l);
 }
 
 .muxui-command-palette__popup .bento-merge-palette__target-item {
-  padding: var(--space-xs);
-  border-block-start: 1px solid var(--neutral-20);
+  padding: var(--muxui-reference-dimension-space-xs);
+  border-block-start: 1px solid var(--muxui-semantic-color-neutral-20);
 }
 
 .muxui-command-palette__popup .bento-merge-palette__tab-preview-list {
-  padding-inline-start: var(--space-xl);
+  padding-inline-start: var(--muxui-reference-dimension-space-xl);
 }
 
 .muxui-command-palette__popup .bento-merge-palette__tab-preview-row {
@@ -105,7 +107,7 @@
 }
 
 .muxui-command-palette__popup .bento-merge-palette__more-tabs {
-  padding-inline-start: var(--space-xs);
+  padding-inline-start: var(--muxui-reference-dimension-space-xs);
 }
 
 .muxui-command-palette__dialog.bento-merge-palette__dialog[data-merging='true']
@@ -119,14 +121,14 @@
   position: absolute;
   inset: 0;
   z-index: 2;
-  padding: var(--space-xl);
-  background-color: var(--neutral-10);
-  color: var(--neutral-90);
+  padding: var(--muxui-reference-dimension-space-xl);
+  background-color: var(--muxui-semantic-color-neutral-10);
+  color: var(--muxui-semantic-color-neutral-90);
 }
 
 .muxui-command-palette__popup .bento-merge-palette__loader {
   width: 100%;
-  gap: var(--space-xs);
+  gap: var(--muxui-reference-dimension-space-xs);
 }
 
 .muxui-command-palette__popup .bento-merge-palette__loader .muxui-progress-bar__header {
@@ -148,11 +150,11 @@
   min-height: var(--bento-merge-progress-log-min-height);
   max-height: var(--bento-merge-progress-log-max-height);
   overflow: auto;
-  padding-block: var(--space-s) var(--space-xs);
-  padding-inline: var(--space-xs) var(--space-s);
-  background-color: var(--neutral-12);
-  border: 1px solid var(--neutral-20);
-  border-radius: var(--radius-s);
+  padding-block: var(--muxui-reference-dimension-space-s) var(--muxui-reference-dimension-space-xs);
+  padding-inline: var(--muxui-reference-dimension-space-xs) var(--muxui-reference-dimension-space-s);
+  background-color: var(--muxui-semantic-color-neutral-12);
+  border: 1px solid var(--muxui-semantic-color-neutral-20);
+  border-radius: var(--muxui-reference-dimension-radius-s);
 }
 
 .muxui-command-palette__popup .bento-merge-palette__progress-log-entry {
@@ -165,8 +167,8 @@
 
 .muxui-command-palette__popup .bento-merge-palette__overlay-close-button {
   position: absolute;
-  top: var(--space-2xs);
-  right: var(--space-2xs);
+  top: var(--muxui-reference-dimension-space-2xs);
+  right: var(--muxui-reference-dimension-space-2xs);
   z-index: 1;
 }
 
@@ -183,8 +185,10 @@
   overflow-wrap: anywhere;
 }
 
+/* Mux's footer is a row of hints with no space-between, so Close takes the end itself. */
 .muxui-command-palette__popup .bento-merge-palette__close-button {
   flex: 0 0 auto;
+  margin-inline-start: auto;
 }
 
 @layer bento.components {
@@ -200,6 +204,6 @@
   .bento-merge-palette__status {
     display: flex;
     align-items: center;
-    gap: var(--space-xs);
+    gap: var(--muxui-reference-dimension-space-xs);
   }
 }

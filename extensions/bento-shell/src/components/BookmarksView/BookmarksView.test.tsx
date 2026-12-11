@@ -1,148 +1,159 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { ReactElement } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
+import { useBookmarksStore } from '../../state/bookmarks';
 import {
-  EMPTY_SPACE_SNAPSHOT,
+  EMPTY_SNAPSHOT,
   LOAD_FAILED_SNAPSHOT,
   SAMPLE_SNAPSHOT,
   SAMPLE_TABS,
 } from '../../state/__fixtures__/bookmarks';
-import { AddGroup } from './AddGroup';
 import BookmarksView, { type BookmarksViewProps } from './BookmarksView';
+import { tagHue } from './tagHue';
+import { byTitle } from './testData';
 
-const render = (props: Partial<BookmarksViewProps> = {}) =>
-  renderToStaticMarkup(
+/** Server rendering reads the store's initial state, so the view is handed the mirror. */
+function render(snapshot = SAMPLE_SNAPSHOT, props: Partial<BookmarksViewProps> = {}) {
+  useBookmarksStore.getState().apply(snapshot);
+  return renderToStaticMarkup(
     <BookmarksView
-      snapshot={SAMPLE_SNAPSHOT}
+      mirror={useBookmarksStore.getState()}
       openTabs={SAMPLE_TABS}
       send={() => {}}
       onClose={() => {}}
+      initialLocation={{ kind: 'folder', guid: byTitle('Bento').guid }}
       {...props}
     />,
   );
+}
 
-describe('a failed load', () => {
-  const markup = render({ snapshot: LOAD_FAILED_SNAPSHOT });
+describe('the default story', () => {
+  const markup = render();
 
-  it('shows the notice with Retry instead of an editable board', () => {
+  it('has the header with Back, the breadcrumb, search, the view toggle, Sort and New', () => {
+    expect(markup).toContain('aria-label="Back to browser"');
+    expect(markup).toContain('aria-label="Location"');
+    expect(markup).toContain('Bookmarks Toolbar');
+    expect(markup).toContain('4 items');
+    expect(markup).toContain('aria-label="Search bookmarks"');
+    expect(markup).toContain('aria-label="View"');
+    expect(markup).toContain('aria-label="Sort: Manual"');
+    expect(markup).toContain('aria-label="New"');
+  });
+
+  it('has the folder tree with the roots and counts, and the tags with theirs', () => {
+    for (const root of ['Bookmarks Toolbar', 'Bookmarks Menu', 'Other Bookmarks', 'Mobile Bookmarks']) {
+      expect(markup).toContain(`>${root}<`);
+    }
+    expect(markup).toContain('aria-label="Folders and tags"');
+    expect(markup).toContain('>Tags<');
+    expect(markup).toContain('>design<');
+    expect(markup).toContain('aria-label="More"');
+  });
+
+  it('has the shown folder as a grid of its nodes, in order', () => {
+    expect(markup).toContain('role="listbox"');
+    expect(markup).toContain('data-layout="grid"');
+    expect(markup.match(/data-bm-guid=/g)).toHaveLength(4);
+    const order = ['Bento Browser', 'Mux UI on GitHub', 'Design', 'Firefox Source Docs'].map((title) =>
+      markup.indexOf(`>${title}<`),
+    );
+    expect(order.every((at) => at > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it('has the inspector for the shown folder, and no drawer until it is asked for', () => {
+    expect(markup).toContain('aria-label="Details"');
+    expect(markup).toContain('3 bookmarks, 1 folder');
+    expect(markup).not.toContain('aria-label="Open tabs"');
+    expect(render(SAMPLE_SNAPSHOT, { initialDrawerOpen: true })).toContain('aria-label="Open tabs"');
+  });
+
+  it('marks a selected node and shows its fields in the inspector', () => {
+    const selected = render(SAMPLE_SNAPSHOT, { initialSelection: [byTitle('Bento Browser').guid] });
+    expect(selected).toContain('aria-selected="true"');
+    expect(selected).toContain('https://bentobrowser.app/');
+    expect(selected).toContain('Add tag');
+  });
+});
+
+describe('other states', () => {
+  it('shows a list with its columns when the snapshot says list', () => {
+    const markup = render({ ...SAMPLE_SNAPSHOT, viewMode: 'list' });
+    expect(markup).toContain('data-layout="list"');
+    expect(markup).toContain('>Address<');
+  });
+
+  it('shows results with their folders for a search, and the empty note for no match', () => {
+    const found = render(SAMPLE_SNAPSHOT, { initialQuery: 'moon' });
+    expect(found).toContain('Moon Board');
+    expect(found).toContain('Climbing');
+    expect(render(SAMPLE_SNAPSHOT, { initialQuery: 'zzzz' })).toContain('No results for');
+  });
+
+  it('shows the empty folder with New bookmark and Show open tabs', () => {
+    const markup = render(EMPTY_SNAPSHOT, { initialLocation: undefined });
+    expect(markup).toContain('Empty folder');
+    expect(markup).toContain('New bookmark');
+    expect(markup).toContain('Show open tabs');
+  });
+
+  it('shows a tag as a folder of its bookmarks', () => {
+    const markup = render(SAMPLE_SNAPSHOT, { initialLocation: { kind: 'tag', name: 'docs' } });
+    expect(markup).toContain('Tag: docs');
+    expect(markup).toContain('MDN Web Docs');
+    expect(markup).not.toContain('>Hacker News<');
+  });
+
+  it('previews a folder tile with its bookmarks, and names a tile\'s tags', () => {
+    const markup = render();
+    // Design holds three bookmarks: three cells, each watched for its icon.
+    expect(markup.match(/bento-bookmarks__mosaic-cell/g)).toHaveLength(3);
+    expect(markup).toContain('data-bm-url="https://paper.design/"');
+    // Bento Browser's tags: a dot in each tag's hue and its name.
+    expect(markup).toContain(`data-hue="${tagHue('bento')}"`);
+    expect(markup).toMatch(/bento-bookmarks__tag-label[^>]*>browser</);
+  });
+
+  it('shows a tag filter as a removable tag with its count, and searches inside it', () => {
+    const tag = { kind: 'tag', name: 'design' } as const;
+    const filtered = render(SAMPLE_SNAPSHOT, { initialLocation: tag });
+    expect(filtered).toContain('aria-label="Tag filter"');
+    expect(filtered).toContain('4 items');
+    const none = render(SAMPLE_SNAPSHOT, { initialLocation: tag, initialQuery: 'moon' });
+    expect(none).toContain('Search all folders');
+    expect(none).toContain('Clear search');
+  });
+
+  it('shows the notice with Retry instead of an editable view when the load failed', () => {
+    const markup = render(LOAD_FAILED_SNAPSHOT);
     expect(markup).toContain('Bookmarks couldn&#x27;t load');
     expect(markup).toContain('Retry');
     expect(markup).toContain('role="alert"');
-    for (const editable of ['Add space', 'Add group', 'bento-bookmarks__boards', 'Open tabs']) {
-      expect(markup).not.toContain(editable);
-    }
+    expect(markup).not.toContain('role="listbox"');
   });
 
-  it('shows the board again for a ready snapshot', () => {
-    expect(render()).not.toContain('Bookmarks couldn&#x27;t load');
-  });
-});
-
-describe('the first group of an empty space', () => {
-  it('is a "Group" button in the empty space until it is clicked', () => {
-    const markup = render({ snapshot: EMPTY_SPACE_SNAPSHOT });
-    expect(markup).toContain('data-bm-drop-zone="empty"');
-    expect(markup).toContain('data-bm-add-group');
-  });
-
-  it('becomes a name field there, capped like the stored name', () => {
-    const markup = render({
-      snapshot: EMPTY_SPACE_SNAPSHOT,
-      initialEditing: { kind: 'add-group' },
-    });
-    expect(markup).toContain('aria-label="Group name"');
-    expect(markup).toContain('maxLength="1024"');
-    expect(markup).not.toContain('data-bm-add-group');
-  });
-
-  it('creates the group on Enter and hands the focus back on a key, not on blur', () => {
-    const onCreate = vi.fn();
-    const onEdit = vi.fn();
-    const field = AddGroup({
-      editing: { kind: 'add-group' },
-      onEdit,
-      onCreate,
-      buttonVariant: 'neutral',
-    }) as ReactElement<{
-      onCommit(text: string, reason: 'enter' | 'blur'): void;
-      onCancel(): void;
-    }>;
-
-    field.props.onCommit('  Gyms ', 'enter');
-    expect(onCreate).toHaveBeenLastCalledWith('Gyms', true);
-    expect(onEdit).toHaveBeenLastCalledWith(null, true);
-
-    field.props.onCommit('Parks', 'blur');
-    expect(onCreate).toHaveBeenLastCalledWith('Parks', false);
-    expect(onEdit).toHaveBeenLastCalledWith(null, false);
-
-    onCreate.mockClear();
-    field.props.onCommit('   ', 'enter');
-    expect(onCreate).not.toHaveBeenCalled();
-
-    field.props.onCancel();
-    expect(onEdit).toHaveBeenLastCalledWith(null, true);
-  });
-});
-
-describe('keyboard alternatives to dragging', () => {
-  it('give every row one More actions menu and no other action buttons', () => {
-    const markup = render();
-    // 18 links, 2 notes and 2 to-dos each have one hover action: the menu trigger.
-    expect(markup.match(/data-bm-actions="1"/g)).toHaveLength(22);
-    expect(markup.match(/data-bm-item-menu/g)).toHaveLength(22);
-    expect(markup.match(/aria-label="More actions"/g)).toHaveLength(22);
-    for (const direct of ['Open in panel', 'Open in tab', 'Edit', 'Delete', 'Move']) {
-      expect(markup).not.toContain(`aria-label="${direct}"`);
-    }
-  });
-
-  it('give every column header a menu that can hold Move left and Move right', () => {
-    const markup = render();
-    expect(markup).toContain('aria-label="Actions for Gyms"');
-    expect(markup.match(/data-bm-menu-trigger/g)).toHaveLength(4 + SAMPLE_SNAPSHOT.spaces.length);
-  });
-
-  it('give each open tab in the drawer a focusable Save to group menu', () => {
-    const markup = render({ initialDrawerOpen: true });
-    expect(markup.match(/data-bm-actions="1"/g)).toHaveLength(22 + SAMPLE_TABS.length);
-    expect(markup).toContain('aria-label="Save Moon Board"');
-  });
-
-  it('leave search results without hover actions, so their text is not masked', () => {
-    const markup = render({ initialQuery: 'gear' });
-    expect(markup).toContain('bento-bookmarks__result-group');
-    expect(markup).not.toContain('data-bm-actions');
-  });
-});
-
-describe('the Back button', () => {
-  const markup = render();
-
-  it('reads "Back to browser" and keeps that name when the stylesheet folds it to the arrow', () => {
-    expect(markup).toContain('<span class="bento-bookmarks__back-label">Back to browser</span>');
+  it('shows only the busy page with Back to browser before the first snapshot', () => {
+    const markup = renderToStaticMarkup(
+      <BookmarksView
+        mirror={{ ...useBookmarksStore.getState(), snapshot: null }}
+        openTabs={[]}
+        send={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(markup).toContain('aria-busy="true"');
     expect(markup).toContain('aria-label="Back to browser"');
-    expect(markup).not.toContain('>Browser<');
+    expect(markup).not.toContain('role="listbox"');
+    expect(markup).not.toContain('aria-label="Search bookmarks"');
   });
 });
 
-describe('the right-click menu', () => {
-  it('has marks to route on for rows, columns, spaces, open tabs and the board', () => {
-    const markup = render({ initialDrawerOpen: true });
-    for (const mark of [
-      'data-bm-item-id',
-      'data-bm-group-id',
-      'data-bm-space-id',
-      'data-bm-tab-id',
-      'data-bm-board',
-    ]) {
-      expect(markup).toContain(mark);
-    }
-    expect(render({ snapshot: EMPTY_SPACE_SNAPSHOT })).toContain('data-bm-board');
-  });
-
-  it('renders no menu until one is opened', () => {
-    expect(render()).not.toContain('muxui-menu__popup');
+describe('the clipboard', () => {
+  it('dims what was cut until it is pasted', () => {
+    const cut = byTitle('Bento Browser').guid;
+    const markup = render({ ...SAMPLE_SNAPSHOT, clipboard: { canPaste: true, cut: [cut] } });
+    expect(markup).toMatch(new RegExp(`data-bm-guid="${cut}"[^>]*data-cut="true"`));
+    expect(markup.match(/data-cut="true"/g)).toHaveLength(1);
   });
 });

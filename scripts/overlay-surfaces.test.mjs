@@ -157,6 +157,7 @@ const FUNCTIONS = [
   'isBookmarkPopupOpen',
   'readBookmarkPopupAnchor',
   'shiftBookmarkPopupAnchor',
+  'isBookmarkGuid',
   'readBookmarkPopupRequest',
   'nextBookmarkPopupId',
   'showBookmarkPopup',
@@ -178,6 +179,10 @@ const FUNCTIONS = [
   'drawPanelBookmarkButton',
   'updatePanelBookmarkButtonState',
   'refreshPanelHeaderBookmarkButtons',
+  'isBookmarkableUrlSpec',
+  'isBentoPanelNewTabUrl',
+  'classifyRegularBookmarks',
+  'addPlacesBookmarkForSelectedPage',
   'patchBookmarkPageCommand',
   'attachBookmarkPopupListeners',
   'applyBookmarksToolbar',
@@ -254,6 +259,7 @@ const FUNCTIONS = [
 ];
 
 const CONSTANTS = [
+  'BENTO_PANEL_NEWTAB_PATH',
   'MOTION_SLACK_MS',
   'MOTION_UNAVAILABLE_CEILING_MS',
   'motionWaits',
@@ -269,6 +275,7 @@ const CONSTANTS = [
   'MERGE_PALETTE_CLOSE_PREFIX',
   'BOOKMARKS_OPEN_PREFIX',
   'BOOKMARKS_CLOSE_PREFIX',
+  'BOOKMARK_GUID_PATTERN',
   'BOOKMARKS_VIEW_ATTR',
   'BOOKMARKS_TOOLBAR_ATTR',
   'SIDEBAR_PUSH_ATTR',
@@ -501,9 +508,18 @@ const HOST_Z_INDEX = (() => {
 /**
  * `windowId` is what chrome's window tracker answers: a number, or null when the lookup fails.
  * `fadeMs` is the opacity transition the stylesheet gives every overlay host (the Mux modal
- * role); 0 stands for reduced motion. An inline `transition: none` wins, as in CSS.
+ * role) but the Bookmarks view's, which has none; 0 stands for reduced motion. An inline
+ * `transition: none` wins, as in CSS. `bookmarksEnabled` is the manager setting a BENTO_PANELS
+ * has already brought; `bookmarksSettingKnown: false` is a window that has had none yet.
  */
-function makeWorld({ windowId = 7, fadeMs = 180, privateWindow = false, presentationQuery } = {}) {
+function makeWorld({
+  windowId = 7,
+  fadeMs = 180,
+  privateWindow = false,
+  presentationQuery,
+  bookmarksEnabled = false,
+  bookmarksSettingKnown = true,
+} = {}) {
   let rowAnchorable = true;
   let clock = 1000;
   let nextTimer = 1;
@@ -516,7 +532,8 @@ function makeWorld({ windowId = 7, fadeMs = 180, privateWindow = false, presenta
   registry.ownerDocument = {
     defaultView: {
       getComputedStyle(el) {
-        const none = el.style.transition === 'none' || currentFadeMs === 0;
+        const none =
+          el.style.transition === 'none' || currentFadeMs === 0 || el.id === 'bento-bookmarks-host';
         return {
           transitionProperty: none ? 'none' : 'opacity',
           transitionDuration: none ? '0s' : `${currentFadeMs / 1000}s`,
@@ -596,6 +613,26 @@ function makeWorld({ windowId = 7, fadeMs = 180, privateWindow = false, presenta
   const page = { tabId: 41, spec: 'https://example.com/a', title: 'Example' };
   /** What a Places bookmark lookup answers; a test swaps in a promise it settles itself. */
   let placesLookup = async () => [];
+  /** The Firefox bookmarks chrome added (PlacesUtils.bookmarks.insert). */
+  const placesInserts = [];
+  /** What the insert does; a test swaps in one that fails. */
+  let placesInsert = async (info) => {
+    placesInserts.push(info);
+  };
+  const placesUtils = {
+    bookmarks: {
+      unfiledGuid: 'unfiled_____',
+      insert: (info) => placesInsert(info),
+    },
+  };
+  /** The selected tab's <browser>, as the mount reads its title. */
+  const pageBrowser = {
+    get contentTitle() {
+      return page.title;
+    },
+  };
+  let activeMainBrowser = pageBrowser;
+  let addressSnapshots = 0;
   const mutationObservers = [];
   class FakeMutationObserver {
     constructor(callback) {
@@ -711,9 +748,13 @@ function makeWorld({ windowId = 7, fadeMs = 180, privateWindow = false, presenta
     getSelectedWebExtensionTabId: () => page.tabId,
     activeMainBrowserSpec: () => page.spec,
     normalizeBookmarkUrlSpec: (url) => String(url || ''),
-    getActiveMainBrowser: () => ({ contentTitle: page.title }),
-    // Places, which the panel header star reads when the window does not use the Bento store.
-    getPlacesUtils: () => ({}),
+    getActiveMainBrowser: () => activeMainBrowser,
+    // Places, which the panel header star reads and Cmd+D adds to when the window does not use
+    // the Bento store.
+    getPlacesUtils: () => placesUtils,
+    scheduleSidebarAddressSnapshot: () => {
+      addressSnapshots += 1;
+    },
     getBookmarksForUrl: () => placesLookup(),
     getSavedPanelsFolderGuid: async () => null,
     isRealPanelUrl: (url) => !!url && url !== 'about:blank' && url !== 'about:newtab',
@@ -757,7 +798,8 @@ function makeWorld({ windowId = 7, fadeMs = 180, privateWindow = false, presenta
     let bookmarksLifecycleSeq = 0;
     let bookmarksViewReturnFocus = null;
     let bookmarksViewSelectedBrowser = null;
-    let currentBookmarksEnabled = true;
+    let currentBookmarksEnabled = ${bookmarksEnabled};
+    let bookmarksSettingKnown = ${bookmarksSettingKnown};
     let addrbarOpenSeq = 0;
     let pendingAddrbarReveal = null;
     let pendingAddrbarOpenRequest = null;
@@ -774,6 +816,7 @@ function makeWorld({ windowId = 7, fadeMs = 180, privateWindow = false, presenta
     let pendingBookmarkPopupRequest = null;
     let bookmarkPopupRequestSeq = 0;
     let currentBookmarkedTabIds = new Set();
+    const sidebarAddressBookmarkTogglesInFlight = new Set();
     let bookmarksToolbarObserver = null;
     let activeWorkspaceLayer = null;
     let requestedWorkspaceLayer = null;
@@ -957,6 +1000,13 @@ function makeWorld({ windowId = 7, fadeMs = 180, privateWindow = false, presenta
     setPlacesLookup: (lookup) => {
       placesLookup = lookup;
     },
+    setPlacesInsert: (insert) => {
+      placesInsert = insert;
+    },
+    /** Another tab's <browser> becomes the one the window shows. */
+    setActiveMainBrowser: (browser) => {
+      activeMainBrowser = browser;
+    },
     /** What document.querySelector answers (the panel header star of the selected tab). */
     setQuery: (query) => {
       document.querySelector = query;
@@ -968,6 +1018,11 @@ function makeWorld({ windowId = 7, fadeMs = 180, privateWindow = false, presenta
     /** Firefox's own PlacesCommandHook, and what it was called with. */
     placesCommandHook,
     firefoxBookmarkPage,
+    placesInserts,
+    /** How many sidebar address snapshots chrome scheduled. */
+    get addressSnapshots() {
+      return addressSnapshots;
+    },
     /** The mutation observers the mount made, and a change reported to all of them. */
     mutationObservers,
     mutate: () => mutationObservers.filter((o) => !o.disconnected).forEach((o) => o.callback([], o)),
@@ -1865,7 +1920,7 @@ test('merge palette then palette: the palette wins in both readiness orders', ()
 
     assert.equal(world.isShown('palette'), true);
     assert.equal(world.isShown('merge-palette'), false);
-    assert.deepEqual([...world.events.scrim], ['palette']);
+    assert.deepEqual([...world.events.scrim], [], 'the command palette dims no toolbar');
     assert.deepEqual(world.mergeOpenNonces(), [], 'the superseded nonce is never sent');
   }
 });
@@ -1900,11 +1955,41 @@ test('a shown palette closes when a cold merge palette is requested, not when it
   assert.equal(world.isShown('merge-palette'), true);
 });
 
-test('a ready palette opens synchronously', () => {
+test('a ready palette opens synchronously, without a toolbar scrim', () => {
   const world = warmWorld();
   world.showPalette();
   assert.equal(world.isShown('palette'), true);
-  assert.deepEqual([...world.events.scrim], ['palette']);
+  assert.deepEqual(world.events.scrimShown, [], 'not a modal: the toolbar is not dimmed');
+});
+
+test('Esc in the command palette frame is left to the document, which closes it itself', () => {
+  // The parent process sees the keys of a remote <browser> first. The document closes a row
+  // actions menu before the palette, so a shown palette whose frame has focus keeps its Esc.
+  const world = warmWorld();
+  world.showPalette();
+  assert.equal(world.pressEscape('bento-palette-frame'), false);
+  world.advance(1000);
+  assert.equal(world.isShown('palette'), true);
+
+  // The document's own close, its BENTO_CLOSE_PALETTE title, hides it.
+  world.titleChanged('bento-palette-frame', 'BENTO_CLOSE_PALETTE_1');
+  world.advance(1000);
+  assert.equal(world.isShown('palette'), false);
+
+  // With focus somewhere else in the window, chrome closes it.
+  world.showPalette();
+  assert.equal(world.pressEscape('bento-shell-frame'), true);
+  world.advance(1000);
+  assert.equal(world.isShown('palette'), false);
+});
+
+test('Esc in the command palette frame still cancels an open that waits for the document', () => {
+  const world = makeWorld();
+  world.showPalette();
+  assert.equal(world.pressEscape('bento-palette-frame'), true);
+  world.ready('palette');
+  world.advance(10_000);
+  assert.equal(world.isShown('palette'), false);
 });
 
 // ─── Settings palette ────────────────────────────────────────────────────────
@@ -2163,13 +2248,13 @@ const hasBookmarksAttr = (world) => world.documentElement.hasAttribute(BOOKMARKS
 
 /** A window with a Bookmarks view whose document has announced itself. */
 function bookmarksWorld(options) {
-  const world = warmWorld(options);
+  const world = warmWorld({ bookmarksEnabled: true, ...options });
   world.ready('bookmarks');
   return world;
 }
 
 test('a cold Bookmarks view open waits for its document, then reveals, hides the chrome and sends the show once', () => {
-  const world = makeWorld();
+  const world = makeWorld({ bookmarksEnabled: true });
   world.showBookmarksView();
   assert.equal(world.overlays.hasPendingOpen('bookmarks'), true);
   assert.equal(world.isShown('bookmarks'), false);
@@ -2188,6 +2273,21 @@ test('a cold Bookmarks view open waits for its document, then reveals, hides the
   assert.equal(world.frame('bookmarks').focusCount, 1, 'the document gets the focus');
 });
 
+test('the reveal lays the Bookmarks view host out before it sends the show', () => {
+  // The closed host is display:none, and the frame's document cannot take the focus until Gecko
+  // has told it that its embedder is laid out again; a layout flush before the show sends that first.
+  const world = bookmarksWorld();
+  const host = world.host('bookmarks');
+  const showsAtLayout = [];
+  host.getBoundingClientRect = () => {
+    showsAtLayout.push(world.bookmarksShows().length);
+    return { left: 0, top: 0, width: 100, height: 100 };
+  };
+  world.showBookmarksView();
+  assert.equal(world.bookmarksShows().length, 1);
+  assert.deepEqual(showsAtLayout, [0], 'laid out once, before the show');
+});
+
 test('the Bookmarks view host is the lowest overlay, so the others open above it', () => {
   assert.match(MOUNT, /ensureOverlayHost\(\{\s*hostId: 'bento-bookmarks-host',\s*zIndex: 99000,/);
 });
@@ -2200,9 +2300,12 @@ test('the sidebar and the command palette open the Bookmarks view by title, and 
   assert.equal(hasBookmarksAttr(world), true);
 
   world.titleChanged('bento-bookmarks-frame', 'BENTO_CLOSE_BOOKMARKS_1792650000001');
-  assert.equal(hasBookmarksAttr(world), false, 'the chrome comes back at once, under the fade');
-  world.advance(1000);
-  assert.equal(world.isShown('bookmarks'), false);
+  assert.equal(hasBookmarksAttr(world), false, 'the chrome comes back at once');
+  assert.equal(world.isShown('bookmarks'), false, 'the host goes at once, with no fade');
+  const host = world.host('bookmarks');
+  // Out of the layout while closed: out of the focus order, hit-testing and the accessibility tree.
+  assert.equal(host.style.display, 'none', 'the closed host is not laid out');
+  assert.equal(host.hasAttribute('hidden'), true);
 
   world.titleChanged('bento-palette-frame', 'BENTO_OPEN_BOOKMARKS_1792650000002');
   assert.equal(world.isShown('bookmarks'), true);
@@ -2234,7 +2337,7 @@ test('a private window refuses the Bookmarks view and keeps the stock Library ke
 });
 
 test('opening the Bookmarks view dismisses the palettes, which still open above it afterwards', () => {
-  const world = warmWorld();
+  const world = warmWorld({ bookmarksEnabled: true });
   for (const id of ['bookmarks', 'workspace-palette', 'merge-palette', 'settings-palette']) {
     world.ready(id);
   }
@@ -2292,7 +2395,7 @@ test('Esc in a delivered menu above the Bookmarks view is left to the menu', () 
 });
 
 test('Esc still cancels a Bookmarks view open that waits for its document', () => {
-  const world = makeWorld();
+  const world = makeWorld({ bookmarksEnabled: true });
   world.showBookmarksView();
   assert.equal(world.pressEscape('bento-bookmarks-frame'), true);
   world.ready('bookmarks');
@@ -2307,7 +2410,7 @@ test('an overlay over the Bookmarks view takes Esc first, and the view stays', (
   world.ready('palette');
   world.showBookmarksView();
   world.showPalette();
-  assert.equal(world.pressEscape('bento-palette-frame'), true);
+  assert.equal(world.pressEscape('bento-shell-frame'), true);
   world.advance(1000);
   assert.equal(world.isShown('palette'), false);
   assert.equal(world.isShown('bookmarks'), true);
@@ -2359,7 +2462,7 @@ test('a second request while the view is open keeps the focus recorded by the fi
   assert.equal(sidebar.focusCount, 1);
 });
 
-test('a reopen during the fade-out records the focus afresh', () => {
+test('a reopen right after a close records the focus afresh', () => {
   const world = bookmarksWorld();
   const sidebar = world.registry.get('bento-shell-frame');
   world.setNativeFocus(sidebar);
@@ -2404,7 +2507,7 @@ test('a cancelled open sends no hide, sets no attribute and moves no focus', () 
 
 test('a reveal that waited for the document leaves the focus with a palette opened meanwhile', () => {
   // The view was requested while its document loaded, and the palette (ready) opened before it.
-  const world = warmWorld();
+  const world = warmWorld({ bookmarksEnabled: true });
   world.showBookmarksView();
   world.showPalette();
   world.advance(1);
@@ -2425,7 +2528,7 @@ test('a reveal that waited for the document leaves the focus with a palette open
 
 test('a palette that waits for its document opens over the view and takes the focus last', () => {
   // The other readiness order: the view's document is ready first and reveals with the focus.
-  const world = makeWorld();
+  const world = makeWorld({ bookmarksEnabled: true });
   world.showBookmarksView();
   world.showPalette();
   world.ready('bookmarks');
@@ -2525,6 +2628,9 @@ const EDIT = {
   title: 'Example',
   anchor: { left: 12, top: 30, width: 20, height: 20 },
 };
+// Places GUIDs: 12 characters of base64url.
+const GUID_A = 'AbCdEfGhIjK_';
+const GUID_B = 'toolbar_____';
 
 /** A title as the shell writes it: PREFIX<ts>:<base64 of the UTF-8 JSON>. Chrome drops a repeated title, so each differs. */
 let titleSeq = 0;
@@ -2533,13 +2639,26 @@ const titleOf = (prefix, payload) =>
 
 /** A window whose popup document has announced itself, with the sidebar frame 10 px in and 40 px down. */
 function popupWorld(options) {
-  const world = warmWorld(options);
+  const world = warmWorld({ bookmarksEnabled: true, ...options });
   world.ready('bookmarks-popup');
   world.registry.get('bento-shell-frame').rect = { left: 10, top: 40, width: 300, height: 800 };
   return world;
 }
 
 const lastAction = (world) => world.popupOpens().at(-1);
+
+test("a folder menu's question opens the confirmation from the popup's frame after it closed", () => {
+  const world = popupWorld();
+  world.titleChanged('bento-shell-frame', titleOf(POPUP_OPEN, EDIT));
+  world.advance(1);
+  const { popupId } = lastAction(world);
+  world.titleChanged('bento-bookmarks-popup-frame', titleOf(POPUP_CLOSE, { popupId }));
+  assert.equal(world.isShown('bookmarks-popup'), false);
+
+  world.titleChanged('bento-bookmarks-popup-frame', `${openTitle('BENTO_OPEN_CONFIRM')}`);
+  assert.equal(world.isWorkspaceLayerShown('confirm'), true);
+  assert.equal(world.events.presentation.at(-1).requestId, RID);
+});
 
 test('the popup is created on first open, covers the window and is created only where it can show', () => {
   const row = /overlayEntry\(\{\s*id: 'bookmarks-popup',([\s\S]*?)\}\)/.exec(MOUNT);
@@ -2548,15 +2667,15 @@ test('the popup is created on first open, covers the window and is created only 
   assert.match(row[1], /created: true/);
   assert.match(MOUNT, /ensureOverlayHost\(\{\s*hostId: 'bento-bookmarks-popup-host',\s*zIndex: 99993,\s*parentId: null,\s*inlineFade: false,/);
 
-  const regular = makeWorld();
+  const regular = makeWorld({ bookmarksEnabled: true });
   assert.ok(regular.overlays.ensure('bookmarks-popup', 'show'), 'a regular window creates it');
   assert.deepEqual(regular.events.navigations, ['bookmarks-popup']);
 
-  const priv = makeWorld({ privateWindow: true });
+  const priv = makeWorld({ bookmarksEnabled: true, privateWindow: true });
   assert.equal(priv.overlays.ensure('bookmarks-popup', 'show'), null, 'a private window never does');
   assert.deepEqual(priv.events.navigations, []);
 
-  const off = makeWorld();
+  const off = makeWorld({ bookmarksEnabled: true });
   off.applyChromeBookmarksEnabled(false);
   assert.equal(off.overlays.ensure('bookmarks-popup', 'show'), null, 'nor one with the manager off');
 });
@@ -2585,21 +2704,26 @@ test('a star press opens the popup: the anchor moves from the sidebar frame to t
   assert.deepEqual([...world.events.scrim], [], 'a popover, not a modal: no toolbar scrim');
 });
 
-test('the popup also opens from the toolbar frame, and a toolbar title cannot open anything else', () => {
+test('the popup also opens from the toolbar frame for a folder and the overflow, and a toolbar title cannot open anything else', () => {
   const world = popupWorld();
   const toolbarFrame = world.makeElement(false);
   toolbarFrame.id = 'bento-bookmarks-toolbar-frame';
   toolbarFrame.rect = { left: 300, top: 24, width: 800, height: 30 };
   world.registry.set(toolbarFrame.id, toolbarFrame);
 
+  const anchor = { left: 4, top: 2, width: 60, height: 26 };
+  const shifted = { left: 304, top: 26, width: 60, height: 26 };
+  world.titleChanged(toolbarFrame.id, titleOf(POPUP_OPEN, { kind: 'folder', guid: GUID_A, anchor }));
+  assert.deepEqual(plain(lastAction(world).request), { kind: 'folder', guid: GUID_A, anchor: shifted });
+
   world.titleChanged(
     toolbarFrame.id,
-    titleOf(POPUP_OPEN, { kind: 'group', groupId: 'g1', anchor: { left: 4, top: 2, width: 60, height: 26 } }),
+    titleOf(POPUP_OPEN, { kind: 'overflow', guids: [GUID_A, GUID_B], anchor }),
   );
   assert.deepEqual(plain(lastAction(world).request), {
-    kind: 'group',
-    groupId: 'g1',
-    anchor: { left: 304, top: 26, width: 60, height: 26 },
+    kind: 'overflow',
+    guids: [GUID_A, GUID_B],
+    anchor: shifted,
   });
 
   world.titleChanged(toolbarFrame.id, 'BENTO_OPEN_BOOKMARKS_1');
@@ -2615,13 +2739,13 @@ test('only well-formed requests reach the document, and only the fields of their
     request: { ...EDIT },
     requestId: 'r1',
   });
-  assert.deepEqual(read({ kind: 'spaces', anchor, tabId: 9 }), {
-    request: { kind: 'spaces', anchor },
+  assert.deepEqual(read({ kind: 'folder', guid: GUID_A, anchor, tabId: 9 }), {
+    request: { kind: 'folder', guid: GUID_A, anchor },
     requestId: '',
   });
-  assert.deepEqual(read({ kind: 'overflow', groupIds: ['a', 'b'], anchor }).request, {
+  assert.deepEqual(read({ kind: 'overflow', guids: [GUID_A, GUID_B], anchor, guid: GUID_A }).request, {
     kind: 'overflow',
-    groupIds: ['a', 'b'],
+    guids: [GUID_A, GUID_B],
     anchor,
   });
   for (const bad of [
@@ -2631,8 +2755,16 @@ test('only well-formed requests reach the document, and only the fields of their
     { ...EDIT, tabId: '41' },
     { ...EDIT, anchor: { left: 1, top: 2, width: 3 } },
     { ...EDIT, anchor: { left: 1, top: NaN, width: 3, height: 4 } },
-    { kind: 'group', groupId: '', anchor },
-    { kind: 'overflow', groupIds: ['a', 3], anchor },
+    { kind: 'folder', anchor },
+    { kind: 'folder', guid: 'short', anchor },
+    { kind: 'folder', guid: `${GUID_A}x`, anchor },
+    { kind: 'overflow', anchor },
+    { kind: 'overflow', guids: [GUID_A, 3], anchor },
+    { kind: 'overflow', guids: [GUID_A, 'not a guid!'], anchor },
+    // The kinds of the Spaces and Groups prototype are gone.
+    { kind: 'group', groupId: 'g1', anchor },
+    { kind: 'spaces', anchor },
+    { kind: 'overflow', groupIds: ['a', 'b'], anchor },
     { kind: 'teleport', anchor },
   ]) {
     assert.equal(read(bad), null, JSON.stringify(bad));
@@ -2653,8 +2785,31 @@ test('a private window and a window with the manager off refuse the popup and ke
   assert.equal(off.isBookmarkPopupOpen(), false);
 });
 
+test('a window starts with the manager off: Firefox keeps the view, the popup and the Library key until a BENTO_PANELS turns it on', () => {
+  const world = popupWorld({ bookmarksEnabled: false });
+  world.ready('bookmarks');
+  const key = world.addLibraryKey();
+  world.retargetLibraryKeyToBookmarksView();
+
+  world.showBookmarksView();
+  world.titleChanged('bento-shell-frame', 'BENTO_OPEN_BOOKMARKS_1792650000000');
+  world.titleChanged('bento-shell-frame', titleOf(POPUP_OPEN, EDIT));
+  assert.equal(world.overlays.hasPendingOpen('bookmarks'), false);
+  assert.equal(hasBookmarksAttr(world), false);
+  assert.deepEqual(world.popupOpens(), []);
+  assert.equal(key.getAttribute('command'), 'Browser:ShowAllBookmarks');
+
+  world.applyChromeBookmarksEnabled(false); // the first payload confirms the default
+  assert.equal(key.getAttribute('command'), 'Browser:ShowAllBookmarks');
+
+  world.applyChromeBookmarksEnabled(true);
+  assert.equal(key.hasAttribute('command'), false, 'the key now opens the view');
+  world.titleChanged('bento-shell-frame', 'BENTO_OPEN_BOOKMARKS_1792650000001');
+  assert.equal(hasBookmarksAttr(world), true);
+});
+
 test('a cold popup open waits for its document, then shows and sends once', () => {
-  const world = makeWorld();
+  const world = makeWorld({ bookmarksEnabled: true });
   world.titleChanged('bento-shell-frame', titleOf(POPUP_OPEN, EDIT));
   assert.equal(world.overlays.hasPendingOpen('bookmarks-popup'), true);
   assert.equal(world.isShown('bookmarks-popup'), false);
@@ -2687,7 +2842,7 @@ test('Esc is the document\'s while its frame has focus; chrome takes it for a wa
   assert.equal(sidebar.focusCount, 1, 'the focus returns to where it was');
   assert.equal(world.pressEscape('bento-shell-frame'), false, 'nothing left to close');
 
-  const cold = makeWorld();
+  const cold = makeWorld({ bookmarksEnabled: true });
   cold.titleChanged('bento-shell-frame', titleOf(POPUP_OPEN, EDIT));
   assert.equal(cold.pressEscape('bento-bookmarks-popup-frame'), true, 'a waiting open is cancelled');
   cold.ready('bookmarks-popup');
@@ -2696,7 +2851,7 @@ test('Esc is the document\'s while its frame has focus; chrome takes it for a wa
 });
 
 test('an outside click cancels a popup open that still waits for its document, and takes no focus', () => {
-  const world = makeWorld();
+  const world = makeWorld({ bookmarksEnabled: true });
   const sidebar = world.registry.get('bento-shell-frame');
   world.titleChanged('bento-shell-frame', titleOf(POPUP_OPEN, EDIT));
   assert.equal(world.overlays.hasPendingOpen('bookmarks-popup'), true);
@@ -2947,9 +3102,9 @@ test('an answer that comes after the sidebar started to move anchors to the page
   assert.deepEqual(lastAction(world).request.anchor, { left: 1199, top: 0, width: 1, height: 1 });
 });
 
-test('Cmd+D is Firefox\'s in a private window and with the manager off', () => {
+test('in a private window and with the manager off, Cmd+D adds the page as the address row star does', async () => {
   for (const setup of [
-    () => makeWorld({ privateWindow: true }),
+    () => makeWorld({ privateWindow: true, bookmarksEnabled: true }),
     () => {
       const world = makeWorld();
       world.applyChromeBookmarksEnabled(false);
@@ -2958,21 +3113,130 @@ test('Cmd+D is Firefox\'s in a private window and with the manager off', () => {
   ]) {
     const world = setup();
     world.patchBookmarkPageCommand();
-    assert.equal(world.placesCommandHook.bookmarkPage('arg'), 'firefox');
-    assert.deepEqual(world.firefoxBookmarkPage, [['arg']]);
+    const star = { refreshes: 0 };
+    star._bentoRefreshBookmarkState = () => {
+      star.refreshes += 1;
+    };
+    world.headerStars.push(star);
+    const result = world.placesCommandHook.bookmarkPage();
+    assert.equal(typeof result?.then, 'function', 'a promise, as the context menu expects');
+    await result;
+    assert.deepEqual(world.firefoxBookmarkPage, [], 'Firefox is never asked: its panel has no anchor');
+    assert.deepEqual(plain(world.placesInserts), [
+      { parentGuid: 'unfiled_____', url: 'https://example.com/a', title: 'Example' },
+    ]);
+    assert.equal(star.refreshes, 1, 'the panel header stars are redrawn');
+    assert.ok(world.addressSnapshots > 0, 'the address row star is redrawn');
     assert.deepEqual(askedForStar(world), []);
     assert.equal(world.overlays.hasStarted('bookmarks-popup'), false);
   }
+});
 
-  // The setting is read at each call: turning the manager back on routes Cmd+D to the popup.
+test('with the manager off, Cmd+D changes nothing on a bookmarked page or one that cannot be bookmarked', async () => {
+  const world = makeWorld();
+  world.patchBookmarkPageCommand();
+
+  // A bookmark outside Saved panels: the star is filled, and Cmd+D neither adds nor removes.
+  world.setPlacesLookup(async () => [{ guid: GUID_A, parentGuid: 'unfiled_____' }]);
+  await world.placesCommandHook.bookmarkPage();
+  assert.deepEqual(world.placesInserts, []);
+
+  // A page saved only as a panel counts as not bookmarked, as for the star.
+  world.setPlacesLookup(async () => [{ guid: GUID_A, parentGuid: null }]);
+  await world.placesCommandHook.bookmarkPage();
+  assert.equal(world.placesInserts.length, 1);
+
+  world.setPlacesLookup(async () => []);
+  for (const spec of ['about:newtab', 'about:blank', '', 'moz-extension://x/dist/panel-newtab.html']) {
+    world.page.spec = spec;
+    await world.placesCommandHook.bookmarkPage();
+  }
+  assert.equal(world.placesInserts.length, 1, 'nothing to bookmark on those pages');
+
+  // The page changed while Places answered: nothing is added for either page.
+  world.page.spec = 'https://example.com/b';
+  let answer;
+  world.setPlacesLookup(() => new Promise((resolve) => { answer = resolve; }));
+  const pending = world.placesCommandHook.bookmarkPage();
+  world.page.spec = 'https://example.com/c';
+  answer([]);
+  await pending;
+  assert.equal(world.placesInserts.length, 1);
+
+  // Another tab with the same page was selected while Places answered: nothing is added.
+  const switching = world.placesCommandHook.bookmarkPage();
+  world.setActiveMainBrowser({ contentTitle: 'Other tab' });
+  answer([]);
+  await switching;
+  assert.equal(world.placesInserts.length, 1);
+  assert.deepEqual(world.firefoxBookmarkPage, []);
+});
+
+test('with the manager off, a Cmd+D whose Places lookup or insert fails still resolves', async () => {
+  const world = makeWorld();
+  world.patchBookmarkPageCommand();
+  world.setPlacesLookup(async () => {
+    throw new Error('lookup failed');
+  });
+  await world.placesCommandHook.bookmarkPage();
+  assert.deepEqual(world.placesInserts, []);
+
+  world.setPlacesLookup(async () => []);
+  world.setPlacesInsert(async () => {
+    throw new Error('insert failed');
+  });
+  await world.placesCommandHook.bookmarkPage();
+  assert.equal(world.events.warnings.length, 2, 'each failure is logged');
+});
+
+test('Cmd+D does nothing in a regular window until the first BENTO_PANELS brings the setting', async () => {
+  for (const enabled of [false, true]) {
+    const world = makeWorld({ bookmarksSettingKnown: false });
+    world.patchBookmarkPageCommand();
+    const result = world.placesCommandHook.bookmarkPage();
+    assert.equal(typeof result?.then, 'function');
+    await result;
+    assert.deepEqual(world.placesInserts, [], 'nothing is added');
+    assert.deepEqual(askedForStar(world), [], 'no popup is asked for');
+    assert.deepEqual(world.firefoxBookmarkPage, [], 'Firefox is not asked');
+
+    world.applyChromeBookmarksEnabled(enabled);
+    await world.placesCommandHook.bookmarkPage();
+    assert.equal(world.placesInserts.length, enabled ? 0 : 1);
+    assert.equal(askedForStar(world).length, enabled ? 1 : 0);
+  }
+
+  // A private window never uses the Bento store: it adds without waiting for the setting.
+  const priv = makeWorld({ privateWindow: true, bookmarksSettingKnown: false });
+  priv.patchBookmarkPageCommand();
+  await priv.placesCommandHook.bookmarkPage();
+  assert.equal(priv.placesInserts.length, 1);
+});
+
+test('with the manager off, a second Cmd+D while the first is adding does not add twice', async () => {
   const world = makeWorld();
   world.patchBookmarkPageCommand();
   world.applyChromeBookmarksEnabled(false);
-  world.placesCommandHook.bookmarkPage();
-  assert.equal(world.firefoxBookmarkPage.length, 1);
+  let answer;
+  world.setPlacesLookup(() => new Promise((resolve) => { answer = resolve; }));
+  const first = world.placesCommandHook.bookmarkPage();
+  await world.placesCommandHook.bookmarkPage();
+  answer([]);
+  await first;
+  assert.equal(world.placesInserts.length, 1);
+});
+
+test('the manager setting is read at each Cmd+D', async () => {
+  // Turning the manager back on routes Cmd+D to the popup.
+  const world = makeWorld();
+  world.patchBookmarkPageCommand();
+  world.applyChromeBookmarksEnabled(false);
+  await world.placesCommandHook.bookmarkPage();
+  assert.equal(world.placesInserts.length, 1);
   world.applyChromeBookmarksEnabled(true);
   world.placesCommandHook.bookmarkPage();
-  assert.equal(world.firefoxBookmarkPage.length, 1);
+  assert.equal(world.placesInserts.length, 1);
+  assert.deepEqual(world.firefoxBookmarkPage, []);
   assert.equal(askedForStar(world).length, 1);
 });
 
@@ -3009,7 +3273,7 @@ test('Esc ends a Cmd+D still waiting for the sidebar star, and no popup follows'
 test('an outside click ends a Cmd+D still waiting for the sidebar star: neither its answer nor the timeout opens the popup', () => {
   for (const settle of ['answer', 'timeout']) {
     // A cold window: the popup document has not been created yet.
-    const world = warmWorld();
+    const world = warmWorld({ bookmarksEnabled: true });
     world.registry.get('bento-shell-frame').rect = { left: 10, top: 40, width: 300, height: 800 };
     const sidebar = world.registry.get('bento-shell-frame');
     world.patchBookmarkPageCommand();
@@ -3031,7 +3295,7 @@ test('an outside click ends a Cmd+D still waiting for the sidebar star: neither 
   }
 
   // Without the click the same Cmd+D opens one popup.
-  const plainWorld = warmWorld();
+  const plainWorld = warmWorld({ bookmarksEnabled: true });
   plainWorld.registry.get('bento-shell-frame').rect = { left: 10, top: 40, width: 300, height: 800 };
   plainWorld.patchBookmarkPageCommand();
   plainWorld.placesCommandHook.bookmarkPage();
@@ -3102,7 +3366,7 @@ test('an edit from a stale sidebar snapshot is dropped without ending the wait, 
 });
 
 test('a popup whose page changed while its document loaded is dropped in the reveal', () => {
-  const world = makeWorld();
+  const world = makeWorld({ bookmarksEnabled: true });
   world.titleChanged('bento-shell-frame', titleOf(POPUP_OPEN, EDIT));
   assert.equal(world.overlays.hasPendingOpen('bookmarks-popup'), true);
 
@@ -3117,7 +3381,7 @@ test('a popup whose page changed while its document loaded is dropped in the rev
 
 test('the popup is not admitted under an overlay still loading, and is dropped if one appears before its reveal', () => {
   // A palette whose document is still loading is not on screen, but it will be.
-  const world = makeWorld();
+  const world = makeWorld({ bookmarksEnabled: true });
   world.showPalette();
   assert.equal(world.overlays.hasPendingOpen('palette'), true);
   world.titleChanged('bento-shell-frame', titleOf(POPUP_OPEN, EDIT));
@@ -3133,7 +3397,7 @@ test('the popup is not admitted under an overlay still loading, and is dropped i
 
   // An overlay that shows without going through openOverlay (which would close the popup) while
   // the popup waits for its document: the reveal sees it and does not show, or take the focus.
-  const late = makeWorld();
+  const late = makeWorld({ bookmarksEnabled: true });
   late.titleChanged('bento-shell-frame', titleOf(POPUP_OPEN, EDIT));
   assert.equal(late.overlays.hasPendingOpen('bookmarks-popup'), true);
   late.host('palette').style.display = 'flex';
@@ -3194,6 +3458,7 @@ test('a page the Bento store would not save opens nothing: Cmd+D, the sidebar an
     'blob:https://example.com/1',
     'chrome://browser/content/browser.xhtml',
     'javascript:void(0)',
+    'ftp://a.test/f',
   ];
   for (const spec of unsavable) {
     const world = popupWorld();
@@ -3218,13 +3483,13 @@ test('a page the Bento store would not save opens nothing: Cmd+D, the sidebar an
     assert.equal(world.openBookmarkPopupFromPanelHeader(button, 55, browser), true, 'handled, not Places');
     assert.deepEqual(world.popupOpens(), [], `${spec}: no popup from the panel star`);
   }
-  for (const spec of ['http://a.test/', 'https://a.test/', 'file:///tmp/a.html', 'ftp://a.test/f']) {
+  for (const spec of ['http://a.test/', 'https://a.test/', 'file:///tmp/a.html']) {
     assert.equal(makeWorld().isBentoSavableUrlSpec(spec), true, spec);
   }
 });
 
 test('the panel header star is drawn disabled on a page the store would not save, and Places never disables it', () => {
-  const world = makeWorld();
+  const world = makeWorld({ bookmarksEnabled: true });
   const star = () => {
     const attrs = new Map();
     const classes = new Set();
@@ -3328,7 +3593,7 @@ test('the panel header star opens the edit popup in chrome coordinates, and is F
 });
 
 test('the bookmarked tab list redraws every panel header star, and so does the setting', () => {
-  const world = makeWorld();
+  const world = makeWorld({ bookmarksEnabled: true });
   let redraws = 0;
   world.headerStars.push({ _bentoRefreshBookmarkState: () => (redraws += 1) }, {});
 
@@ -3482,7 +3747,7 @@ test('the Bento toolbar is a floating rounded strip whose room the strip contain
 
 // ─── Tab dialogs under the view ─────────────────────────────────────────────
 
-test('a before-unload prompt closes the view at once, with no fade and no focus move', () => {
+test('a before-unload prompt closes the view at once, and the focus leaves the view before the prompt opens', () => {
   const world = bookmarksWorld();
   const sidebar = world.registry.get('bento-shell-frame');
   world.setNativeFocus(sidebar);
@@ -3503,7 +3768,9 @@ test('a before-unload prompt closes the view at once, with no fade and no focus 
   assert.equal(world.host('bookmarks').style.opacity, '0');
   assert.equal(world.host('bookmarks').hasAttribute('hidden'), true);
   assert.equal(world.bookmarksHides().length, 1, 'the document drops an open editor or search');
-  assert.deepEqual(world.focusLog(), log, 'the prompt takes the focus; the view does not move it');
+  // The prompt records the focused element to give the focus back to when it closes; the hidden
+  // frame could not take it, so the focus goes back first, as a usual close gives it.
+  assert.deepEqual(world.focusLog(), [...log, 'bento-shell-frame'], 'the opener gets the focus back');
   assert.deepEqual(
     world.events.presentation.map(({ frameId, presented }) => [frameId, presented]),
     [['bento-bookmarks-frame', false]],
@@ -3516,6 +3783,19 @@ test('a before-unload prompt closes the view at once, with no fade and no focus 
   assert.equal(world.isShown('bookmarks'), true);
   assert.equal(world.host('bookmarks').style.opacity, '1');
   assert.equal(hasBookmarksAttr(world), true);
+});
+
+test('a dialog that already has the focus keeps it when the view closes for it', () => {
+  const world = bookmarksWorld();
+  world.setNativeFocus(world.registry.get('bento-shell-frame'));
+  world.showBookmarksView();
+  world.advance(1);
+  // The dialog of the tab the window shows took the focus before the view saw it.
+  world.setNativeFocus(world.makeElement(false));
+  const log = world.focusLog();
+  world.dialogEvent('dialogopen', { target: world.dialogOverlayOf(world.selectedBrowser) });
+  assert.equal(world.isShown('bookmarks'), false);
+  assert.deepEqual(world.focusLog(), log, 'the view moves no focus');
 });
 
 test('the view stays closed whether the Leave/Stay prompt is answered Leave or Stay', () => {
@@ -3541,7 +3821,7 @@ test('the view stays closed whether the Leave/Stay prompt is answered Leave or S
 });
 
 test('a prompt cancels a Bookmarks view open that still waits for its document', () => {
-  const world = makeWorld();
+  const world = makeWorld({ bookmarksEnabled: true });
   world.showBookmarksView();
   assert.equal(world.overlays.hasPendingOpen('bookmarks'), true);
 
@@ -3601,7 +3881,7 @@ test('a dialog outside the page area, or with no view open, leaves things alone'
   assert.equal(world.events.errors.length, 0);
 });
 
-test('the Bookmarks view host takes no inline fade; the other created hosts keep theirs', () => {
+test('the Bookmarks view host takes no inline transition; the other created hosts keep their fade', () => {
   const made = [];
   const parent = { appendChild: (host) => made.push(host) };
   const ensure = vm.runInNewContext(
@@ -3618,7 +3898,7 @@ test('the Bookmarks view host takes no inline fade; the other created hosts keep
   ensure({ hostId: 'bento-bookmarks-host', zIndex: 99000, inlineFade: false });
   ensure({ hostId: 'bento-settings-palette-host', zIndex: 99997 });
   const [bookmarks, settings] = made.map((host) => host.style.cssText);
-  assert.doesNotMatch(bookmarks, /transition/, 'the stylesheet owns the fade (modal in, modal-dismiss out)');
+  assert.doesNotMatch(bookmarks, /transition/, 'the stylesheet gives it no transition');
   assert.match(settings, /transition: opacity var\(--muxui-semantic-motion-modal-transition\)/);
   assert.match(MOUNT, /hostId: 'bento-bookmarks-host',\s*zIndex: 99000,\s*inlineFade: false,/);
 });
@@ -3675,7 +3955,7 @@ test('a prompt in any panel of the split view refuses the view, one in a backgro
 });
 
 test('an open that waited for its document is cancelled at the reveal if a dialog is showing then', () => {
-  const world = makeWorld();
+  const world = makeWorld({ bookmarksEnabled: true });
   const sidebar = world.registry.get('bento-shell-frame');
   world.setNativeFocus(sidebar);
   world.showBookmarksView();
@@ -3734,7 +4014,7 @@ test('selecting a tab that already shows a prompt closes the view at once, with 
 });
 
 test('selecting a tab that shows a prompt cancels a view that still waits for its document', () => {
-  const world = makeWorld();
+  const world = makeWorld({ bookmarksEnabled: true });
   world.showBookmarksView();
   assert.equal(world.overlays.hasPendingOpen('bookmarks'), true);
 
@@ -4166,7 +4446,7 @@ test('turning the Bookmarks manager off closes an open view like any close, and 
   assert.equal(hasBookmarksAttr(world), true);
 
   world.applyChromeBookmarksEnabled(false);
-  assert.equal(hasBookmarksAttr(world), false, 'the chrome comes back under the fade-out');
+  assert.equal(hasBookmarksAttr(world), false, 'the chrome comes back at once');
   assert.equal(world.bookmarksHides().length, 1, 'the document drops an open editor or search');
   assert.equal(sidebar.focusCount, 1, 'the focus returns to where it was');
   assert.equal(world.host('bookmarks').style.opacity, '0');
@@ -4179,7 +4459,7 @@ test('turning the Bookmarks manager off closes an open view like any close, and 
 });
 
 test('turning the Bookmarks manager off cancels an open that still waits for its document', () => {
-  const world = makeWorld();
+  const world = makeWorld({ bookmarksEnabled: true });
   world.showBookmarksView();
   assert.equal(world.overlays.hasPendingOpen('bookmarks'), true);
 
@@ -4308,11 +4588,6 @@ test('the stylesheet never hides, fades or transforms the toolbox, the nav bar o
   assert.deepEqual(bookmarksViewRuleProblems(css), []);
   // The strip keeps only the button box: every other nav-bar child is hidden, that one is not.
   assert.match(css, /#nav-bar > :not\(\.titlebar-buttonbox-container\)/);
-  // The top-bar slide and fade is on the controls, a sibling of the button box.
-  assert.match(
-    css,
-    /:root\[bento-bookmarks-view\] #nav-bar-customization-target > \* \{\s*translate:[^;]+;\s*opacity: 0;/,
-  );
 });
 
 test('the guard fails a rule that would move or fade the toolbox, the nav bar or the button box', () => {
@@ -5001,11 +5276,14 @@ test('Esc goes to the top-most shown overlay by stacking, for every overlay', ()
   assert.equal(menuOverConfirm.pressEscape('bento-menu-frame'), false);
   assert.equal(menuOverConfirm.isWorkspaceLayerShown('confirm'), true);
 
-  // The command palette (99999) opened over a confirmation (99998) closes first.
+  // The command palette (99999) opened over a confirmation (99998) closes first. Its document
+  // handles the Esc while its frame has focus, and the confirmation under it does not take it.
   const paletteOverConfirm = warmWorld();
   paletteOverConfirm.showConfirm(RID);
   paletteOverConfirm.showPalette();
-  assert.equal(paletteOverConfirm.pressEscape('bento-palette-frame'), true);
+  assert.equal(paletteOverConfirm.pressEscape('bento-palette-frame'), false);
+  assert.equal(paletteOverConfirm.isWorkspaceLayerShown('confirm'), true);
+  paletteOverConfirm.titleChanged('bento-palette-frame', 'BENTO_CLOSE_PALETTE_1');
   assert.equal(paletteOverConfirm.host('palette').style.opacity, '0');
   assert.equal(paletteOverConfirm.isWorkspaceLayerShown('confirm'), true);
   assert.equal(paletteOverConfirm.pressEscape(), true);

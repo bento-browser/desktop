@@ -66,7 +66,7 @@ html[data-bento-collapsed='true'] .muxui-text.bento-workspace-switcher__trigger-
  * unlayered, so keep this unlayered too; otherwise .muxui-text--body-sm keeps
  * its 1.5 line-height and the glyphs sit high next to the avatar. */
 .muxui-text.bento-workspace-switcher__trigger-name {
-  color: var(--color-90);
+  color: var(--muxui-semantic-color-color-90);
   line-height: 1;
   /* Descenders reach below the line-height 1 box the name's ellipsis clip would cut at. */
   padding-block-end: var(--bento-text-descender-room);
@@ -89,10 +89,10 @@ html[data-bento-collapsed='true'] .muxui-text.bento-workspace-switcher__trigger-
   justify-content: flex-start;
   /* The expanded fill, also drawn by the collapse choreography
      (sidebar/railTransition.css), which fades it out. */
-  --bento-workspace-switcher-fill: color-mix(in srgb, var(--color-60) 8%, transparent);
+  --bento-workspace-switcher-fill: color-mix(in srgb, var(--muxui-semantic-color-color-60) 8%, transparent);
   background-color: var(--bento-workspace-switcher-fill);
-  border-color: color-mix(in srgb, var(--color-60) 16%, transparent);
-  color: var(--color-90);
+  border-color: color-mix(in srgb, var(--muxui-semantic-color-color-60) 16%, transparent);
+  color: var(--muxui-semantic-color-color-90);
   transition:
     background-color var(--muxui-semantic-motion-state-transition),
     border-color var(--muxui-semantic-motion-state-transition),
@@ -101,16 +101,16 @@ html[data-bento-collapsed='true'] .muxui-text.bento-workspace-switcher__trigger-
 
 .muxui-button.bento-workspace-switcher__trigger:hover:not([data-muxui-state-disabled], [data-muxui-state-pending]),
 .muxui-button.bento-workspace-switcher__trigger[data-muxui-state-hovered]:not([data-muxui-state-disabled], [data-muxui-state-pending]) {
-  background-color: color-mix(in srgb, var(--color-60) 12%, transparent);
-  border-color: color-mix(in srgb, var(--color-60) 22%, transparent);
-  color: var(--color-90);
+  background-color: color-mix(in srgb, var(--muxui-semantic-color-color-60) 12%, transparent);
+  border-color: color-mix(in srgb, var(--muxui-semantic-color-color-60) 22%, transparent);
+  color: var(--muxui-semantic-color-color-90);
 }
 
 .muxui-button.bento-workspace-switcher__trigger:active:not([data-muxui-state-disabled], [data-muxui-state-pending]),
 .muxui-button.bento-workspace-switcher__trigger[data-muxui-state-pressed]:not([data-muxui-state-disabled], [data-muxui-state-pending]) {
-  background-color: color-mix(in srgb, var(--color-60) 16%, transparent);
-  border-color: color-mix(in srgb, var(--color-60) 28%, transparent);
-  color: var(--color-90);
+  background-color: color-mix(in srgb, var(--muxui-semantic-color-color-60) 16%, transparent);
+  border-color: color-mix(in srgb, var(--muxui-semantic-color-color-60) 28%, transparent);
+  color: var(--muxui-semantic-color-color-90);
 }
 
 html[data-bento-collapsed='true'] .muxui-button.bento-workspace-switcher__trigger {
@@ -224,7 +224,7 @@ html[data-bento-collapsed='true']
      screaming. Color the text + icon directly; the AlertDialog handles the
      actual confirmation friction. */
   .bento-workspace-switcher__delete-item {
-    color: var(--red-60);
+    color: var(--muxui-reference-color-red-60);
   }
   .bento-workspace-switcher__delete-item .muxui-text {
     color: inherit;
@@ -259,8 +259,8 @@ html[data-bento-collapsed='true']
 
 .bento-workspace-switcher__audio-particles .bento-icon.bento-workspace-switcher__audio-particle {
   position: absolute;
-  inset-inline-end: calc(-1 * var(--space-3xs));
-  inset-block-start: var(--space-4xs);
+  inset-inline-end: calc(-1 * var(--muxui-reference-dimension-space-3xs));
+  inset-block-start: var(--muxui-reference-dimension-space-4xs);
   width: var(--bento-icon-size-xs);
   height: var(--bento-icon-size-xs);
   color: var(--muxui-semantic-color-color-70);
@@ -270,18 +270,18 @@ html[data-bento-collapsed='true']
     var(--muxui-semantic-motion-constant-easing) forwards;
 }
 .bento-workspace-switcher__audio-particle--1 {
-  --bento-workspace-switcher-audio-x: calc(-1 * var(--space-2xs));
-  --bento-workspace-switcher-audio-y: calc(-1 * var(--space-s));
+  --bento-workspace-switcher-audio-x: calc(-1 * var(--muxui-reference-dimension-space-2xs));
+  --bento-workspace-switcher-audio-y: calc(-1 * var(--muxui-reference-dimension-space-s));
   --bento-workspace-switcher-audio-rotation: -12deg;
 }
 .bento-workspace-switcher__audio-particle--2 {
-  --bento-workspace-switcher-audio-x: var(--space-2xs);
-  --bento-workspace-switcher-audio-y: calc(-1 * var(--space-m));
+  --bento-workspace-switcher-audio-x: var(--muxui-reference-dimension-space-2xs);
+  --bento-workspace-switcher-audio-y: calc(-1 * var(--muxui-reference-dimension-space-m));
   --bento-workspace-switcher-audio-rotation: 10deg;
 }
 .bento-workspace-switcher__audio-particle--3 {
-  --bento-workspace-switcher-audio-x: var(--space-s);
-  --bento-workspace-switcher-audio-y: calc(-1 * var(--space-xs));
+  --bento-workspace-switcher-audio-x: var(--muxui-reference-dimension-space-s);
+  --bento-workspace-switcher-audio-y: calc(-1 * var(--muxui-reference-dimension-space-xs));
   --bento-workspace-switcher-audio-rotation: 16deg;
 }
 .bento-workspace-switcher__audio-particles--menu
@@ -301,9 +301,9 @@ html[data-bento-collapsed='true']
  *
  * react-aria anchors the popover at trigger-left (placement="bottom
  * start"), and the trigger sits inside .bento-shell-app__header which
- * has `padding-inline: var(--space-s)`. So popover-left = sidebar-left
+ * has `padding-inline: var(--muxui-reference-dimension-space-s)`. So popover-left = sidebar-left
  *   + space-s. To make the right margin match, cap the width at
- * `100vw - 2 * --space-s`: popover-right = sidebar-right - space-s.
+ * `100vw - 2 * space-s`: popover-right = sidebar-right - space-s.
  * Symmetric.
  *
  * Targets the popup (not the popover wrapper, which is unstyled). Mux UI's
@@ -313,7 +313,7 @@ html[data-bento-collapsed='true']
  * down to 200px). */
 .bento-workspace-switcher__popover.muxui-menu__popup {
   min-width: 0;
-  max-width: calc(100vw - 2 * var(--space-s));
+  max-width: calc(100vw - 2 * var(--muxui-reference-dimension-space-s));
 }
 .bento-workspace-switcher__popover .muxui-menu__item {
   min-width: 0;

@@ -84,6 +84,15 @@ describe('tab appearance preferences', () => {
     expect(rowTag(markup)).not.toContain('data-tab-state');
   });
 
+  it('shows a sleeping tab its own favicon in the discarded style, with no state icon', () => {
+    state.tab = { ...state.tab!, pageError: undefined, favIconUrl: favicon, discarded: true };
+    const markup = render();
+    expect(markup).toContain(`src="${favicon}"`);
+    expect(stateIcon(markup)).toBeUndefined();
+    expect(rowTag(markup)).toContain('bento-tab-row--discarded');
+    expect(rowTag(markup)).not.toContain('data-tab-state');
+  });
+
   it('keeps the favicon of a website that declares a Firefox error icon', () => {
     state.tab = { ...state.tab!, pageError: undefined, favIconUrl: blockedIcon };
     const markup = render();
@@ -95,7 +104,7 @@ describe('tab appearance preferences', () => {
   it('shows the state icon from the real tab fields, tinting only failure states', () => {
     const cases = [
       [{ favIconUrl: undefined }, 'default', false],
-      [{ discarded: true }, 'sleeping', false],
+      [{ discarded: true, favIconUrl: undefined }, 'default', false],
       [{ pageError: 'crashed' }, 'crashed', true],
       [{ pageError: 'crashed', loading: true }, 'crashed', true],
       [{ url: 'about:preferences#privacy', favIconUrl: favicon }, 'internal-settings', true],

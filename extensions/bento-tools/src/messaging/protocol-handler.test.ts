@@ -2054,9 +2054,9 @@ describe('protocol handler workspace updates', () => {
       } as unknown as HandlerContext['workspaces'],
     });
 
-    handle({ type: 'workspace/update', id: 'ws-1', changes: { themeId: 'teal' } }, ctx);
+    handle({ type: 'workspace/update', id: 'ws-1', changes: { themeId: 'monochrome-teal' } }, ctx);
 
-    expect(ctx.workspaces.update).toHaveBeenCalledWith('ws-1', { themeId: 'teal' });
+    expect(ctx.workspaces.update).toHaveBeenCalledWith('ws-1', { themeId: 'monochrome-teal' });
     expect(ctx.emitPanelsSync).toHaveBeenCalledWith('ws-1');
   });
 

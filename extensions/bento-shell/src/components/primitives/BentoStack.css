@@ -16,31 +16,31 @@
   }
 
   .bento-stack[data-bento-gap='4xs'] {
-    gap: var(--space-4xs);
+    gap: var(--muxui-reference-dimension-space-4xs);
   }
 
   .bento-stack[data-bento-gap='3xs'] {
-    gap: var(--space-3xs);
+    gap: var(--muxui-reference-dimension-space-3xs);
   }
 
   .bento-stack[data-bento-gap='2xs'] {
-    gap: var(--space-2xs);
+    gap: var(--muxui-reference-dimension-space-2xs);
   }
 
   .bento-stack[data-bento-gap='xs'] {
-    gap: var(--space-xs);
+    gap: var(--muxui-reference-dimension-space-xs);
   }
 
   .bento-stack[data-bento-gap='s'] {
-    gap: var(--space-s);
+    gap: var(--muxui-reference-dimension-space-s);
   }
 
   .bento-stack[data-bento-gap='m'] {
-    gap: var(--space-m);
+    gap: var(--muxui-reference-dimension-space-m);
   }
 
   .bento-stack[data-bento-gap='l'] {
-    gap: var(--space-l);
+    gap: var(--muxui-reference-dimension-space-l);
   }
 
   .bento-stack[data-bento-align='center'] {

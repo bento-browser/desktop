@@ -36,7 +36,6 @@ const safePaths = [
   'extensions/bento-tools/src/background.ts',
   '.size-baseline.json',
   '.size-limit.json',
-  '.legacy-alias-cap.json',
   '.github/workflows/codeql.yml',
 ];
 

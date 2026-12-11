@@ -21,13 +21,13 @@ export interface AddressRow extends CommandPaletteCommand {
   subtitle: string;
   group:
     | 'Clipboard'
-    | 'Saved Panels'
-    | 'Top Sites'
-    | 'Recently Closed'
-    | 'Recent History'
-    | 'Open Tabs'
-    | 'Open Panels'
-    | 'History & Bookmarks'
+    | 'Saved panels'
+    | 'Top sites'
+    | 'Recently closed'
+    | 'Recent history'
+    | 'Open tabs'
+    | 'Open panels'
+    | 'History & bookmarks'
     | 'Search';
   sessionId?: string;
   timestamp?: number;
@@ -70,12 +70,12 @@ export function resultToRow(result: AddrResult): AddressRow {
     subtitle: resultSubtitle(result),
     group:
       result.kind === 'recentlyClosed'
-        ? 'Recently Closed'
+        ? 'Recently closed'
         : result.kind === 'recentHistory'
-          ? 'Recent History'
+          ? 'Recent history'
           : result.kind === 'topSite'
-            ? 'Top Sites'
-            : 'History & Bookmarks',
+            ? 'Top sites'
+            : 'History & bookmarks',
     sessionId: result.kind === 'recentlyClosed' ? result.sessionId : undefined,
     timestamp:
       result.kind === 'recentlyClosed'
@@ -126,7 +126,7 @@ export function buildSavedPanelRows({
     kind: 'savedPanel',
     title: item.title.trim().length > 0 ? item.title : item.url,
     subtitle: 'Open saved panel',
-    group: 'Saved Panels',
+    group: 'Saved panels',
     keywords: [item.title, item.url, 'saved panel'],
     url: item.url,
     favIconUrl: item.favIconUrl,

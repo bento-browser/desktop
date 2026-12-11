@@ -14,6 +14,7 @@ import { useWorkspacesStore } from '../../state/workspaces';
 import { useSettingsStore } from '../../state/settings';
 import { useTabsStore } from '../../state/tabs';
 import { useUiStore } from '../../state/ui';
+import { seedDuplicates } from '../../state/__fixtures__/duplicates';
 
 const noop = () => {};
 const defaultTabListProps = {
@@ -345,7 +346,7 @@ export const DragReorder = () => {
       <SidebarFrame>
         <TabList {...defaultTabListProps} onReorder={onReorder} />
       </SidebarFrame>
-      <div style={{ fontFamily: 'monospace', fontSize: 12, color: 'var(--neutral-70)' }}>
+      <div style={{ fontFamily: 'monospace', fontSize: 12, color: 'var(--muxui-semantic-color-neutral-70)' }}>
         <div style={{ marginBottom: 8 }}>
           Drag rows to reorder, pin at the top, or drop onto Research. Recent dispatches:
         </div>
@@ -363,9 +364,9 @@ export const CrossWorkspaceSearch = () => {
     seedDefaultWorkspaces();
     useWorkspacesStore.getState().applySnapshot(
       [
-        { id: 'w-personal', name: 'Personal', icon: 'P', createdAt: 1 },
-        { id: 'w-work', name: 'Work', icon: 'W', themeId: 'teal', createdAt: 2 },
-        { id: 'w-side', name: 'Side project', icon: 'S', themeId: 'terracotta', createdAt: 3 },
+        { id: 'w-personal', name: 'Personal', createdAt: 1 },
+        { id: 'w-work', name: 'Work', themeId: 'monochrome-teal', createdAt: 2 },
+        { id: 'w-side', name: 'Side project', themeId: 'monochrome-terracotta', createdAt: 3 },
       ],
       'w-personal',
       {},
@@ -409,9 +410,9 @@ export const SearchResultDomains = () => {
     seedDefaultWorkspaces();
     useWorkspacesStore.getState().applySnapshot(
       [
-        { id: 'w-personal', name: 'Personal', icon: 'P', createdAt: 1 },
-        { id: 'w-work', name: 'Work', icon: 'W', themeId: 'teal', createdAt: 2 },
-        { id: 'w-side', name: 'Side project', icon: 'S', themeId: 'terracotta', createdAt: 3 },
+        { id: 'w-personal', name: 'Personal', createdAt: 1 },
+        { id: 'w-work', name: 'Work', themeId: 'monochrome-teal', createdAt: 2 },
+        { id: 'w-side', name: 'Side project', themeId: 'monochrome-terracotta', createdAt: 3 },
       ],
       'w-personal',
       {},
@@ -469,3 +470,34 @@ export const SearchResultDomains = () => {
 };
 
 SearchResultDomains.storyName = 'Search result domains';
+
+// A space with duplicate tabs: the quiet line after the last row opens the duplicates view.
+export const WithDuplicates = () => {
+  useEffect(() => {
+    seedSidebarSettings();
+    seedDuplicates('default', { open: false });
+  }, []);
+  return (
+    <SidebarFrame>
+      <TabList {...defaultTabListProps} />
+    </SidebarFrame>
+  );
+};
+
+WithDuplicates.storyName = 'With duplicates';
+
+// The duplicates view in the list's place, as the quiet line, the tab menu or the palette open it.
+export const DuplicatesViewOpen = () => {
+  // Seeded before the list mounts: a change of space closes the view.
+  useState(() => {
+    seedSidebarSettings();
+    seedDuplicates('default', { open: true });
+  });
+  return (
+    <SidebarFrame>
+      <TabList {...defaultTabListProps} />
+    </SidebarFrame>
+  );
+};
+
+DuplicatesViewOpen.storyName = 'Duplicates view open';

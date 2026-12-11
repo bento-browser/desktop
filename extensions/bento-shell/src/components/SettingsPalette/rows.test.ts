@@ -92,10 +92,7 @@ describe('control rows', () => {
   });
 
   it('puts the Bookmarks manager switch under Workspaces with its description, in a regular window only', () => {
-    const off = controlRows({
-      ...REGULAR_MODEL,
-      settings: { ...FIXTURE_SETTINGS, bookmarksEnabled: false },
-    });
+    const off = controlRows(REGULAR_MODEL);
     expect(find(off, 'setting:bookmarksEnabled')).toMatchObject({
       group: 'Workspaces',
       label: 'Bookmarks manager',
@@ -104,10 +101,11 @@ describe('control rows', () => {
       description: TOGGLE_DESCRIPTIONS.bookmarksEnabled,
       intent: { type: 'toggle', key: 'bookmarksEnabled' },
     });
-    expect(find(controlRows(REGULAR_MODEL), 'setting:bookmarksEnabled')).toMatchObject({
-      value: 'On',
-      switchOn: true,
+    const on = controlRows({
+      ...REGULAR_MODEL,
+      settings: { ...FIXTURE_SETTINGS, bookmarksEnabled: true },
     });
+    expect(find(on, 'setting:bookmarksEnabled')).toMatchObject({ value: 'On', switchOn: true });
     // The switch is a named state, and the description stays a description.
     expect(rowAriaLabel(find(off, 'setting:bookmarksEnabled'))).toBe('Bookmarks manager, Off');
     // The view is never available in a private window, so the switch is not offered there.
@@ -409,7 +407,7 @@ describe('advanced privacy and shortcuts', () => {
 });
 
 describe('backups', () => {
-  it('offers export, import and merge, then the stored backups with a legacy marker', () => {
+  it('offers export, import and merge, then the stored backups', () => {
     const rows = rowsForStage({ kind: 'backups' }, REGULAR_MODEL);
     expect(labels(rows).slice(0, 3)).toEqual([
       'Export Bento data',
@@ -422,11 +420,8 @@ describe('backups', () => {
       intent: { type: 'link', target: 'mergePalette' },
     });
     const stored = rows.filter((row) => row.id.startsWith('stored:'));
-    expect(stored.filter((row) => !row.info)).toHaveLength(FIXTURE_BACKUP.backups.length);
-    const warning = stored.filter((row) => row.tone === 'warning');
-    expect(warning).toHaveLength(1);
-    expect(warning[0]!.label).toBe(
-      'This backup predates private-data filtering. Its privacy safety is unknown.',
+    expect(stored.map((row) => row.id)).toEqual(
+      FIXTURE_BACKUP.backups.map((backup) => `stored:${backup.id}`),
     );
   });
 

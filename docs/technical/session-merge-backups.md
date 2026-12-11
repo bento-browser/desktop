@@ -227,7 +227,8 @@ source folders start closed in Bento. Folder assignment uses
 registry. If no member can persist the folder marker, the empty imported folder
 is deleted. Do not focus an imported tab or activate an imported workspace at
 the end of the merge: either action wakes at least one imported site and defeats
-the bulk-import sleeping guarantee.
+the bulk-import sleeping guarantee. Imported tabs get the source browser's stored
+icons after the loop ([Imported tab icons](#imported-tab-icons)).
 Confirmed restart-persistence regression fix, 2026-06-24: if workspaces created
 by manual Chrome/Firefox/Zen merge survive a dev relaunch but their imported
 tabs disappear and each workspace contains only a new tab, the merge executor is
@@ -312,25 +313,24 @@ Zen import path.
 Backup export/import uses schema v2 in
 `extensions/bento-tools/src/backup/BackupStore.ts`,
 `ImportExecutor.ts`, and the shared `extensions/_shared/export-schema.ts`
-validator re-exported by both shell and tools. Manual imports are limited to
+validator re-exported by both shell and tools. Only schema v2 is read: a file or
+stored backup with any other `schemaVersion` is refused. Manual imports are limited to
 10 MB before `FileReader` allocation. The shared validator caps collection and
-string sizes, validates the complete panel-layout tree and references, permits
+string sizes, requires a `panelKey` on every panel and a `panelLayout` on every
+workspace, validates the complete panel-layout tree and references, permits
 only supported navigation URL schemes, and rejects unknown or out-of-range
-settings. A key Bento retired is neither: `dropRetiredSettings` in `export-schema.ts`
-(`RETIRED_SETTING_KEYS`, today `defaultWorkspaceName` and `commandPaletteEnabled`) removes it from a backup's
-`settings` before validation (the caller's object is not changed) and from a profile's stored
-overrides when `SettingsStore` loads, so older backups and profiles still load and the rest
-of their settings apply. `SettingsStore` also rejects invalid stored or runtime settings
+settings, so a backup that still carries a setting Bento no longer has is refused.
+`SettingsStore` also rejects invalid stored or runtime settings
 patches so import validation cannot be bypassed through another action path.
 Every imported normal, panel, and fallback tab is created explicitly in the
 Settings caller's window. Snapshot collection filters
 incognito tabs before building normal-tab, panel-layout, and pinned-panel
-records. New automatic backups are tagged `private-filtered-v1`; untagged or
-unrecognized version-one entries are surfaced as `legacy-unknown`.
+records.
 A workspace export must include the
 same panel state that `PanelStore` persists for restart:
 
-- `panels[]` with durable `panelKey`, URL, and root panel `widthPx`;
+- `panels[]` with durable `panelKey`, URL (or `empty: true` for an empty panel,
+  see below), and root panel `widthPx`;
 - `panelLayout` with panel keys instead of tab ids, preserving root order,
   vertical groups, horizontal split groups, chooser nodes, and clamped ratios;
 - `mainWidthPx` for the workspace-scoped main content slot width;
@@ -344,6 +344,55 @@ new workspace. Do not export or import runtime tab ids; they are not durable
 across profiles or sessions. Do not treat `panelLayout` alone as the complete
 layout snapshot; workspace-level main width and strip scroll are separate
 `PanelStore` state and must travel with the backup payload.
+
+`collectSnapshot` ends with `toPortableSnapshot`
+(`extensions/bento-tools/src/backup/portableSnapshot.ts`), so every export and
+auto-backup passes `validateExportSchema` (`extensions/_shared/export-schema.ts`,
+whose limits the normalizer imports) and a restore can open it:
+
+- An empty panel (bento-shell's `moz-extension://<uuid>/dist/panel-newtab.html`,
+  whose origin differs per profile, or `about:newtab`) is written as
+  `{ panelKey, empty: true }` with no URL. Import creates its tab with no URL,
+  as a new panel does, and chrome shows Bento's new-tab page in it. The marker
+  is a field of its own, so no page URL, including one whose path looks like
+  the new-tab page, is ever read as an empty panel.
+- A tab, panel, pin or saved panel on any other URL the validator refuses
+  (`view-source:`, `data:`, an add-on page) is dropped; a dropped panel leaves
+  `panelLayout` through `removePersistedPanel`, as a closed panel does, and its
+  pin goes with it unless the pin's own URL can be opened.
+- A chooser whose owner panel was dropped is given to the first panel of its
+  top, as a read of the layout (`fromPersistenceRootNode`) does
+  (`withChooserOwners`). `removePersistedPanel` hands the chooser on itself when
+  the owner leaves the chooser's own top ([panel-state.md](panel-state.md#panel-state-pitfalls)).
+  Pitfall: builds before that fix left the chooser naming its owner after the
+  owner was moved or broken out into another root node, and stored automatic
+  backups keep such layouts. Removing that panel from its own root node does not
+  reach the chooser, and the validator refuses a chooser owner that is not a
+  kept panel, so without this step the whole backup fails to restore.
+- Over-limit counts are cut, keeping the first entries in order: 256
+  workspaces, 5,000 tabs per workspace and 20,000 in all (taken workspace by
+  workspace), 512 panels per workspace (a panel past the limit leaves the
+  layout like a dropped one), 512 pins per workspace and 10,000 saved panels.
+- Pins are renumbered from 0 per workspace in their current order (import adds
+  them in array order and does not read `order`).
+- Tab titles, custom titles and saved-panel titles are clipped to the
+  validator's 4,096 characters, workspace names to 1,024 and workspace ids
+  to 256. A theme id or icon longer than 256 characters is dropped, since a
+  cut one names nothing.
+- Panel, pin and main widths are clamped to 1 to 10,000 px, the strip scroll
+  to 0 to 1,000,000 px and `createdAt` to 0 or more; a non-finite width or
+  scroll is dropped.
+- Settings overrides are kept one key at a time when the validator accepts
+  that key and value, so a setting another build does not know is left out.
+
+A stored backup restore runs `toPortableSnapshot` again before
+`validateExportSchema`, because auto-backups written before it existed can hold
+those values and the restore path now validates stored backups; whatever the
+normalizer cannot read is refused with `schema_invalid`. Imported files are not
+normalized: a file is validated as it is. Regression check: back up a workspace
+with an empty panel and a pinned `view-source:` panel, restore it, and confirm
+the empty panel shows Bento's new-tab page and the other panels keep their
+layout.
 
 The Settings palette's Backup and data stage owns export, validation/import,
 restore, and delete affordances. Import files are capped at 10 MiB, and
@@ -378,6 +427,103 @@ browser before the import can repopulate it. If a replacement export contains an
 empty workspace with no imported tabs or panels, create an `about:blank` tab in
 that imported workspace before removing old tabs so Firefox never observes an
 empty window.
+
+## Imported tab icons
+
+A discarded tab shows the default icon until it loads, so the merge gives each
+imported tab the icon the source browser stored for its page, read from that
+browser's files. Nothing is fetched and no page loads.
+
+- Caller: `executeExternalMerge()` collects `{ tabId, url }` for every tab it
+  opened, with `url` the source tab's raw URL (the icon stores key pages by it,
+  not by `normalizeExternalUrl`), and after the creation loop, on the cancel path
+  too, starts one `browser.bentoExternalSessions.applyImportedFavicons(sourceId,
+  tabs)` call without awaiting it. Cancellation, `finalizing`, `complete` and the
+  protocol handler's in-flight guard never wait for the lookup. The call is made
+  inside a promise chain, so a missing method, a synchronous WebExtension argument
+  error or a rejection is logged. Icons can therefore appear just after the merge card
+  reports the result.
+- Session icons: the merge's own `readSnapshot(sourceId)` keeps the session's
+  URL-to-`image` map (at most 5000 entries) in `mergeSessionIcons`, keyed by
+  source and separate from the descriptor, so a `listCandidates` in between does
+  not lose it; `applyImportedFavicons` takes and drops the entry, and each merge
+  read clears the map first, so a merge that never gets that far (cancelled,
+  failed, no tabs) leaves at most one source's map behind. The picker's
+  listing reads with `{ forPreview: true }` (`loadExternalMergeSources`) and
+  collects nothing. The map is built after the snapshot parsed, outside the
+  `try` whose `catch` falls back to an older snapshot, so an icon failure never
+  changes which session is imported. The compact snapshot JSON leaves `image`
+  out.
+- Reader (`experiments/bento-external-sessions/api.js`, `withIconDatabase`): one
+  lookup per merge, which first removes `bento-import-icons*` temp folders left
+  by an earlier run that did not finish: ones older than 10 minutes that this
+  process is not using (a younger one may be another Bento instance's). The
+  store and whichever of its `-wal` and `-journal` exist must all be regular
+  files, at most 256 MB together; they are copied into a new temp folder, the
+  copy is opened read-write with `Sqlite.openConnection` (it is private, and only
+  SELECTs run on it), and the source is skipped unless `sqlite_master` lists every
+  queried name as a `table` whose SQL starts `CREATE TABLE` (a view or virtual
+  table could run any query). Pitfall: do not open the copy `readOnly`. A copied
+  hot `-journal` (Chrome mid-write) must be rolled back, and a read-only pager
+  fails with `SQLITE_READONLY_ROLLBACK` instead, so the merge would get no
+  Chromium icons. For a WAL database SQLite opens the copied `-wal`, or creates
+  `-wal` and `-shm` in the temp folder when there is none (`lockBtree`). Queries use chunked `IN (...)` lists of URLs, keep only blobs of 1 byte
+  to 32 KB in SQL (`length(...) BETWEEN 1 AND ?`), and stream rows through
+  `onRow` into a collector that holds one icon per key and reads a row's blob
+  only when its size beats the kept one. After 10 s the queries are interrupted
+  (`db.interrupt()`) and no further chunk starts (an interrupt that lands
+  between two statements would not stop the next); the connection is then closed and the folder removed in
+  `finally`. Any failure is logged and keeps what was found so far, so a Firefox
+  source still gets its session icons when `favicons.sqlite` is unreadable.
+- Sources: Chromium browsers read the profile's `Favicons`
+  (`icon_mapping.page_url` joined to `favicon_bitmaps.width, image_data`). Firefox
+  and Zen first use the session tab's own `image` when it is a base64
+  `data:image/` URI, then the profile's `favicons.sqlite` by page URL (with and
+  without its fragment), by the session's http(s) icon URL, and by the site's
+  root `/favicon.ico`. Among a key's bitmaps the largest at or under 32 px wins,
+  else the smallest larger one (Places records an SVG as 65535 px).
+- Validation: every icon is rebuilt as `data:<type>;base64,` from bytes sniffed as
+  PNG, JPEG, GIF, WebP, ICO or SVG (the sniffer mirrors bento-privacy's; SVG is
+  found by `<svg` in the first 2 KB, past any XML declaration, comment or
+  doctype), at most 32 KB. A session `data:` URI is decoded and re-sniffed, so
+  its declared type is ignored. The extension never passes an icon string to
+  chrome.
+- Setting: `setUnloadedTabIcon()` resolves the tab with `tabManager.get`, skips a
+  tab that has a `linkedPanel` (it loaded, or started to, and shows its page's
+  icon), calls `gBrowser.setIcon()` as SessionStore does for a pending tab (this
+  does not wake a lazy tab), and clears the tab's cached `image` with
+  `TabStateCache.update(permanentKey, { image: null })`.
+- Sidebar: `setIcon` fires `TabAttrModified`, which reaches `TabRegistry` through
+  `tabs.onUpdated` as `favIconUrl`; the shell draws it faded and grayscale like
+  any sleeping tab's icon.
+- Persistence: `tabs.create({ discarded })` leaves `image: ""` in SessionStore's
+  tab state cache, and `TabState.collect` saves a cached `image` in place of
+  `getIcon(tab)`. Without the cache clear the icon is gone after a restart, and
+  waking the tab sets the empty icon first.
+- Not covered: Safari is not a merge source, and the startup Firefox/Zen profile
+  import restores tabs through SessionStore (Firefox keeps its own `image`; the
+  profile-import conversion in `patches/core-ui/09` does not copy it).
+- Pitfall: experiment scripts run in the shared ext-*.js sandbox, created with
+  `wantGlobalProperties: ["ChromeUtils"]` only. `TextDecoder` and `btoa` exist
+  there only after bento-privacy's `Cu.importGlobalProperties` has run (load
+  order), nothing imports `atob`, and there are no timers (the reader takes
+  them from `Timer.sys.mjs`); Node, where the tests run, has all of them. The
+  reader decodes base64 and sniffs SVG by hand, and the test hides `atob` and
+  `TextDecoder`.
+- Failure: a missing, oversized, non-regular, locked, unreadable, slow or
+  differently shaped store, or bytes that are not an allowed image, mean no icon
+  for those tabs, never a failed merge.
+- Manual verification: the "Imported Tab Icons" entry in
+  [firefox-core-touchpoints.md](../firefox-core-touchpoints.md#imported-tab-icons-bento-external-sessions-experiment),
+  and for Chromium a tab whose URL has a `#fragment`: Chromium's lookup matches
+  `icon_mapping.page_url` exactly (no fragment-stripped retry, unlike Firefox),
+  so check whether such a tab gets its icon; unknown whether Chrome stores those
+  pages with or without the fragment.
+- Tests: `src/externalMerge/importedFavicons.test.ts` runs the real `api.js`
+  against a fake store (size choice, rejected bytes, session icons kept across a
+  rescan and after a store failure, a view skipped, the deadline);
+  `ExternalMergeExecutor.test.ts` covers the single call that the merge does not
+  wait for.
 
 ## Sidebar progress card
 

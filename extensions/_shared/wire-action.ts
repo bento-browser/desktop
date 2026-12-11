@@ -21,11 +21,13 @@ import {
   isValidBentoSettingsPatch,
 } from './export-schema';
 import {
-  BOOKMARK_COLORS,
   BOOKMARK_LIMITS,
+  BOOKMARKS_LIST_COLUMNS,
+  isLatin1Keyword,
   type Action,
   type BentoSettings,
-  type BookmarkItemInput,
+  type BookmarksSort,
+  type DuplicateCloseGroup,
   type PanelLayoutMoveTarget,
   type Workspace,
 } from './protocol';
@@ -38,8 +40,8 @@ type Guards<T> = { [K in keyof T]-?: Guard<T[K]> };
 const MAX_TAB_IDS = 20_000;
 const MAX_ID_LIST = 5_000;
 const MAX_QUERY_LENGTH = MAX_TITLE_LENGTH;
-// Saved panels share the bookmark favicon cap.
-// Kept literal: scripts/bento-privacy-security.test.mjs reads it. Equals BOOKMARK_LIMITS.favIconUrl.
+// The cap on a saved panel's favicon URL.
+// Kept literal: scripts/bento-privacy-security.test.mjs reads it.
 const MAX_FAVICON_URL_LENGTH = 262_144;
 const MAX_PIXELS = 100_000;
 const MAX_SCROLL_PIXELS = 10_000_000;
@@ -91,8 +93,12 @@ function shape<T>(fields: Guards<T>): Guard<T> {
     guards.every(([key, guard]) => guard(v[key]));
 }
 
-function hasScheme(value: string, schemes: ReadonlySet<string>): boolean {
-  if (value.length > MAX_URL_LENGTH) return false;
+function hasScheme(
+  value: string,
+  schemes: ReadonlySet<string>,
+  maxLength = MAX_URL_LENGTH,
+): boolean {
+  if (value.length > maxLength) return false;
   try {
     return schemes.has(new URL(value).protocol);
   } catch {
@@ -109,49 +115,85 @@ const navUrl =
 const favIconUrl: Guard<string> = (v): v is string =>
   typeof v === 'string' && v.length <= MAX_FAVICON_URL_LENGTH && (v === '' || FAVICON_URL.test(v));
 
-/** A bookmark link target: the schemes backups accept (no view-source: or moz-extension:). */
-const bookmarkUrl: Guard<string> = (v): v is string =>
-  typeof v === 'string' && hasScheme(v, ALLOWED_URL_SCHEMES);
-const bookmarkColor = oneOf(...BOOKMARK_COLORS);
-// One cap per stored field: create and update use the same guard, so an item tools stored can
-// always be sent back by undo.
-const bookmarkName = text(BOOKMARK_LIMITS.name);
-const linkTitle = text(BOOKMARK_LIMITS.linkTitle);
-const bookmarkText = text(BOOKMARK_LIMITS.text);
-/** A client-chosen id (`crypto.randomUUID()`): lowercase RFC 9562 UUID, versions 1 to 8. */
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const uuid: Guard<string> = (v): v is string => typeof v === 'string' && UUID.test(v);
-
-const BOOKMARK_ITEM_INPUTS: {
-  [K in BookmarkItemInput['kind']]: Guard<BookmarkItemInput>;
-} = {
-  link: shape<Extract<BookmarkItemInput, { kind: 'link' }>>({
-    kind: oneOf('link'),
-    url: bookmarkUrl,
-    title: linkTitle,
-    favIconUrl: optional(favIconUrl),
-  }),
-  note: shape<Extract<BookmarkItemInput, { kind: 'note' }>>({
-    kind: oneOf('note'),
-    text: bookmarkText,
-  }),
-  todo: shape<Extract<BookmarkItemInput, { kind: 'todo' }>>({
-    kind: oneOf('todo'),
-    text: bookmarkText,
-    done: optional(bool),
-  }),
+/** The URL of a bookmark Bento creates or edits: any address Places itself takes (one that parses
+ * as a URL), bookmarklets and `place:` queries included. Opening is limited separately, by tools. */
+const bookmarkUrl: Guard<string> = (v): v is string => {
+  if (typeof v !== 'string' || !v || v.length > BOOKMARK_LIMITS.url) return false;
+  try {
+    new URL(v);
+    return true;
+  } catch {
+    return false;
+  }
 };
-
-const bookmarkItemInput: Guard<BookmarkItemInput> = (v): v is BookmarkItemInput =>
-  isRecord(v) &&
-  typeof v.kind === 'string' &&
-  Object.hasOwn(BOOKMARK_ITEM_INPUTS, v.kind) &&
-  BOOKMARK_ITEM_INPUTS[v.kind as BookmarkItemInput['kind']](v);
+/** The URL of a bookmark Firefox already has, for the actions that only read or tag it. */
+const existingUrl = text(BOOKMARK_LIMITS.url, false);
+const bookmarkTitle = text(BOOKMARK_LIMITS.title);
+/** A Places GUID: 12 characters of base64url. A request id has the same form. */
+const GUID = /^[A-Za-z0-9_-]{12}$/;
+const guid: Guard<string> = (v): v is string => typeof v === 'string' && GUID.test(v);
+const guids = (max: number) => list(guid, max);
+/** A tag as stored: trimmed, 1 to 100 characters, no comma (Firefox splits tag lists on commas). */
+const tag: Guard<string> = (v): v is string =>
+  typeof v === 'string' &&
+  v.length > 0 &&
+  v.length <= BOOKMARK_LIMITS.tag &&
+  v === v.trim() &&
+  !v.includes(',');
+const tags = list(tag, BOOKMARK_LIMITS.tags);
+/** A keyword as stored: trimmed and lowercased, 1 to `max` characters. */
+const keywordOf =
+  (max: number): Guard<string> =>
+  (v): v is string =>
+    typeof v === 'string' && v.length > 0 && v.length <= max && v === v.trim().toLowerCase();
+/** A new keyword: also Latin-1 only (`isLatin1Keyword`). */
+const keyword: Guard<string> = (v): v is string =>
+  keywordOf(BOOKMARK_LIMITS.keyword)(v) && isLatin1Keyword(v);
+const placesNodeType = oneOf('bookmark', 'folder', 'separator');
+const openWhere = oneOf('panel', 'tab', 'window', 'privateWindow');
+const sortKey = oneOf(
+  'manual',
+  'title',
+  'tags',
+  'url',
+  'visitDate',
+  'visitCount',
+  'dateAdded',
+  'lastModified',
+);
+const bookmarksSort = shape<BookmarksSort>({
+  key: sortKey,
+  direction: oneOf('ascending', 'descending'),
+});
+/** The file name of one of Firefox's automatic backups; never a path. The experiment looks it up
+ * among the backups it lists. */
+const backupName: Guard<string> = (v): v is string =>
+  typeof v === 'string' && /^[\w.=+-]{1,255}$/.test(v) && !v.startsWith('.');
+const isTrue: Guard<true> = (v): v is true => v === true;
+/** A restore replaces every bookmark, so the sender must say the user agreed. */
+const confirmed = isTrue;
+/** Actions that name a folder or a list of bookmarks, never both or neither. */
+const FOLDER_OR_GUIDS = new Set(['bookmarks/openAll', 'bookmarks/prepareOpen']);
+/** The token the experiment gave a picked restore file. */
+const restoreFileToken: Guard<string> = (v): v is string =>
+  typeof v === 'string' && /^file-\d{1,15}$/.test(v);
 
 const ids = list(nat, MAX_TAB_IDS);
 const idStrings = list(id, MAX_ID_LIST);
-const clientIds = list(uuid, MAX_TAB_IDS);
 const bypassCache = optional(bool);
+/** A client-chosen id (`crypto.randomUUID()`): lowercase RFC 9562 UUID, versions 1 to 8. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const uuid: Guard<string> = (v): v is string => typeof v === 'string' && UUID.test(v);
+/** A reviewed duplicates close: any tab URL (about: and file: included), and no more tab ids in
+ * all than one tab list holds. */
+const duplicateCloseGroup = shape<DuplicateCloseGroup>({
+  url: text(MAX_URL_LENGTH, false),
+  close: ids,
+  keep: ids,
+});
+const duplicateCloseGroups: Guard<DuplicateCloseGroup[]> = (v): v is DuplicateCloseGroup[] =>
+  list(duplicateCloseGroup, MAX_TAB_IDS)(v) &&
+  v.reduce((total, group) => total + group.close.length + group.keep.length, 0) <= MAX_TAB_IDS;
 const widthPx = bounded(MAX_PIXELS);
 const pinKey = { workspaceId: id, tabId: int };
 const pinned = shape<{ workspaceId: string; tabId: number }>(pinKey);
@@ -194,6 +236,7 @@ const ACTION_FIELDS: { [T in ActionType]: Guards<Omit<ActionOf<T>, 'type'>> } = 
   'tabs/requestSnapshot': {},
   'tabFolders/requestSnapshot': {},
   'tab/activate': { id: nat },
+  'tab/goToCopy': { sourceId: nat, copyId: nat },
   'tab/close': { id: nat },
   'tabs/close': { ids },
   'tabs/reload': { ids, bypassCache },
@@ -211,6 +254,8 @@ const ACTION_FIELDS: { [T in ActionType]: Guards<Omit<ActionOf<T>, 'type'>> } = 
   'tabs/moveToNewWorkspace': { ids, name: optional(name) },
   'tab/openUrl': { url: navUrl(), active: optional(bool), focusExisting: optional(bool) },
   'tab/reopenClosed': {},
+  'tabs/closeDuplicates': { operationId: uuid, workspaceId: id, groups: duplicateCloseGroups },
+  'tabs/undoCloseDuplicates': { operationId: uuid },
   'tab/create': { active: optional(bool), index: optional(nat) },
   'tab/reload': { id: nat, bypassCache },
   'tab/unload': { id: nat },
@@ -277,47 +322,78 @@ const ACTION_FIELDS: { [T in ActionType]: Guards<Omit<ActionOf<T>, 'type'>> } = 
   'savedPanels/save': { url: navUrl(), title, favIconUrl: optional(favIconUrl) },
   'savedPanels/requestSnapshot': {},
   'bookmarks/requestSnapshot': {},
-  'bookmarks/space/create': { id: optional(uuid), name: bookmarkName },
-  'bookmarks/space/update': {
-    id,
-    name: optional(bookmarkName),
-    color: optional(bookmarkColor),
-  },
-  'bookmarks/space/delete': { id },
-  'bookmarks/space/select': { id },
-  'bookmarks/group/create': { id: optional(uuid), spaceId: id, name: bookmarkName },
-  'bookmarks/group/update': {
-    id,
-    name: optional(bookmarkName),
-    color: optional(bookmarkColor),
-  },
-  'bookmarks/group/delete': { id },
-  'bookmarks/group/move': { id, spaceId: id, beforeId: nullable(id) },
-  'bookmarks/item/create': {
-    id: optional(uuid),
-    groupId: id,
-    beforeId: nullable(id),
-    item: bookmarkItemInput,
-  },
-  'bookmarks/item/update': {
-    id,
-    title: optional(linkTitle),
+  'bookmarks/create': {
+    requestId: optional(guid),
+    parentGuid: guid,
+    index: optional(nat),
+    nodeType: placesNodeType,
+    title: optional(bookmarkTitle),
     url: optional(bookmarkUrl),
-    text: optional(bookmarkText),
-    done: optional(bool),
+    tags: optional(tags),
+    keyword: optional(keyword),
   },
-  'bookmarks/item/delete': { id },
-  'bookmarks/item/move': { id, groupId: id, beforeId: nullable(id) },
-  'bookmarks/item/open': { id, where: oneOf('panel', 'tab') },
-  'bookmarks/tabs/save': {
-    spaceId: id,
-    groupId: nullable(id),
-    tabIds: ids,
-    beforeId: optional(nullable(id)),
-    ids: optional(clientIds),
+  'bookmarks/update': { guid, title: optional(bookmarkTitle), url: optional(bookmarkUrl) },
+  'bookmarks/move': {
+    guids: guids(BOOKMARK_LIMITS.guids),
+    parentGuid: guid,
+    index: nullable(nat),
   },
-  'bookmarks/import/firefox': {},
-  'bookmarks/import/dismiss': {},
+  'bookmarks/remove': { guids: guids(BOOKMARK_LIMITS.guids), requestId: optional(guid) },
+  'bookmarks/setTags': { url: existingUrl, tags },
+  'bookmarks/tag': { urls: list(existingUrl, BOOKMARK_LIMITS.guids), tags },
+  'bookmarks/untag': { urls: list(existingUrl, BOOKMARK_LIMITS.guids), tags },
+  'bookmarks/renameTag': { from: tag, to: tag },
+  'bookmarks/setKeyword': {
+    url: existingUrl,
+    keyword: nullable(keyword),
+    previous: optional(keywordOf(BOOKMARK_LIMITS.existingKeyword)),
+  },
+  'bookmarks/sortByName': { parentGuid: guid },
+  'bookmarks/undo': { requestId: optional(guid) },
+  'bookmarks/redo': {},
+  'bookmarks/setDefaultFolder': { guid },
+  'bookmarks/setViewMode': { mode: oneOf('grid', 'list') },
+  'bookmarks/setListColumns': {
+    columns: list(oneOf(...BOOKMARKS_LIST_COLUMNS), BOOKMARKS_LIST_COLUMNS.length),
+  },
+  'bookmarks/setSort': { sort: bookmarksSort },
+  'bookmarks/open': { guid, where: openWhere, background: optional(isTrue) },
+  // Exactly one of parentGuid and guids; parseWireAction checks that.
+  'bookmarks/openAll': {
+    parentGuid: optional(guid),
+    guids: optional(guids(BOOKMARK_LIMITS.openAll)),
+    where: openWhere,
+    confirmed: optional(isTrue),
+  },
+  'bookmarks/prepareOpen': {
+    requestId: guid,
+    parentGuid: optional(guid),
+    guids: optional(guids(BOOKMARK_LIMITS.openAll)),
+  },
+  'bookmarks/saveTabs': {
+    parentGuid: guid,
+    index: nullable(nat),
+    tabIds: list(nat, BOOKMARK_LIMITS.saveTabs),
+    requestId: optional(guid),
+  },
+  'bookmarks/favicons/request': { urls: list(existingUrl, BOOKMARK_LIMITS.favicons) },
+  'bookmarks/copy': { guids: guids(BOOKMARK_LIMITS.guids) },
+  'bookmarks/cut': { guids: guids(BOOKMARK_LIMITS.guids) },
+  'bookmarks/paste': { parentGuid: guid, index: nullable(nat), requestId: optional(guid) },
+  'bookmarks/clipboard/refresh': {},
+  'bookmarks/exportHtml': { requestId: guid },
+  'bookmarks/importHtml': { requestId: guid },
+  'bookmarks/backup': { requestId: guid },
+  'bookmarks/chooseRestoreFile': { requestId: guid },
+  // Exactly one of backup and file; parseWireAction checks that.
+  'bookmarks/restoreBackup': {
+    requestId: guid,
+    confirmed,
+    backup: optional(backupName),
+    file: optional(restoreFileToken),
+  },
+  'bookmarks/listBackups': { requestId: guid },
+  'bookmarks/importFromBrowser': {},
   'externalMerge/requestSources': { requestId: id },
   'externalMerge/merge': {
     sourceId: id,
@@ -344,6 +420,18 @@ export function parseWireAction(message: unknown): ParsedWireAction | null {
   const type = action.type;
   if (typeof type !== 'string' || !Object.hasOwn(ACTION_FIELDS, type)) return null;
   const fields: Record<string, Guard<unknown>> = ACTION_FIELDS[type as ActionType];
+  if (
+    FOLDER_OR_GUIDS.has(type) &&
+    (action.parentGuid === undefined) === (action.guids === undefined)
+  ) {
+    return null;
+  }
+  if (
+    type === 'bookmarks/restoreBackup' &&
+    (action.backup === undefined) === (action.file === undefined)
+  ) {
+    return null;
+  }
   const exact =
     Object.keys(action).every((key) => key === 'type' || Object.hasOwn(fields, key)) &&
     Object.entries(fields).every(([key, guard]) => guard(action[key]));

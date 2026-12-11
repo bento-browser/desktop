@@ -14,8 +14,9 @@ assumptions.
 The nested renderer that used to build those containers is gone: there is no
 `currentSubdivisions` mirror, no `data-bento-subdivided`, `data-bento-subpanel`
 or `data-bento-subdivision-*` attribute, and no `.bento-subdivision-bottom`
-container. Persisted subdivision-shaped data still loads through the tools-side
-migration in `Persistence.ts` and `PanelLayout.ts`. Names that survive and are
+container. Persisted and exported panels are read only as the flat layout tree
+(`bento.panels` version 5, backup schema v2); the older subdivision-shaped data is
+not read. Names that survive and are
 live: `createSubdivisionChooser` and the `.bento-subdivision-chooser` classes
 (flat-layout choosers reuse them), and the `.bento-subdivision-vsplitter` and
 `.bento-subdivision-hsplitter` classes (flat-layout splitters carry them next to
@@ -98,7 +99,7 @@ Top-level panel resizing:
   the visible Bento window. Keep the selected-browser `docShellIsActive`
   false/true repaint poke after the resize gesture settles; running it during
   macOS live resize made no-panel resizing visibly rougher.
-- Working solution: keep the flat-layout computed gap at `var(--space-2xs)`.
+- Working solution: keep the flat-layout computed gap at `var(--muxui-reference-dimension-space-2xs)`.
   Do not let `.bento-flat-panel-layout` compute `gap: 0`, because geometry reads
   that value and panels will visually touch. The add-panel trailer also needs an
   explicit width plus a `getTrailerLayoutWidth` measurement fallback so the

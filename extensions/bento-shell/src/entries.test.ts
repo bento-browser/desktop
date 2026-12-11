@@ -45,6 +45,7 @@ const STORE_FAMILY = new Map<string, ToolsFamily>(
     addressBar: 'addrbar',
     panelFocus: 'panelFocus',
     externalMerge: 'externalMerge',
+    duplicatesView: 'duplicates',
   } satisfies Record<string, ToolsFamily>).map(([name, family]) => [
     join(SRC, 'state', `${name}.ts`),
     family,

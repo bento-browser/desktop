@@ -1,7 +1,13 @@
-// Where a dragged row or column lands, computed from measured boxes. Pure: the drag hook reads
-// the boxes from the DOM and draws the insertion line from the result.
+// Where a dragged node lands, computed from measured boxes. Pure: the drag hook reads the boxes
+// from the DOM and draws the insertion line from the result.
+//
+// Slots are Places' own: the position in the folder as it is before the move, counted from the
+// first child. `bookmarks/move` takes that slot and Places allows for the dragged nodes leaving
+// first, so a drop below the node's own place needs no correction here.
 
-import type { BookmarkGroup, BookmarkItem } from '@shared/protocol';
+import { BOOKMARK_LIMITS, type PlacesNode, type PlacesNodeType } from '@shared/protocol';
+
+import type { ViewLayout } from './types';
 
 export interface Box {
   left: number;
@@ -15,113 +21,137 @@ export interface Point {
   y: number;
 }
 
-export interface ColumnBox {
-  groupId: string;
-  /** The column's item list, which the pointer has to be over to drop into it. */
+/** A shown node: its position in the displayed order and its box. */
+export interface NodeBox {
+  guid: string;
+  index: number;
+  kind: PlacesNodeType;
   box: Box;
-  items: Array<{ id: string; box: Box }>;
 }
 
-/** Where an item or tab would be inserted: into `groupId` before the item `beforeId` (the end when
- * null). `line` is the insertion line, a horizontal rule across the column. */
-export interface ItemDrop {
-  groupId: string;
-  beforeId: string | null;
-  line: { left: number; right: number; y: number };
-}
+/** An insertion line: vertical between tiles of a grid, horizontal elsewhere. */
+export type DropLine =
+  | { orientation: 'vertical'; x: number; top: number; bottom: number }
+  | { orientation: 'horizontal'; y: number; left: number; right: number };
 
-export interface GroupDrop {
-  beforeId: string | null;
-  /** The insertion line, a vertical rule between columns. */
-  line: { x: number; top: number; bottom: number };
-}
+export type ContentDrop =
+  | { kind: 'into'; guid: string }
+  | { kind: 'slot'; slot: number; line: DropLine };
 
 export const contains = (box: Box, point: Point): boolean =>
   point.x >= box.left && point.x < box.right && point.y >= box.top && point.y < box.bottom;
 
-/** The column the pointer is over, else the one nearest in x when it is over the board's empty
- * space (past the last column), so dropping beside a column still lands in it. */
-function columnAt<T extends { box: Box }>(columns: readonly T[], x: number): T | null {
-  let nearest: T | null = null;
-  let distance = Infinity;
-  for (const column of columns) {
-    const d =
-      x < column.box.left ? column.box.left - x : x >= column.box.right ? x - column.box.right : 0;
-    if (d < distance) {
-      distance = d;
-      nearest = column;
+const distance = (box: Box, { x, y }: Point): number => {
+  const dx = x < box.left ? box.left - x : x > box.right ? x - box.right : 0;
+  const dy = y < box.top ? box.top - y : y > box.bottom ? y - box.bottom : 0;
+  return dx * dx + dy * dy;
+};
+
+/** The box the pointer is over, else the nearest one (a drop in a gap or past the last row). */
+function nearest(boxes: readonly NodeBox[], point: Point): NodeBox | null {
+  let best: NodeBox | null = null;
+  let bestDistance = Infinity;
+  for (const entry of boxes) {
+    const d = contains(entry.box, point) ? 0 : distance(entry.box, point);
+    if (d < bestDistance) {
+      best = entry;
+      bestDistance = d;
     }
   }
-  return nearest;
+  return best;
 }
 
-/** The slot an item or tab dropped at `point` takes: before the first remaining item whose middle
- * is below the pointer. `draggedId` (an item already in a column) is not counted. */
-export function itemDrop(
-  columns: readonly ColumnBox[],
+/** The middle of a folder, where a drop goes into it rather than beside it. */
+const INTO_BAND = 0.25;
+
+/**
+ * What a drop at `point` does among the shown nodes: onto the middle of a folder it goes into it;
+ * anywhere else it takes a slot before or after the nearest node (by its left or right half in a
+ * grid, its top or bottom half in a list and for separators). Null when nothing is shown.
+ */
+export function contentDrop(
+  boxes: readonly NodeBox[],
   point: Point,
-  draggedId: string | null,
-): ItemDrop | null {
-  const column = columnAt(columns, point.x);
-  if (!column) return null;
-  const items = column.items.filter((item) => item.id !== draggedId);
-  const slot = items.findIndex((item) => point.y < (item.box.top + item.box.bottom) / 2);
-  const before = slot === -1 ? null : items[slot]!;
-  const last = items[items.length - 1];
-  const y = before ? before.box.top : last ? last.box.bottom : column.box.top;
-  return {
-    groupId: column.groupId,
-    beforeId: before?.id ?? null,
-    line: { left: column.box.left, right: column.box.right, y },
-  };
+  layout: ViewLayout,
+): ContentDrop | null {
+  const target = nearest(boxes, point);
+  if (!target) return null;
+  const { box } = target;
+  const sideways = layout === 'grid' && target.kind !== 'separator';
+  const start = sideways ? box.left : box.top;
+  const size = sideways ? box.right - box.left : box.bottom - box.top;
+  const along = (sideways ? point.x : point.y) - start;
+
+  const inside = contains(box, point);
+  if (target.kind === 'folder' && inside && along > size * INTO_BAND && along < size * (1 - INTO_BAND)) {
+    return { kind: 'into', guid: target.guid };
+  }
+  const after = along > size / 2;
+  const slot = target.index + (after ? 1 : 0);
+  const line: DropLine = sideways
+    ? { orientation: 'vertical', x: after ? box.right : box.left, top: box.top, bottom: box.bottom }
+    : { orientation: 'horizontal', y: after ? box.bottom : box.top, left: box.left, right: box.right };
+  return { kind: 'slot', slot, line };
 }
 
-/** The slot a column dragged to `point` takes among the other columns, by their middles in x. */
-export function groupDrop(
-  columns: ReadonlyArray<{ groupId: string; box: Box }>,
-  point: Point,
-  draggedId: string,
-): GroupDrop | null {
-  const others = columns.filter((column) => column.groupId !== draggedId);
-  if (others.length === 0) return null;
-  const slot = others.findIndex((column) => point.x < (column.box.left + column.box.right) / 2);
-  const before = slot === -1 ? null : others[slot]!;
-  const last = others[others.length - 1]!;
-  const edge = before ?? last;
-  return {
-    beforeId: before?.groupId ?? null,
-    line: {
-      x: before ? before.box.left : last.box.right,
-      top: edge.box.top,
-      bottom: edge.box.bottom,
-    },
-  };
-}
+/** The `index` of `bookmarks/move` and `bookmarks/saveTabs` for a slot: null appends. */
+export const indexForSlot = (slot: number, total: number): number | null =>
+  slot >= total ? null : slot;
 
-/** True when moving `id` into `groupId` before `beforeId` would leave the order as it is. */
-export function isItemMoveNoop(
-  items: readonly BookmarkItem[],
-  id: string,
-  groupId: string,
-  beforeId: string | null,
+/**
+ * True when moving `moving` to `slot` of `siblings` (the folder's children before the move)
+ * leaves the order as it is: the moved nodes are already together at that place, in that order.
+ */
+export function isMoveNoop(
+  siblings: readonly Pick<PlacesNode, 'guid'>[],
+  moving: readonly string[],
+  slot: number,
 ): boolean {
-  const siblings = items.filter((item) => item.groupId === groupId);
-  const index = siblings.findIndex((item) => item.id === id);
-  if (index === -1) return false;
-  if (beforeId === id) return true;
-  const next = siblings[index + 1]?.id ?? null;
-  return next === beforeId;
+  const order = siblings.map((node) => node.guid);
+  if (!moving.every((guid) => order.includes(guid))) return false;
+  const gone = new Set(moving);
+  const rest = order.filter((guid) => !gone.has(guid));
+  const at = order.slice(0, slot).filter((guid) => !gone.has(guid)).length;
+  const result = [...rest.slice(0, at), ...moving, ...rest.slice(at)];
+  return result.every((guid, i) => guid === order[i]);
 }
 
-/** True when moving the group `id` before `beforeId` among the space's groups changes nothing. */
-export function isGroupMoveNoop(
-  groups: readonly BookmarkGroup[],
-  id: string,
-  beforeId: string | null,
-): boolean {
-  const index = groups.findIndex((group) => group.id === id);
-  if (index === -1) return false;
-  if (beforeId === id) return true;
-  const next = groups[index + 1]?.id ?? null;
-  return next === beforeId;
+/** One `bookmarks/move` of a drop: its GUIDs, and the slot in the folder as it is right before
+ * this move (null appends). */
+export interface DropMove {
+  guids: string[];
+  index: number | null;
+}
+
+/**
+ * The `bookmarks/move` actions that drop `moving` at `slot` (null appends) of a folder whose
+ * children are `order`, in the order to send them, each with at most `size` GUIDs. Within the cap
+ * it is the one move. Above it the runs go last run first: the last lands before the first child
+ * that stays at or after the slot (or at the end), and each earlier run before the first node of
+ * the run sent just before it. Each index is that node's place in the folder as the moves sent
+ * before it left it, so the nodes land in `moving` order, from this folder or another.
+ */
+export function dropMoves(
+  order: readonly string[],
+  moving: readonly string[],
+  slot: number | null,
+  size: number = BOOKMARK_LIMITS.guids,
+): DropMove[] {
+  if (moving.length <= size) return [{ guids: [...moving], index: slot }];
+  const runs: string[][] = [];
+  for (let from = 0; from < moving.length; from += size) runs.push(moving.slice(from, from + size));
+  const going = new Set(moving);
+  let anchor = order.slice(slot ?? order.length).find((guid) => !going.has(guid)) ?? null;
+  // The folder's children as each move finds them.
+  let current = [...order];
+  const moves: DropMove[] = [];
+  for (const run of runs.reverse()) {
+    moves.push({ guids: run, index: anchor === null ? null : current.indexOf(anchor) });
+    const leaving = new Set(run);
+    const rest = current.filter((guid) => !leaving.has(guid));
+    const at = anchor === null ? rest.length : rest.indexOf(anchor);
+    current = [...rest.slice(0, at), ...run, ...rest.slice(at)];
+    anchor = run[0] ?? null;
+  }
+  return moves;
 }

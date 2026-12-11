@@ -46,7 +46,7 @@
   // in bento-tokens.css) so the band starts level with the main panels from the first paint.
   var chromeRem = new URLSearchParams(location.hash.slice(1)).get('bentoChromeRem');
   if (chromeRem && /^[0-9]{1,2}(\.[0-9]{1,3})?$/.test(chromeRem) && Number(chromeRem) > 0) {
-    // 16 is the shell's root contract (1rem = 16px, --font-size-root).
+    // 16 is the shell's root contract (1rem = 16px).
     document.documentElement.style.setProperty(
       '--bento-chrome-rem-scale',
       String(Number(chromeRem) / 16),

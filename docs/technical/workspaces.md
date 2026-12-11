@@ -8,17 +8,21 @@ Each workspace has an `id`, `name`, optional `themeId`, optional `icon`, and
 
 The store tracks two active-workspace concepts:
 
-- `#lastGlobalActiveId`: persisted fallback for legacy or not-yet-window-scoped
-  callers.
+- `#fallbackActiveId`: the current single-window fallback, persisted in
+  `bento.workspaces`. It answers callers without a window id (boot
+  orchestration, tools-internal dispatches, a shell document outside Bento's
+  chrome) and seeds a window that has no per-window entry yet.
 - `#activeIdByWindow`: per-window active workspace map, persisted via
   `browser.sessions.setWindowValue`.
 
-`workspace/activate` is scoped to the requesting window when the shell dispatch
-has a `__windowId`. In the single-window case, the activation also refreshes
-`#lastGlobalActiveId` so `pnpm run dev` relaunches can fall back to the
-workspace that was visible when the browser quit, even if Firefox does not
-restore that window's SessionStore value. When more than one window is tracked,
-per-window activation does not change the global fallback. Bento currently
+Every shell document in Bento's chrome reads its window id synchronously from
+the `#bentoWindowId` frame hash, so its dispatches carry `__windowId` unless the
+mount script's window lookup failed.
+`workspace/activate` is scoped to that window. In the single-window case, the
+activation also refreshes `#fallbackActiveId` so `pnpm run dev` relaunches can
+fall back to the workspace that was visible when the browser quit, even if
+Firefox does not restore that window's SessionStore value. When more than one
+window is tracked, per-window activation does not change the fallback. Bento currently
 enforces one workspace per window. If another window already owns a workspace,
 activation returns `conflict` and the handler focuses the owning window instead
 of rendering the same workspace in two windows. `activateWorkspaceInWindow`
@@ -34,7 +38,7 @@ the switcher and the palette's shortcut hints use.
 Shell-side workspace state is mirrored in
 `extensions/bento-shell/src/state/workspaces.ts`. Use
 `selectActiveIdForWindow` or `useActiveWorkspaceIdForWindow`; do not assume the
-global fallback is the active workspace for every window.
+fallback is the active workspace for every window.
 Single-workspace editing uses the edit-workspace layer of `workspace-layers.html`; all-workspace management
 uses `workspace-palette.html`, opened from the workspace switcher through the
 `useWorkspacePalette` title sentinel. Both surfaces use
@@ -48,8 +52,8 @@ collections and renders compact interactive Mux UI `Card.Button` options with
 the component's standard selected state. Each option exposes the package
 description in a `Tooltip` on hover/focus. Standard ids use `standard-*`;
 monochromatic ids use
-`monochrome-*`, which keeps both Terracotta variants distinct. Legacy unprefixed
-workspace ids resolve to the matching monochromatic theme. Theme selection
+`monochrome-*`, which keeps both Terracotta variants distinct. Any other id,
+including the unprefixed monochromatic names, shows the Default theme. Theme selection
 writes stable `Workspace.themeId` values:
 The edit-workspace layer keeps the choice in draft state until Save dispatches
 `workspace/update`, while `workspace-palette.html` dispatches
@@ -77,16 +81,21 @@ button still writes `changes.icon`: the edit-workspace layer keeps the value in
 draft state until Save dispatches `workspace/update`, while
 `workspace-palette.html` dispatches `workspace/update` immediately for the
 edited row. The shared `Workspace.icon` schema remains an optional string stored
-in `bento.workspaces`.
-Existing non-emoji strings are not migrated or rejected: the picker trigger
-displays them as legacy custom icons, the overlaid clear button can clear them,
-and the picker can replace them with an emoji. The emoji search field uses
+in `bento.workspaces`, and it holds only emoji: the picker writes only emoji, and
+`WorkspaceStore` passes every icon it takes in (stored workspaces, an imported
+Zen set, `create`, `update`) through `emojiIcon` (`workspaces/icon.ts`). It
+keeps the trimmed value only when it is exactly one grapheme (`Intl.Segmenter`)
+and that grapheme is an emoji: flags, keycaps, ZWJ sequences and skin tones
+count, and a text-default symbol such as the copyright or trade mark sign
+counts only with U+FE0F. Any other value, such as an icon file path or text with
+an emoji in it, is dropped, so the workspace shows its initial. The picker trigger shows the stored emoji in the emoji square, and the
+overlaid clear button or a new pick replaces it. The emoji search field uses
 `slot={null}`, and the popover contains Escape so the first Escape closes only
 the icon picker before a second Escape can close the workspace editor dialog.
-Workspace avatars that render emoji icons set `data-bento-emoji-icon="true"` in
+Workspace avatars that have an icon set `data-bento-emoji-icon="true"` in
 the sidebar trigger and workspace switcher menu, then override the themed avatar
-background to persistent white in both color modes. Initials and legacy custom
-strings keep the workspace theme background. The sidebar workspace switcher
+background to persistent white in both color modes. Initials keep the workspace
+theme background. The sidebar workspace switcher
 trigger keeps Mux UI's neutral button shape but overrides that variant's
 background, border, and text colors with `--color-*` tokens so the control
 follows the active workspace brand instead of the neutral palette. The trigger
@@ -103,7 +112,7 @@ same varied upward paths as panel navigator particles; an audio-off update stops
 new emissions while existing notes complete their fade-out (each note removes
 itself through `afterMotion` on its animation end, with a timer fallback sized from
 the computed animation, so a note never outlives a changed duration). Menu particles use
-`--neutral-30` so they contrast with the menu surface.
+`--muxui-semantic-color-neutral-30` so they contrast with the menu surface.
 
 The workspace editor is a chrome-mounted `Dialog` frame that reads
 `useWorkspacesStore`, dispatches `workspace/update`, `workspace/activate`,
@@ -267,7 +276,7 @@ folder, reorder, and collapsed-peek changes still produce a new layout key and
 retain the folder-anchor suppression path above.
 The active/current sidebar tab row is styled in
 `extensions/bento-shell/src/components/TabRow/TabRow.css` with Mux UI
-`--color-60` and `--color-60-fg`, not neutral surface tokens, so the browser
+`--muxui-semantic-color-color-60` and its `-fg`, not neutral surface tokens, so the browser
 current tab remains visually distinct from hover and multi-selection states.
 The foreground override for active-row text and icons must stay unlayered
 because Mux UI text, button, and icon utility styles are also unlayered; keeping
@@ -323,39 +332,49 @@ rectangle is unchanged while the first visible tab changes. Repeat after
 opening Search, and confirm the fixed row is replaced by the focused search
 field and matching results without normal virtual rows remaining visible.
 
-Plain row hover in the virtualized list is one sliding highlight, not a
-per-row `:hover` background. `TabListPane` renders a single
-`.bento-tab-list__hover-highlight` (`aria-hidden`) as the first child of
-`.bento-tab-list__viewport`, so every row paints over it, and
-`useHoverHighlight.ts` (`useRowHoverHighlight`) positions it imperatively. Each
-row wrapper carries `data-row-start` (the same offset as its `translateY`),
-`data-row-indented` and `data-row-inert` (from `rowHighlightProps`). A delegated
-`mouseover` on the viewport finds the wrapper under the pointer and sets the
-highlight's inline `transform: translateY()` plus `data-indented` /
-`data-visible`; `mouseleave` removes `data-visible`. Hover changes touch refs
-and DOM attributes only, so neither `TabListPane` nor the rows re-render.
-`TabList.css` does the rest: the fill is `--bento-surface-hover`, the height and
-radius match a row, `data-indented` applies `--bento-tab-folder-indent`, and
-`html[data-bento-collapsed='true']` makes it the centered square of the
-collapsed rail. The slide (`transform`) and the opacity fade both run on the Mux
-`state` role (120 ms, `ease`), chosen over `reveal` (200 ms) and `interaction`
-(150 ms) from a side-by-side prototype, so the slide between rows is a stated
-exception to `state` being a colour and opacity role. The slide exists only
-under `[data-visible]`, so a fresh show appears in place and only fades in.
-Width and margin do not transition: they follow the rail and the folder indent
-at once. The action highlight stays on the `reveal` spring pair.
-`prefers-reduced-motion: reduce` keeps only the fade.
-Tab and folder rows no longer have a plain `:hover` background. Active rows are
-opaque and cover the highlight, and selected rows are translucent and composite
-over it.
+Tab and folder rows paint their own hover fill on `:hover`, and every part of a
+row's hover switches instantly, on enter and on leave, in the same frame: the
+fill, the hover actions and the title's mask. The fill is a `background-image`
+layer (`linear-gradient` of `--bento-surface-hover`) rather than a
+`background-color`, so it sits over a status tint or the selected accent instead
+of replacing it, and hover changes no property in the row's `transition` list.
+The tab row transitions only `opacity` and `transform` (its add and removal), so
+the active, selected and status fills and the title colour also switch instantly,
+in the same frame as the activation or selection change.
+The row box already carries the folder indent and is the centered square of the
+collapsed rail, so the fill needs no geometry of its own. There is no fill on the
+active row (opaque, unchanged on hover), on a drag source (its `:hover` may stay
+set during the drag; not verified in Gecko), on a folder drop target (its own `:hover` rule) or while
+`data-bento-rail-transition` is set (rows move to the rail on their own). The
+row's icon buttons (hover actions and the audio control) set `transition: none`,
+so Mux's `interaction` fade does not delay their own hover fill. No script is
+involved: hover is CSS `:hover` on the row.
+
+List rows stack flush, with no gap, so the pointer moves from one row's hover straight
+into the next and never crosses a strip that belongs to no row. The virtualizer's pitch
+is one row slot, `--bento-tab-row-slot-height` (`bento-tokens.css`): the row height plus
+`--bento-tab-row-padding-block` above and below, 0 today. `TabListPane` measures the
+slot with one live probe; each virtual row wrapper is one slot tall and the tab or folder
+row fills it, so its hover and active fill cover the whole slot. Setting
+`--bento-tab-row-padding-block` to `calc(var(--muxui-reference-dimension-space-4xs) / 2)` gives each row the former
+0.325rem between-rows gap back as padding, at the same pitch as before, with no script
+change; the rail squares stay `--bento-tab-row-height` and centre in the taller slot. The
+other spacing in the list (the scroller's start padding, New to Search, the search field
+and its result cards) is the sidebar section gap, `--bento-tab-list-section-gap` in
+`TabList.css`. Drag hit-testing reads the pointer against the viewport's rect (it carries
+the scroll offset and sits below the scroller's start padding): the drop slot is the
+nearest row boundary, the hovered row is `floor(y / slot)`, so the whole of a folder row
+is its drop target and inserting above a folder is the lower half of the row above it.
+The drop indicator sits on the boundary (`slot * pitch`), the pinned band is
+`count * pitch` tall, and the rail choreography's row index (`readRows` in
+`railLayout.ts`) divides by the row wrapper's height alone.
 
 The New and Search buttons of the action bar (`.bento-tab-list__new-actions`)
-get a second, separate highlight with the same fill, so the two never share an
-element and never cross the boundary between the bar and the list: leaving the
-bar fades its highlight out while the list highlight fades in on the row under
-the pointer. `useHoverHighlight.ts` holds one engine for both
-(`useRowHoverHighlight`, `useActionHoverHighlight`); each supplies a target
-selector and a `place` function. The action highlight is
+get a sliding highlight with the same fill, which never leaves the bar.
+`useHoverHighlight.ts` holds its engine (`useActionHoverHighlight`, a target
+selector and a `place` function): a delegated `mouseover` on the bar finds the
+button under the pointer and positions the highlight imperatively, so hover never
+re-renders `TabListPane`. The action highlight is
 `.bento-tab-list__action-highlight` (`aria-hidden`), the first child of the bar,
 painted behind the positioned buttons. Its geometry is CSS's, not a measured
 rect, because the Search trigger widens on hover and the New button shrinks with
@@ -387,7 +406,7 @@ of their own (the Mux button hover override in
 `--bento-surface-active` fill, which paints over the highlight.
 
 A tab row's hover actions (Convert to panel, Close tab) paint no background, so
-the highlight, a selected tint or the active fill shows through the button area
+the hover fill, a selected tint or the active fill shows through the button area
 and the button hover fills composite over it. `TabRow.css` hides the title under
 the buttons with a mask instead of a backstop: while the actions are visible
 (`.bento-tab-row:hover`, and the active row, where they are always shown) the
@@ -400,31 +419,22 @@ times `--bento-tab-row-action-size`; the three `--bento-tab-row-*` tokens are in
 size of an `IconButton size="sm"`, and the large and medium layout insets). The
 actions' `padding-left` uses the same inset token. Short titles that end before
 the buttons are unaffected. The mask is applied with the same selectors that set
-the actions' `opacity: 1`, and its `mask-image` transition is discrete with a
-delay (one `state` duration, written as `calc()` over the Mux token so the motion
-check sees no raw time; zero while the mask applies) so the title stays masked
-while the buttons fade out.
-
-The hook re-syncs in a layout effect after every `TabListPane` commit, using
-the tracked wrapper's current data attributes, so the highlight follows its row
-through reorders and sibling shifts and hides when that wrapper is gone (closed
-tab, folder collapse, virtualizer recycling) instead of sitting at a stale
-offset. Rows fading out (`removing`) set `data-row-inert`, which hides it early.
-A drag (`dragSourceId` or `dragFolderId`) hides it and drops the tracked row;
-search filtering unmounts it with the rows. The gap between rows keeps the
-previous row highlighted, because the `mouseover` target there is the viewport
-and is ignored.
+the actions' `opacity: 1`, and neither is transitioned: the actions and the mask
+switch together with `:hover`. The title transitions only `color` (the active
+change). Activating a row also shows its actions at once.
 
 Manual verification: use the TabList Ladle drag story (the only one that seeds
-the workspace and panel readiness gates). Hover pinned, folder, indented and
-regular rows, enter from outside the list, leave it, set
-`data-bento-collapsed` on `<html>`, scroll a long list with the pointer still,
-close the hovered tab, collapse the folder under a hovered child, and drag a
-row. For the action bar, hover New and Search and move between them (the
+the workspace and panel readiness gates). Sweep the pointer down pinned, folder,
+indented, selected, status-tinted and regular rows: each row's fill, actions and
+title truncation appear and clear in the frame the pointer enters and leaves it,
+with no trail. Set `data-bento-collapsed` on `<html>` (the fill is the centered
+square), scroll a long list with the pointer still, close the hovered tab, and
+drag a row (no fill on the source). For the action bar, hover New and Search and move between them (the
 highlight glides, and once settled equals each button's box, including the
 widened Search trigger), enter the bar directly over Search (the highlight
 starts on the square trigger and widens with it, not already wide), leave the
-bar, move from the bar into the first row (the two highlights cross-fade), open
+bar, move from the bar into the first row (the bar highlight fades out, the row
+fill appears at once), open
 Search (the highlight stays hidden), and toggle `data-bento-collapsed` on
 `<html>` with the pointer still over New. Real Bento (the shell in the sidebar frame) still needs a manual
 hover, scroll and pointer-exit pass.
@@ -691,7 +701,9 @@ whichever they are, and a tab the `TabRestoreQueue` has already started is no lo
 `pending`. Only the discard waits for `pinnedRestoreOnDemand`.
 
 An unloaded tab reports
-`discarded: true` (`TabSnapshot.discarded`), the row shows in the sleeping style,
+`discarded: true` (`TabSnapshot.discarded`), the row shows in the sleeping style
+(its favicon, or the default icon without one, at
+`--bento-tab-row-sleeping-favicon-opacity` and in grayscale, and a dimmed title),
 and `SleepPolicy` skips pinned and discarded tabs, so the idle sweep never puts a
 woken pinned tab back to sleep.
 
@@ -1240,7 +1252,8 @@ reaches chrome later), and the choreography persists nothing.
   footer, also 4, comes later in the document); the switcher's fill and ring fade out (the avatar
   has no rail square); the active row draws a cap the size of the rail square over a tail that
   retracts under it, clipped by the row; folder outlines and the pinned and folder band
-  cross-fade to the rail square; the hover and action highlights are hidden. The
+  cross-fade to the rail square; the action highlight is hidden and rows paint no hover
+  fill (their `:hover` rule excludes the phase). The
   `transition: none` rule on the switcher trigger and tab rows keeps their background
   transitions from animating the phase's own background changes, and the list scroller
   has `overflow-anchor: none` for the phase.
@@ -1468,7 +1481,7 @@ workspaces.
   reveals it, and at the settle the rail layout (text hidden) drops nothing that was still
   visible. The band's block fills the sidebar width and is wiped by the same edge. Its slot
   starts `--bento-panel-top-inset` below the frame's top, so the band is level with the main
-  panels, which start one gutter token (`--space-3xs`, rounded as the no-panels frame margin
+  panels, which start one gutter token (Mux `space-3xs`, rounded as the no-panels frame margin
   is) below the toolbar. The token is a rem length and chrome's rem (11px) is not the shell's
   (16px), so chrome stamps its root font size on a private window's sidebar frame URL
   (`#bentoChromeRem`, `chromeRemPx` in the mount script) and `boot.js` turns it into
@@ -1487,7 +1500,197 @@ workspaces.
   has no workspace or folder entries; the command palette has no "Switch to" or "New
   workspace" rows; a regular window next to it is unchanged.
 
+## Duplicate tabs
+
+A duplicate is another sidebar tab (a tab with a `workspaceId` that is not one of that
+workspace's panels) of the same workspace and window with exactly the same `url` string,
+query and fragment included. Tabs with no URL, `about:blank`, `about:newtab`, `about:home`
+and `about:privatebrowsing` never count, nor does Bento's empty-panel page
+(`moz-extension://<uuid>/dist/panel-newtab.html`, `isEmptyPanelUrl` in
+`extensions/_shared/panel-newtab.ts`), which a sidebar tab keeps when its empty panel is
+promoted or broken out. The rules are shared by both extensions in
+`extensions/_shared/tab-duplicates.ts`: `groupDuplicates` returns one group per address open
+twice or more, with `keep` and `close`; `pickSurvivors` keeps every pinned copy when there
+is one, otherwise one copy: the active tab, else a copy in a folder, else the highest
+`TabSnapshot.lastAccessed`, else the first in sidebar order. A caller's `keepIds` (the
+review's choices) replace the default survivor; pinned copies always stay.
+
+Source of truth: the tabs mirror (`state/tabs.ts`) and the panels mirror; nothing about
+duplicates is persisted. Tools stamps `lastAccessed` (Firefox's value at registration, then
+both tabs of an activation inside the existing `active` delta). The shell derives
+everything in `extensions/bento-shell/src/state/tabDuplicates.ts`:
+
+- `duplicateCopies`: how many sidebar copies of its workspace and window a tab's address has
+  (0 without a duplicate). `TabList` reads it once when a review request names a tab, to open
+  the view at that address. Tab rows show no copy count.
+- `duplicateCloseCount` / `useDuplicateCloseCount`: how many tabs closing one sidebar's
+  duplicates closes by default. It is the quiet line's N and the gate of the tab menu's Review duplicates; the palette applies the same rule to its
+  own tab list (`group.close.length > 0`). An address open only as pinned copies closes
+  nothing, so it shows no line and no entry.
+- `copiesInOtherSpaces`: per address, the tab to go to in each other workspace: a copy in
+  this window first (where `tab/activate` switches), then the copy `pickSurvivors` keeps.
+  The menu's Also open in and the view's All spaces rows use it. Tab rows show no other
+  workspaces.
+
+Renderer:
+
+- Tab rows carry no duplicate mark; the quiet line is the sidebar's only sign of duplicates.
+- `components/DuplicatesView/` holds the view (`DuplicatesView.tsx`, the pure model in
+  `reviewModel.ts`), the quiet line (`DuplicatesLine.tsx`, drawn by `TabListPane` one row slot
+  after the last row, inside the virtualizer's `paddingEnd`) and the notice
+  (`DuplicatesNotice.tsx`, a card in `SidebarCards`). View state is the transient store
+  `state/duplicatesView.ts` (open, scope, focus address, choices, the close awaiting its
+  answer, notice), per sidebar
+  document. `TabList` renders the view in the pane's place, expanded layout only, and
+  closes it when the sidebar goes to the rail or the window shows another workspace; the
+  workspace change also clears the notice, whose Undo would bring back another space's tabs.
+- The close button's N is `closeTally` in `reviewModel.ts`: the copies `closeGroups` sends,
+  through the shared `withinUndoLimit`, so it counts what tools will really close. When that
+  cap leaves copies open, a muted line above the button (`staysOpenLabel`) says how many and
+  why. The quiet line still counts every duplicate.
+- Back keeps the list's place: `TabList` passes the pane a `scrollMemory` ref that the pane
+  updates on scroll and on mount. A pane mounting for the same workspace starts at that
+  offset (`initialOffset` plus `scrollTop`) and skips the first active-row scroll.
+
+Bridge:
+
+- Queue: tools runs a window's `tabs/closeDuplicates` and `tabs/undoCloseDuplicates` one at a
+  time (`queueDuplicateWork` in `protocol-handler.ts`): a request starts only when the
+  previous one in that window has fully finished, bindings included, so two closes or a close
+  and an undo never overwrite each other's bindings or record.
+- Close: the view sends `tabs/closeDuplicates` with a fresh `operationId`, the reviewed
+  `workspaceId`, and per address (`closeGroups` in `reviewModel.ts`) the `url`, the `close` ids
+  and the `keep` ids. Tools (`closeDuplicateTabs`) plans against the registry with
+  `planDuplicateClose`: one registry read, then linear in the ids named. A copy closes only if
+  it still exists, is an unpinned sidebar tab of the sending window in that workspace with
+  exactly that URL and not closing, and a copy named in `keep` still has that URL in that
+  workspace, is not closing and is not itself named to close. When the selected tab is among
+  them, a kept copy (pinned first) is selected first. Tools writes the bindings, plans again
+  and marks every tab closing in that same synchronous pass, so the rows leave in one frame.
+- Removal (`removeDuplicates`): once the marks are written, every `tabs.remove` call, retries
+  included, is made in the same synchronous step as `decideDuplicateRemoval`, which reads the
+  registry once and keeps a copy only if it exists in the reviewed window with the reviewed
+  URL, is unpinned, unselected (or the copy the close moved the selection off), not a panel,
+  still marked closing, and a kept copy of its URL is in the reviewed window and workspace,
+  not closing and not being removed. The mark stands in for the workspace: marking drops the
+  tab's workspace from the registry, and the registry assigns none while the mark holds. A
+  refused copy gets its workspace and folder back (`restoreKeptTab`) after the call is made.
+  Firefox checks every id before closing any, so a rejected call closed nothing: tools waits,
+  decides again for the tabs still there and retries; a tab gone by then was closed by
+  something else and is not counted.
+- Undo limit and order (`canRecreateClosedDuplicate`, `withinUndoLimit` and
+  `NON_WEB_CLOSE_LIMIT`, in `@shared/tab-duplicates` so the view counts by the same rule):
+  undo can recreate
+  only web addresses (`http:`, `https:`), since `tabs.create` refuses `file:`, `data:`,
+  `chrome:`, privileged `about:` pages and other extensions' pages; every other closed copy
+  comes back only from Firefox's closed-tab entries, of which a window keeps 25
+  (`browser.sessionstore.max_tabs_undo`). The first plan therefore keeps at most
+  `NON_WEB_CLOSE_LIMIT` (25, Firefox's `sessions.MAX_SESSION_RESULTS`) of those copies, in plan
+  order; the rest are never bound
+  or marked, stay open and are not counted. Removal runs in two awaited phases, each through
+  `removeAndAttributeDuplicates`: the web copies first, then the others, so the others' entries
+  are the newest and none of them is pushed out by this close. One `tabs.remove` cannot order
+  them, because Firefox closes tabs with a `beforeunload` listener and the selected tab after
+  the rest.
+- Result: `tabs.remove` returns after Firefox answered every beforeunload prompt; it closes
+  prompted tabs after the others, and the selected tab last. A tab still alive was kept ("Stay
+  on page"): it gets its workspace and folder back and is not counted. `count` is the tabs
+  this close's own calls removed. Tools then stores the undo record (replacing the window's
+  previous one, whose bindings on reopened tabs it clears) and sends
+  `{ type: 'tabs/duplicatesClosed', operationId, windowId, count }` to the sending window's
+  audience. The sidebar (`applyCloseResult` in `state/duplicatesView.ts`) takes only the
+  answer to the close it is waiting for, shows "Closed N duplicate tabs" with N from it and
+  starts the card's time then; it shows nothing for zero. The event is the `duplicates`
+  tools family, which only the sidebar entry names, so other documents of the window drop it.
+  The review entry helpers live in `bridge/duplicatesReview.ts`, not in the store, so a
+  document that only asks for the view (the palette) does not load the store. Every queued close answers; the
+  window's removal stops the running one and its answer is never sent.
+- `tabs/duplicatesClosed` is in the shell background's `WORKSPACE_BOUND_EVENTS`, so an
+  unaddressed one never reaches a private window's documents.
+- Binding: before closing, tools writes the session value `bento.duplicateClose` =
+  `<operationId>:<tabId>` on each copy. Firefox keeps session values in the closed-tab entry
+  and gives them back to the tab it restores, so a restored tab names the closed tab it was,
+  whatever order Firefox closed or restores them in. The extension API cannot read the value
+  from a closed-tab entry, only from a live tab, so the close attributes entries itself, per
+  removal phase: it reads the window's closed-tab list before the phase's first `tabs.remove`
+  and after its last, and listens to `tabs.onRemoved` for the window in between. The new
+  entries with a closed URL are the phase's only when no other tab of the window closed
+  meanwhile; otherwise that phase contributes no entries, and Undo recreates its web copies
+  and cannot bring back the others. The record also keeps, per closed tab, its URL, title,
+  index, folder and whether it was unloaded, the reviewed workspace, the tab ids that existed
+  when the close started, and the tab that was selected when it started.
+- Undo: `tabs/undoCloseDuplicates` with that `operationId`, accepted once and only from the
+  window that closed. Tools first reads the binding of every tab that appeared since the close
+  (in any window): a closed tab the user reopened already (Cmd+Shift+T) is left as it is and
+  loses its binding. It then restores the record's entries Firefox still lists, in the reverse
+  of the closes (`newestClosedFirst`: highest `sessionId` first, which is SessionStore's
+  `closedId` counter), so each returns to its position, workspace and folder through the
+  Cmd+Shift+T path, and maps
+  each restored tab by its binding, which it clears. Every closed tab still missing (Firefox
+  keeps `browser.sessionstore.max_tabs_undo` closed tabs per window, 25 by default, so a
+  larger close loses its oldest entries, which are web copies) is recreated with `tabs.create`
+  in the window that now shows its workspace (else the window it closed in, at its index),
+  unloaded (`discarded: true`, with its title), in its workspace and folder when they still
+  exist. Only a web address is recreated (`canRecreateClosedDuplicate`, the same test the
+  close orders and caps by); another one still missing (its entries could not be attributed)
+  logs "a closed tab could not be reopened" and the rest go on. If the window is removed
+  meanwhile, the rest of the undo stops.
+- Selection after undo: Firefox selects each tab it restores. Before each restore tools notes
+  the tab the user is on, per workspace. Afterwards, if the window still shows the reviewed
+  workspace (read in the same step as the selection), the reopened copy of the tab that was
+  selected at the close is selected; otherwise the tab the user was last on in the workspace
+  the window shows now is selected again.
+- Unloaded again (`unloadRestoredSleepers`): Firefox loads each tab it restores, since it
+  selects it. Once the selection is final, each restored tab that was unloaded at the close is
+  unloaded again with `tabs.discard`, except the tab Firefox now shows as selected
+  (`tabs.query` in the window). Recreated tabs open unloaded already.
+- Purge: `windows.onRemoved` calls `forgetDuplicateCloses`, which drops the window's record
+  and stops its running close or undo, so a private window's addresses do not stay in
+  background memory. These handlers log fixed messages only, never a URL or an error text
+  that could hold one.
+- Entries: the command palette (another document) calls `requestDuplicatesReview`, and
+  chrome's tab menu item sends `{ type: 'ui/reviewDuplicates', tabId }` through
+  `dispatchShellAction`; both reach the sidebar as a `ui/*` action on the shell bus, which
+  the background ignores (`isDocumentLocalAction`) and which a private window keeps inside
+  its partition. `subscribeToDuplicatesReview` (`bridge/duplicatesReview.ts`) takes only its own window's requests, opens
+  the view (at the tab's address when it is duplicated) and expands a collapsed or hidden
+  sidebar. Also open in items are `also-open-in:<tab id>`. Chrome sends `tab/goToCopy` with
+  the menu's tab as `sourceId` and that id as `copyId`, and so do the view's All spaces rows. Tools (`goToCopy`) refuses a request without a known sending
+  window, and goes there only when the source is a tab of the sending window and the copy
+  passes `isCopyToGoTo`: exactly the source's URL, a regular sidebar tab (not a panel, not
+  closing) of a regular window, in a non-ephemeral workspace; a private window's request is
+  refused at the private boundary. Then it acts as `tab/activate`. When another window shows
+  the copy's workspace, that window is raised and the copy checked again, against the URL and
+  workspace it had, before it is selected.
+- Going to a tab (`goToTab`, behind `tab/activate` and `tab/goToCopy`): the window switches to
+  the tab's workspace and selects it; when another window shows that workspace, that window is
+  raised and the tab selected there.
+
+Limits: exact URL match only (no normalisation); blank and new-tab pages never count; a tab
+kept by a leave-page prompt is not closed and not counted; once Firefox holds a copy behind a
+leave-page prompt inside the `tabs.remove` call, the user's answer decides, and a pin or a
+keeper change during that prompt is not seen; a closed web page Firefox no longer holds, or
+whose closed-tab entry the close could not attribute (another tab of the window closed during
+its removal phase), comes back as a new tab with no back history and without its container,
+since Bento has no container UI, while a non-web page in that case does not come back; tabs
+the user closes in the window between the close and Undo push this close's entries out of
+Firefox's 25, so a close at the cap can then lose its oldest non-web pages; recreated tabs go back to their recorded index
+in position order, which is exact only while the other tabs of the window have not moved, and
+go to the end of another window; a reopened tab that the user restores from a closed-tab entry
+after the record is gone keeps its stale binding, which no later operation matches; an address longer than `MAX_URL_LENGTH` is left out of the
+close; undo is held in tools memory, so a tools reload drops it; workspaces of closed windows
+are not in the mirror, so their copies are not seen.
+
+Manual verification: [manual-regression-areas.md](manual-regression-areas.md#tab-duplicates).
+
 ## Workspace pitfalls
+
+- Do not count a gap into the list's row pitch. Rows stack flush; their only spacing is
+  `--bento-tab-row-padding-block`, inside the slot. `readRows` (`railLayout.ts`) once took
+  the scroller's start padding as the row gap and stretched the pitch by it, which shifts the
+  rail stagger index by one row from the fifth row once rows are flush; drag
+  hit-testing measured from the scroller rect, which put every drop boundary one start
+  padding (about 5 px) above the row edge.
 
 - Do not remove the native sidebar menu's popup on `popuphidden`. A native menu's `command`
   and `popuphidden` arrive in no guaranteed order, so the removal can drop the command of the
@@ -1584,33 +1787,37 @@ workspaces.
   put. Do not drop either half (the padding alone grows the box and moves a centered title up),
   and do not move the fix to `line-height` or `overflow-y: visible` (the title's hover mask
   clips at the border box). Check with a title like "Problem loading page" at rest and hovered.
-- Do not give tab or folder rows their own plain `:hover` background, and do not
-  mix `--bento-surface-hover` into a row state that composites over the hover
-  highlight. The highlight already supplies that tint: a selected row's `:hover`
-  background mixing it in again stacked it twice and read darker than a plain
-  hovered row. A selected hover is the accent over `transparent`.
+- Do not transition any property a tab or folder row's `:hover` changes (the one
+  exception is the drag-only `.bento-folder-row--drop-target:hover` colour), and do not
+  slide a shared highlight between rows. A sliding row highlight (120 ms `state`
+  slide and fade), the actions' `opacity` fade and the title's `mask-image`, held by
+  a one-`state`-duration discrete delay so it outlasted that fade, made a pointer
+  sweep trail: rows the pointer had left kept their truncated title, fading buttons
+  and highlight for several frames (removed 2026-12-06). Paint the hover fill as a
+  `background-image` layer so a selected or status `background-color` is not
+  replaced by hover; a selected row's hover is that layer over its accent, with no
+  separate `:hover` colour. A tab row's `background-color` and title `color` are not
+  transitioned either (instant since 2026-12-07), so the active fill and its title
+  colour switch in one frame.
 - Do not paint an opaque backstop (a gradient of `--bento-surface-hover-solid`,
-  the selected tint or `--color-60`) behind a tab row's hover actions. It appears
-  with `:hover` over the `state` duration and disappears on its own, while the
-  highlight needs the longer `reveal` duration to slide in, so moving along the button
-  column showed solid hover-colored blocks ahead of and behind the gliding
-  highlight, with the button hover fills sitting on them. Mask the title instead
+  the selected tint or the accent) behind a tab row's hover actions. With the
+  former sliding highlight it showed solid hover-colored blocks ahead of and behind
+  the highlight, and it would cover a status or selected tint. Mask the title instead
   (see above). The mask width must match the actions' real width: if the action
   count or the button size changes, change `--bento-tab-row-action-count` or the
   `--bento-tab-row-action-*` tokens, and check a long title still fades before the
   first button and that the active row (one button) does too.
-- Do not set the highlight's position (its `transform`, or the action
-  highlight's `data-target` and inline starting box) and `data-visible` in the
-  same style pass. The slide transitions come from the after-change style, so a
-  fresh show would glide in from the last row (or from New to Search).
+- Do not set the action highlight's position (its `data-target` and inline
+  starting box) and `data-visible` in the same style pass. The slide transitions
+  come from the after-change style, so a fresh show would glide in from the
+  other button.
   `useHoverHighlight` writes the position, flushes style (`offsetHeight`), then
-  sets `data-visible`; the slide, width and margin transitions live under
-  `[data-visible]` for the same reason.
-- Do not derive the hovered row from scroll math or a cached pointer position.
-  The highlight follows `mouseover` on the row wrappers, and relies on Gecko's
-  synthesized mouse move to re-target a stationary pointer after a scroll, a
-  folder collapse or a row removal. Without `mousemove` there is no fresh
-  coordinate to cache. That synthesized move is not guaranteed to land promptly
+  sets `data-visible`; the slide transitions live under `[data-visible]` for the
+  same reason.
+- Do not derive the hovered action button from scroll math or a cached pointer
+  position. The highlight follows `mouseover` on the buttons, and relies on Gecko's
+  synthesized mouse move to re-target a stationary pointer after a layout change.
+  Without `mousemove` there is no fresh coordinate to cache. That synthesized move is not guaranteed to land promptly
   (headless Gecko re-targeted after a removal in one run and not within 500 ms in
   another), so the worst case is a hidden highlight until the pointer next moves.
 - Do not let the New and Search buttons paint Mux's ghost hover fill. The action
@@ -1631,10 +1838,6 @@ workspaces.
   starts on the trigger's current box and the transition carries both. The
   container's `ResizeObserver` remains only to hide a Search target that has
   lost its box (the collapsed rail).
-- Do not let the highlight outlive its row. Anything that unmounts, fades
-  (`data-row-inert`) or drags the hovered row must go through the hook's
-  post-commit sync, or the highlight sits at a stale offset after a reorder,
-  removal or folder collapse.
 - Do not drive the shell's rail visuals from the `sidebarCollapsed` setting or
   from the order of the title IPC. The setting reaches the shell before chrome
   starts the slide, and a push keeps the shell at its expanded width until chrome
@@ -2488,6 +2691,39 @@ workspaces.
   wait on `startupRestored` until `bootReady` has hydrated the tabs, dropped the
   parked lists and restored the panels; keep the release after the global
   workspace's panel restore.
+- Do not close a duplicate that undo cannot recreate (`file:` and other non-web pages) in the
+  same `tabs.remove` call as web copies, nor more than 25 of them in one close. The first
+  version closed 35 `file:` copies in one call: Firefox kept the newest 25 entries, `tabs.create`
+  refused the other ten, and Undo dropped them while the notice said 35 (2026-12-07). Close web
+  copies first and the others last, in separate awaited calls, and cap the others at
+  `NON_WEB_CLOSE_LIMIT`. The view's button counts with the same `withinUndoLimit`
+  (`closeTally`); it read "Close 35 duplicates" while tools closed 25 (2026-12-07).
+- Do not restore closed-tab entries in the order `sessions.getRecentlyClosed` lists them.
+  SessionStore inserts a closed tab after the entries with an equal `closedAt`
+  (`#saveClosedTabData`), so tabs closed in the same millisecond are listed oldest first, and
+  restoring them in that order put a copy one place to the right of where it was (seen
+  2026-12-07: a charlie copy after delta, a foxtrot copy after golf). Sort by `sessionId`
+  (`closedId`, raised as each closed tab is saved) instead.
+- Do not trust a restored duplicate to stay unloaded: Firefox selects, and so loads, each tab
+  `sessions.restore` brings back. Unload the ones that were unloaded once the selection is
+  final, never the selected one.
+- Do not trust the review at removal time, and do not bind closed tabs to closed-tab entries by
+  URL or close order. Tools decides each `tabs.remove` call, retries included, in the same
+  synchronous step as the call, and binds through the `bento.duplicateClose` session value:
+  copies share a URL, and Firefox defers prompted tabs and the selected tab, so close order
+  differs from request order. A check made before an await (restoring a refused copy, a retry
+  delay, a prompt) says nothing about the tab at removal.
+- Do not count a tab as removed because it is gone after a failed `tabs.remove`: something
+  else closed it. Count only tabs a resolved call removed.
+- Do not restore a closed-tab entry to find out whose it is. The binding is unreadable until
+  the tab is live, and an unrelated entry restored and closed again changes the user's
+  closed-tab history. Attribute entries at close time, or recreate.
+- Do not run two duplicate closes or undos of one window at once: they share the window's
+  record and the tabs' bindings. The window's queue runs them in turn.
+- Do not offer Undo before tools answers: the notice waits for `tabs/duplicatesClosed`, and
+  tools sends it only once the record is stored.
+- Do not regroup duplicates for the quiet line on every render. The close count is a number
+  selector (`useDuplicateCloseCount`), so the line re-renders only when its value changes.
 - Do not treat a stale `bento.folderId` as authoritative in the renderer. If
   the folder metadata is absent from the current workspace, render the tab as a
   regular tab.
@@ -2513,7 +2749,7 @@ workspaces.
   and narrow by the scrollbar only when the list really overflows, in one step with no
   intermediate widths (measured: 19 rows fit, the 20th made `scrollHeight` pass `clientHeight`
   and the rows went from 292 to 281, left edge unchanged at 7). Nothing depends on the old
-  gutter: the row highlight takes `row.offsetWidth` under a `ResizeObserver` on the list, the
+  gutter: the row hover fill is the row's own box, the
   rail layout measures box widths for the active fill's tail instead of reading constants,
   and the collapsed rail already used `scrollbar-gutter: auto` with its own scrollbar. The New
   and Search row, the address bar and the switcher stay full width when the list overflows, so

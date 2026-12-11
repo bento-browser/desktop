@@ -1,8 +1,8 @@
 /* Compact chrome menus retain the old menu density through Mux item tokens. */
 .bento-chrome-menu--sm {
-  --muxui-item-padding-block: var(--space-4xs);
-  --muxui-item-padding-inline: var(--space-2xs);
-  --muxui-item-gap: var(--space-4xs);
+  --muxui-item-padding-block: var(--muxui-reference-dimension-space-4xs);
+  --muxui-item-padding-inline: var(--muxui-reference-dimension-space-2xs);
+  --muxui-item-gap: var(--muxui-reference-dimension-space-4xs);
   --muxui-item-font-size: var(--muxui-semantic-typography-text-s-font-size);
   --muxui-group-label-font-size: var(--muxui-semantic-typography-label-xs-font-size);
   padding: 0.125rem;
@@ -10,7 +10,7 @@
 }
 
 .bento-chrome-menu--sm .muxui-menu__header {
-  padding: var(--space-4xs) var(--space-2xs);
+  padding: var(--muxui-reference-dimension-space-4xs) var(--muxui-reference-dimension-space-2xs);
 }
 
 .bento-chrome-menu--sm .muxui-menu__separator {

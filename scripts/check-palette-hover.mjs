@@ -68,7 +68,7 @@ const open = async (story, pointerAt) => {
 };
 
 const FOCUSED = `(() => {
-  const row = document.querySelector('[role=option][data-focused]');
+  const row = document.querySelector('[role=option][data-muxui-state-focused]');
   return row ? row.textContent.trim() : null;
 })()`;
 const rowCentre = (prefix) => `(() => {
@@ -159,24 +159,40 @@ check(
   entered,
 );
 
-// Command palette (shares the primitive): a pointer already in place does not take the focus,
-// and the first movement, even one pixel inside the row under it, does.
-const results = { x: 550, y: 330 };
+// Command palette (shares the primitive): a pointer already in place does not take the focus
+// from the first row (Mux's autoFocusFirst), and the first movement, even one pixel inside the
+// row under it, does.
+// Over the third row of the Default story at this viewport, so it is not the first row.
+const results = { x: 550, y: 410 };
 await open('command-palette--default-3-workspaces-8-tabs-', results);
 const under = await evaluate(rowAt(results.x, results.y));
-check('command palette, stationary pointer: no row takes the focus', await evaluate(FOCUSED), null);
+const first = await evaluate(
+  `document.querySelector('[role=option]')?.textContent.trim() ?? null`,
+);
+check('command palette, the pointer rests on a row other than the first', under !== first, true);
+check('command palette, stationary pointer: the first row keeps the focus', await evaluate(FOCUSED), first);
 await move(results.x, results.y + 1);
 check(
   'command palette, one-pixel move: the row under the pointer takes the focus',
   await evaluate(FOCUSED),
   under,
 );
-const next = await evaluate(rowCentre('Open Bento Privacy'));
-await move(next.x, next.y);
+// A row inside the list's visible box, other than the one under the pointer.
+const other = await evaluate(`(() => {
+  const list = document.querySelector('[role=listbox]').getBoundingClientRect();
+  const row = [...document.querySelectorAll('[role=option]')].find((option) => {
+    const box = option.getBoundingClientRect();
+    return box.top >= list.top && box.bottom <= list.bottom &&
+      option.textContent.trim() !== ${JSON.stringify(under)};
+  });
+  const box = row.getBoundingClientRect();
+  return { text: row.textContent.trim(), x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+})()`);
+await move(other.x, other.y);
 check(
   'command palette, real move onto another row: it takes the focus',
   await evaluate(FOCUSED),
-  'Open Bento Privacy',
+  other.text,
 );
 
 await fetch(`http://127.0.0.1:${PORT}/json/close/${target.id}`);

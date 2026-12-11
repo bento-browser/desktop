@@ -127,15 +127,12 @@ startup-migration path, the authoritative resume source is the
 resume stores. Final dismiss paths clear the stored step, set `welcomeSeen=true`,
 and close the overlay. A stored or hashed value outside 0 to 7 is ignored; with
 no valid resume source onboarding starts at Welcome.
-Chrome's fallback constant `BENTO_WELCOME_POST_IMPORT_STEP = '4'` in
-`bento-shell-mount.js` seeds `__bentoPendingWelcomeResumeStep` and is returned by
-`parseWelcomeImportResumeStep` when an import title cannot be parsed. It is the
-Privacy step's index, the step after Import. The shell always sends the real next
-step (4), so the fallback is not reached on the normal path, but it must move with
-the step table: the constant read `'2'` after Appearance was added (Import's own
-index) and was not updated, and inserting Theme shifted every later index again.
-`WelcomeSurfaces.test.ts` reads the constant from the mount script and checks it
-against `stepIndexOf('privacy')`.
+Chrome keeps no step number of its own: `__bentoPendingWelcomeResumeStep` in
+`bento-shell-mount.js` starts empty and takes the step from the import title
+(`parseWelcomeImportResumeStep`, which returns empty for a title without one). Every
+title the welcome page sends carries the next step (`importTitle`, `firefoxZenTitle`),
+and the embedded import, whose restart also reads the value, opens only after such a
+title, so a restart always has a step. An empty value would leave no hash.
 For local development, `scripts/sync-builtin-addon-symlinks.sh` must refresh
 every built `engine/obj-*` app bundle because `scripts/dev-launch.sh` chooses
 the newest `Bento.app`; otherwise `pnpm run dev:fresh` can launch a stale bundle
@@ -173,8 +170,8 @@ appended to `<body>`; its UA popover layout is overridden into a top strip
 (`position: fixed; top:0; left:0; right:0; bottom:auto`) with its `height` set
 on show from the live toolbar rect (the gap above `#browser`), so it dims
 exactly the toolbar strip and never overlaps the content backdrop. Its dim is
-`background-color: var(--scrim)` — the SAME token Mux UI's `Dialog.Backdrop`
-uses (`--modal-backdrop-bg: var(--scrim)`), so the toolbar dim matches the
+`background-color: var(--muxui-semantic-effect-scrim)` — the SAME token Mux UI's
+`Dialog.Backdrop` uses, so the toolbar dim matches the
 content dim exactly. The popover background represents the first active modal;
 when a modal is stacked over another modal, `bento-shell-mount.js` adds matching
 fading child scrim layers so the toolbar/urlbar receives the same compounded
@@ -183,9 +180,12 @@ dim as the content-area `Dialog.Backdrop` stack. `showPopover()` /
 role; the popover is hidden once the measured fade has ended, and a re-show cancels
 that wait); a
 `resize` listener keeps the height aligned. Ownership is reference-counted by
-overlay id (`palette`, `confirm`, `edit-workspace`, `merge-palette`,
+overlay id (`confirm`, `edit-workspace`, `merge-palette`,
 `workspace-palette`, `welcome`) so a stacked modal can close without removing
-the toolbar scrim that another still-visible modal needs. The floating address
+the toolbar scrim that another still-visible modal needs. The command palette is
+not a modal and does not own it (`showPalette()` takes no toolbar scrim; see
+[palettes-and-address-bar.md](palettes-and-address-bar.md#scrimless-and-opaque)).
+The floating address
 bar does not own this toolbar scrim; its in-frame backdrop is transparent
 modal context only, and only the opaque neutral-5 popup paints over the browser
 content.
@@ -275,6 +275,45 @@ of every step change because the stage and tiles start offset by
 `--muxui-semantic-layout-inset-tiny`; reserve room (`padding-block-end` of that
 token on `.bento-welcome > .muxui-dialog__content`) instead of clipping.
 
+Welcome toggle group pitfalls (`welcome.css`; options and theme swatches are Mux
+`ToggleButtonGroup`s):
+
+- Mux paints an unselected button's hover fill with one sliding layer,
+  `.muxui-toggle-button-group__hover`, and turns the button's own hover fill
+  transparent while the group carries `data-muxui-toggle-hover-ready`. It has no public
+  prop to turn the layer off. Welcome has no sliding hover: `display: none` on the layer
+  in `.bento-welcome__options` and `.bento-welcome__swatch-row`, and an unselected,
+  enabled `.bento-welcome__option` sets its own `:hover` fill back to
+  `--bento-hover-overlay` (Mux's 8% mix), which fades on the button's `interaction`
+  transition. Hiding the layer without that rule leaves options with no hover fill.
+  Swatches need no fill: their hover is an outline ring.
+- Mux paints the selected fill with a second sliding layer,
+  `.muxui-toggle-button-group__motion-indicator`, also with no public prop to turn it
+  off. Welcome hides it in both groups, so the selected state is painted on the button.
+  While that layer is on (`data-muxui-toggle-motion-ready` on the group) Mux makes the
+  selected button's fill and outline transparent and its text `neutral-70`; without
+  the ready attribute (the selected button is disabled or cannot be measured) Mux's
+  base selected rule gives an opaque `neutral-80` fill with `neutral-80-fg` text. So the selected
+  `.bento-welcome__option` sets all three itself, `--bento-selected-overlay`, a
+  transparent outline and `neutral-70`, and `--bento-selected-overlay-hover` on hover,
+  in `@media (forced-colors: none)` so forced colours keep Mux's `Highlight`. Swatches
+  need none of this: their own rules already clear the fill and set the ring. Do not
+  use `surface-pressed` for the selected fill: in dark it resolves to a light reference
+  neutral and the option description falls to about 3.5:1. Do not raise the light
+  overlays past 14%: the muted description is at 4.5:1 there.
+- Mux's label copies (`__motion-foreground`) stay hidden in the options group: they
+  exist to recolour the label under Mux's opaque fill, and over the button's own fill
+  they would paint the text twice.
+- Mux still runs its slide script with the layer hidden, so on a click the group
+  carries `[data-muxui-toggle-motion-trailing]` for the length of the slide, and Mux's
+  rule for it sets a hovered button's fill transparent and its `transition: none`.
+  Bento's layer wins the fill, but without its own `transition` the clicked option's
+  fill would snap to the selected-hover step instead of fading. `.bento-welcome__option`
+  restates Mux's toggle button transition (`background-color`, `outline-color`,
+  `color`, `box-shadow` on the `interaction` pair) so every fill fades in place; Mux's
+  `prefers-reduced-motion` rule (`transition-duration: 0s !important`) still wins over
+  it. Inferred from Mux's CSS and script, not measured.
+
 ## Import handoff
 
 Opening the wizard (a browser tile, Other sources, or the fallback's Import browser data)
@@ -342,9 +381,9 @@ surface: fill `--muxui-semantic-surface-raised`, border
 `--muxui-semantic-border-subtle` (dark mode:
 `--muxui-semantic-color-neutral-default-90`, because Mux's dark scope overrides
 the dialog's border), the measured radius (16 px), and the modal elevation, which
-is the same `--shadow-l` value as the card's own, so the shadow needs no
+is the same `--muxui-reference-effect-shadow-l` value as the card's own, so the shadow needs no
 animation. The card's sheen (the top gradient) is a layer of its own that fades in
-with the move; the radius falls to `--radius-m` (8 px) and the border to the
+with the move; the radius falls to `--muxui-reference-dimension-radius-m` (8 px) and the border to the
 wizard's. In the morph states the card drops its resting `min-height` (21.25rem),
 because a dialog shorter than that, as in a window about 320 px tall, would otherwise
 leave the card taller than the rectangle it has to match; the resting centred card keeps
@@ -707,9 +746,7 @@ it follows the dialog's Light or Dark), so only public Mux semantic tokens colou
 neutral bars are `surface-track` (the heading bar `content-muted`), so they stay tinted
 per theme, and the theme reads through the workspace circle and the active tab
 (`--muxui-semantic-color-color-60`, with `-fg` for the tab's square and bar), which is
-what the real tab row reaches through the legacy `--color-60`, and the button
-(`action-background`). No legacy alias is used; the cap in `.legacy-alias-cap.json` is
-unchanged. It is `aria-hidden`; the swatches and the name line carry the meaning. It
+what the real tab row reads too, and the button (`action-background`). It is `aria-hidden`; the swatches and the name line carry the meaning. It
 is `min(100%, --bento-welcome-theme-preview-width)` wide (22.5rem, about 55% of the
 dialog's content width) and centred. Every size inside it is one of four tokens in
 `bento-tokens.css` or a `calc()` of them: `--bento-welcome-theme-preview-unit` (an icon or
@@ -755,8 +792,7 @@ footer always in view.
 Pitfalls:
 
 - Inserting a step shifts every later index. The persisted `bento-welcome-step`, the
-  `#bentoWelcomeStep` hash, `BENTO_IMPORT_*_<step>_<ts>` and chrome's
-  `BENTO_WELCOME_POST_IMPORT_STEP` all carry the number. A profile that quit mid-flow
+  `#bentoWelcomeStep` hash and `BENTO_IMPORT_*_<step>_<ts>` all carry the number. A profile that quit mid-flow
   before this step existed reopens one step earlier than it left (a stored 3, then
   Import, reopens on Theme); first run only.
 - The preview's panel and sidebar children must not shrink (`flex: none`): with the
@@ -766,7 +802,7 @@ Pitfalls:
   full; adding a row, a taller name line or a larger swatch makes it scroll.
 - The swatch row must switch off the Mux group's border, clipping, fill and hover
   background (the layer order lets the Bento layer win) or each swatch shows a filled
-  tile; the selected state is an outline, so the group's sliding fill stays transparent.
+  tile; the selected state is an outline, and the group's sliding selected fill is hidden.
 - Find a hovered swatch by `data-theme-swatch`, never by `data-theme`: the theme scope
   also sets `data-theme` on `<html>`, so `closest('[data-theme]')` from the whitespace
   between swatches climbed to it and previewed Default.

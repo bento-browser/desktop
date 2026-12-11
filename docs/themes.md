@@ -1,7 +1,7 @@
 # Workspace themes
 
-Bento workspaces can each pick a theme — a swap of the `--brand-*`,
-`--neutral-default-*`, and `--color-N-fg` CSS variables that re-skins
+Bento workspaces can each pick a theme — a swap of the `--brand-*` and
+`--neutral-default-*` ladders and the `--muxui-semantic-color-*-fg` text colours that re-skins
 the entire UI (sidebar, overlays, and Firefox chrome) when that
 workspace is active. Bento consumes the curated Standard and Monochromatic
 collections from `@muxui/react/themes`; repo-local CSS remains available for the
@@ -42,7 +42,7 @@ troubleshoot.
   chrome `<window>` root.
 - Each theme except Default is its own stylesheet, so a document loads only the
   theme it shows. `pnpm run theme:sync` writes `theme/presets/index.css` (Default
-  and the shared token bridge, imported by every entry) and
+  and its Mux token projection, imported by every entry) and
   `extensions/bento-shell/public/themes/<id>.css` (one sheet per other theme,
   tracked). `theme/themeSheets.ts` attaches the sheet as a `<link>`; for a new
   window, `public/boot.js` requests the last applied theme's sheet before React
@@ -109,6 +109,9 @@ html[data-color-mode="dark"] .legacy-theme-root,
 }
 ```
 
+Scale names text colours with short names (`--color-N-fg`, `--color-N`) that Bento
+no longer declares; the importer renames them to their Mux names (below).
+
 ## Importing a theme
 
 From the bento-browser repo root:
@@ -125,11 +128,11 @@ pnpm theme:import sunset ~/Desktop/sunset.css \
 ```
 
 `<id>` must be lowercase kebab-case (`/^[a-z][a-z0-9-]*$/`). `default` is
-refused: Default follows Harbour (see below). Package ids and their legacy
-monochromatic aliases are reserved and cannot be shadowed by a repo-local theme.
+refused: Default follows Harbour (see below). Package ids are reserved and cannot
+be shadowed by a repo-local theme.
 
 The script ([scripts/import-theme.mjs](../scripts/import-theme.mjs))
-does three things:
+does two things:
 
 1. **Writes** `extensions/bento-shell/src/theme/presets/<id>.css`,
    rewriting Scale's selectors so the overrides are scoped:
@@ -139,11 +142,20 @@ does three things:
    - `@media (prefers-color-scheme: dark)` inner selector → similar compound form
    - Legacy class-based mode siblings are dropped
      (Bento uses `data-color-mode`, not those class names)
+   - Text colour overrides take their Mux names: `--color-N-fg: var(--color-M)`
+     becomes `--muxui-semantic-color-color-N-fg: var(--muxui-semantic-color-color-M)`,
+     and `--neutral-N-fg` and `--neutral-default-N-fg` become
+     `--muxui-semantic-color-neutral-N-fg`. The `--brand-N` and
+     `--neutral-default-N` ladders keep Scale's names.
+   - If a short colour name remains outside a text colour override (for example
+     `--display-color: var(--neutral-90)`), the importer lists each one with its
+     Mux name and writes nothing. Rename them in the input and import again.
 
 2. **Runs** `scripts/sync-theme-presets.mjs`, which discovers the new sibling
    CSS file and regenerates `index.css` and `index.ts` alongside the installed
    `@muxui/react/themes` collections. `brand60` and `neutral20` are parsed for the
-   split picker swatch.
+   split picker swatch. If the sync rejects the preset, the importer puts the
+   previous `<id>.css` back, or removes it when there was none.
 
 Re-running with the same `<id>` overwrites the `.css` file and deterministically
 regenerates both generated artifacts.
@@ -232,7 +244,8 @@ Minimum required structure:
 ```
 
 That alone re-skins the accent (`--bento-workspace-accent`, which
-derives from `--color-60`, which aliases `--brand-60`).
+derives from `--muxui-semantic-color-color-60`, which the theme's generated Mux
+projection points at `--brand-60`).
 
 Add the neutral palette for a full UI re-skin:
 
@@ -244,40 +257,51 @@ Add the neutral palette for a full UI re-skin:
   --neutral-default-12: …;
   /* full 27-stop ladder, see the generated presets/index.css */
   --neutral-default-100: …;
-  --display-color: var(--neutral-default-90);
-  --text-color: var(--neutral-default-90);
-  --mono-color: var(--neutral-default-90);
 }
 ```
 
 A custom theme's text colours are not chosen by APCA. Bento does not compute
-contrast: without overrides, each `--color-N-fg` and `--neutral-N-fg` takes the
-fixed endpoint that the public Mux `styles.css` base theme maps to that shade,
-resolved against your ladder. Add fg overrides if your brand-60 doesn't pass
-contrast with that default `--color-60-fg`:
+contrast: without overrides, each `--muxui-semantic-color-color-N-fg` and
+`--muxui-semantic-color-neutral-N-fg` takes the fixed endpoint that the public Mux
+`styles.css` base theme maps to that shade, resolved against your ladder. Add text
+colour overrides, under their Mux names, if your brand-60 doesn't pass contrast with
+that default `--muxui-semantic-color-color-60-fg`:
 
 ```css
 html[data-bento-theme='<id>']:not([data-color-mode='dark']) {
-  --color-60-fg: var(--color-100);
-  --color-70-fg: var(--color-100);
+  --muxui-semantic-color-color-60-fg: var(--muxui-semantic-color-color-100);
+  --muxui-semantic-color-color-70-fg: var(--muxui-semantic-color-color-100);
 }
 
 html[data-bento-theme='<id>'][data-color-mode='dark'] {
-  --color-30-fg: var(--color-5);
-  --color-40-fg: var(--color-5);
-  --color-50-fg: var(--color-5);
+  --muxui-semantic-color-color-30-fg: var(--muxui-semantic-color-color-5);
+  --muxui-semantic-color-color-40-fg: var(--muxui-semantic-color-color-5);
+  --muxui-semantic-color-color-50-fg: var(--muxui-semantic-color-color-5);
 }
 
 @media (prefers-color-scheme: dark) {
   html[data-bento-theme='<id>']:not([data-color-mode='light']) {
     /* Mirror the explicit-dark block here so the theme still reacts
        to the OS preference when the user hasn't pinned light mode. */
-    --color-30-fg: var(--color-5);
-    --color-40-fg: var(--color-5);
-    --color-50-fg: var(--color-5);
+    --muxui-semantic-color-color-30-fg: var(--muxui-semantic-color-color-5);
+    --muxui-semantic-color-color-40-fg: var(--muxui-semantic-color-color-5);
+    --muxui-semantic-color-color-50-fg: var(--muxui-semantic-color-color-5);
   }
 }
 ```
+
+The sync copies each override into the theme's generated light, dark or base Mux
+rule (by the selector it sits under; an override in a `:root` rule, which the
+importer writes as `[data-bento-theme="<id>"]`, goes into the base rule), after the
+base value it replaces. The light and dark rules redeclare every color and neutral
+`-fg`, so a base override shows only where neither applies: put an override meant
+for a mode in that mode's rule. A value ends at `;` or at the end
+of its rule. The sync fails on a file that declares or reads a short colour name
+(`--color-N`, `--neutral-N`, or a `-fg` form such as `--color-N-fg` or
+`--neutral-default-N-fg`) or `--muxui-semantic-color-neutral-default-N-fg`, and
+lists each hit with its line and the Mux name to use (for example
+`--neutral-90 → --muxui-semantic-color-neutral-90`): Bento and Mux declare none of
+them, so the rule would do nothing.
 
 Run `pnpm run theme:sync` to regenerate `index.css`, `index.ts` and the theme's
 sheet in `public/themes/`, then `pnpm run import` to regenerate the chrome
@@ -289,11 +313,11 @@ A theme can override:
 
 | Token family          | Stops                                                                                                      | Effect                                                                                                    |
 | --------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `--brand-N`           | 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100                                                                 | Accent palette. Mux UI aliases `--color-N` to `--brand-N`, so this also retunes Bento's workspace accent. |
+| `--brand-N`           | 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100                                                                 | Accent palette. The generated projection points Mux's color-N at `--brand-N`, so this also retunes the accent. |
 | `--neutral-default-N` | 5, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 40, 50, 60, 70, 80, 82, 84, 86, 88, 90, 92, 94, 96, 98, 100 | Neutral palette. Drives sidebar bg, text colour, dividers, etc.                                           |
-| `--color-N-fg`        | per-stop, light + dark                                                                                     | Foreground contrast pairs against brand backgrounds (e.g. text on `--color-60`-tinted buttons).           |
+| `--muxui-semantic-color-color-N-fg`, `--muxui-semantic-color-neutral-N-fg` | per-stop; light, dark or base | Foreground contrast pairs against brand and neutral backgrounds. The sync copies them into the theme's light, dark or base Mux rule. |
 | `--display-color`     | single                                                                                                     | Declared by theme sheets for completeness; nothing in Bento or Mux reads it today.                        |
-| `--text-color`        | single                                                                                                     | Body text colour alias.                                                                                   |
+| `--text-color`        | single                                                                                                     | Firefox's body text token, not a theme token. Chrome sets it from Mux's text colour role (`FIREFOX_TOKEN_OVERRIDES`, `bento-chrome-theme.css`) and the shell does not read it; Scale emits it. |
 | `--mono-color`        | single                                                                                                     | Declared by theme sheets for completeness; nothing in Bento or Mux reads it today.                        |
 
 A theme does **not** need to override every token in a family — Scale
@@ -359,11 +383,7 @@ per-element themes:
 
 ```css
 :root {
-  --color-60: var(--brand-60); /* declared on :root */
-  --accent: var(--color-60); /* declared on :root */
-}
-[data-bento-theme='teal'] {
-  --brand-60: #1dccb8;
+  --accent: var(--muxui-semantic-color-color-60); /* declared on :root */
 }
 
 .avatar {
@@ -371,34 +391,32 @@ per-element themes:
 }
 ```
 
-When `<html data-bento-theme="rosewater">` and `<span class="avatar"
-data-bento-theme="teal">`:
+When `<html data-bento-theme="monochrome-rosewater">` and an avatar carries the
+monochrome-teal theme's scope attributes:
 
-1. `--accent` is declared only on `:root`. Computed at `:root`, it
-   resolves via `--color-60` → `--brand-60` → rosewater's hex (since
-   html matches `[data-bento-theme="rosewater"]`).
+1. `--accent` is declared only on `:root`, so it is computed there, as
+   monochrome-rosewater's color-60.
 2. The avatar inherits `--accent` from `:root` as the already-resolved
-   rosewater color. The avatar's local `--brand-60: #1dccb8` never
-   reaches `--accent`.
+   monochrome-rosewater color. The avatar's own monochrome-teal Mux tokens
+   never reach `--accent`.
 
-To fix, the chain must be redeclared _at the element_:
+The Mux tokens themselves re-resolve at the avatar: `getThemeScopeAttributes`
+(`theme/themeScope.ts`) puts `data-muxui-theme` and the other Mux scope
+attributes on it, and Mux declares its tokens on every element with those
+attributes. A Bento token derived from them must be redeclared _at the element_:
 
 ```css
 [data-bento-theme] {
-  --color-60: var(--brand-60);
-  --bento-workspace-accent: var(--color-60);
+  --bento-workspace-accent: var(--muxui-semantic-color-color-60);
 }
 ```
 
-With this rule, any element carrying a `data-bento-theme` attribute
-gets local declarations for the whole chain. Substitution now happens
-_at the element_, picking up the local `--brand-60` from the theme
-preset.
-
 This rule lives in [bento-tokens.css](../extensions/bento-shell/src/theme/bento-tokens.css)
-alongside the root `--bento-workspace-accent` declaration. If you add
-new derived tokens that should re-resolve per-theme (e.g. `--card-bg:
-var(--brand-10)`), add them to the `[data-bento-theme]` block too.
+alongside the root `--bento-workspace-accent` declaration (it also re-declares
+`--bento-workspace-accent-fg` and `--bento-brand-bg`). If you add new derived
+tokens that should re-resolve per-theme (e.g. `--card-bg:
+var(--muxui-semantic-color-color-10)`), add them to the `[data-bento-theme]`
+block too.
 
 ## Removing or renaming a theme
 
@@ -445,8 +463,8 @@ sheet added since the last full build only appears in a dev app after
 `pnpm run import` links the `bento-chrome-themes/` directory.
 
 **Foreground text reads poorly on a tinted button.**
-Mux UI's defaults for `--color-N-fg` aren't tuned for your custom
-brand. Add explicit `--color-N-fg` overrides under the
+Mux UI's defaults for `--muxui-semantic-color-color-N-fg` aren't tuned for your
+custom brand. Add explicit `--muxui-semantic-color-color-N-fg` overrides under the
 `html[data-bento-theme="<id>"]:not([data-color-mode="dark"])`
 selector (and the dark + `@media` variants). The generated package section in
 `presets/index.css` shows the pattern.
@@ -470,8 +488,8 @@ DEFAULT_THEME_ID}` explicitly** — without the fallback, undefined
    do this — verify if you've cloned the pattern elsewhere.
 3. **The `[data-bento-theme]` re-link rule in
    [bento-tokens.css](../extensions/bento-shell/src/theme/bento-tokens.css)
-   must be present.** It re-aliases `--color-N` and
-   `--bento-workspace-accent` at every themed element so the cascade
+   must be present.** It re-declares `--bento-workspace-accent(-fg)` and
+   `--bento-brand-bg` at every themed element so the cascade
    substitutes locally. Without it, custom-property inheritance
    carries the document-root theme's already-resolved values past
    per-element overrides — see "The per-element re-link rule" above.

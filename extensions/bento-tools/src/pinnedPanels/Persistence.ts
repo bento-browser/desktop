@@ -3,8 +3,8 @@
 // restorer can match a persisted pin back to its live panel tab after
 // PanelStore has restored the workspace's panels.
 //
-// Mirrors workspaces/Persistence.ts: versioned StoredShape so a future
-// migration can be detected, two-slot backup so a corrupt primary write
+// Mirrors workspaces/Persistence.ts: versioned StoredShape (any other version
+// is ignored), two-slot backup so a corrupt primary write
 // is recoverable on next load, debounced writes so a flurry of add/remove
 // collapses into one IO, and a single-flight write queue (as in
 // panels/Persistence.ts) so an older state cannot land after a newer one.
@@ -16,43 +16,19 @@ const BACKUP_STORAGE_KEY = 'bento.pinnedPanels.backup';
 const VERSION = 4;
 const DEBOUNCE_MS = 500;
 
-interface StoredEntryV1 {
+interface StoredEntry {
   workspaceId: string;
+  panelKey?: string;
   url: string;
   order: number;
-}
-
-interface StoredEntryV2 extends StoredEntryV1 {
-  panelKey?: string;
-}
-
-interface StoredEntryV3 extends StoredEntryV2 {
   title?: string;
   favIconUrl?: string;
-}
-
-interface StoredEntryV4 extends StoredEntryV3 {
   widthPx?: number;
 }
 
-interface StoredShapeV1 {
-  version: 1;
-  entries: StoredEntryV1[];
-}
-
-interface StoredShapeV2 {
-  version: 2;
-  entries: StoredEntryV2[];
-}
-
-interface StoredShapeV3 {
-  version: 3;
-  entries: StoredEntryV3[];
-}
-
-interface StoredShapeV4 {
-  version: 4;
-  entries: StoredEntryV4[];
+interface StoredShape {
+  version: typeof VERSION;
+  entries: StoredEntry[];
 }
 
 export interface PersistedPinnedEntry {
@@ -76,8 +52,8 @@ export function isPersistablePinnedPanelUrl(url: string | undefined): url is str
 
 function parseStored(stored: unknown): PersistedState | null {
   if (!stored || typeof stored !== 'object') return null;
-  const obj = stored as Partial<StoredShapeV1 | StoredShapeV2 | StoredShapeV3 | StoredShapeV4>;
-  if (obj.version !== 1 && obj.version !== 2 && obj.version !== 3 && obj.version !== 4) {
+  const obj = stored as Partial<StoredShape>;
+  if (obj.version !== VERSION) {
     console.warn('[bento-tools] pinnedPanels: unknown version', obj.version, '— ignoring');
     return null;
   }
@@ -87,24 +63,16 @@ function parseStored(stored: unknown): PersistedState | null {
     if (!e || typeof e.workspaceId !== 'string' || typeof e.url !== 'string') continue;
     if (!isPersistablePinnedPanelUrl(e.url)) continue;
     if (typeof e.order !== 'number' || !Number.isFinite(e.order)) continue;
-    const widthPx = (e as StoredEntryV4).widthPx;
     entries.push({
       workspaceId: e.workspaceId,
-      panelKey:
-        typeof (e as StoredEntryV2).panelKey === 'string'
-          ? (e as StoredEntryV2).panelKey
-          : undefined,
+      panelKey: typeof e.panelKey === 'string' ? e.panelKey : undefined,
       url: e.url,
       order: e.order,
-      title:
-        typeof (e as StoredEntryV3).title === 'string' ? (e as StoredEntryV3).title : undefined,
-      favIconUrl:
-        typeof (e as StoredEntryV3).favIconUrl === 'string'
-          ? (e as StoredEntryV3).favIconUrl
-          : undefined,
+      title: typeof e.title === 'string' ? e.title : undefined,
+      favIconUrl: typeof e.favIconUrl === 'string' ? e.favIconUrl : undefined,
       widthPx:
-        typeof widthPx === 'number' && Number.isFinite(widthPx) && widthPx > 0
-          ? Math.round(widthPx)
+        typeof e.widthPx === 'number' && Number.isFinite(e.widthPx) && e.widthPx > 0
+          ? Math.round(e.widthPx)
           : undefined,
     });
   }
@@ -129,7 +97,7 @@ export async function load(): Promise<PersistedState | null> {
     return null;
   }
   if (!backup) return null;
-  const payload: StoredShapeV4 = {
+  const payload: StoredShape = {
     version: VERSION,
     entries: backup.entries,
   };
@@ -209,7 +177,7 @@ export class Persistence {
 
   async #flush(state: PersistedState): Promise<void> {
     // The Private workspace of a private window is never stored.
-    const payload: StoredShapeV4 = {
+    const payload: StoredShape = {
       version: VERSION,
       entries: state.entries.filter((entry) => !isEphemeralWorkspaceId(entry.workspaceId)),
     };

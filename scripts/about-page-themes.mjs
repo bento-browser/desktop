@@ -4,7 +4,7 @@
 // registers once per process. The BentoAboutTheme actor (and, for the Passwords sidebar, the
 // mount script) puts data-bento-theme and data-color-mode on each in-scope document's root.
 //
-// Values are written in Mux token terms (var(--neutral-5), var(--muxui-semantic-...)). The
+// Values are written in Mux token terms (var(--muxui-semantic-color-neutral-5), var(--muxui-semantic-...)). The
 // generator resolves every token they reference to a literal for each workspace theme and UI
 // mode, so the pages need no Bento token sheet for colour. Text on a fill uses that fill's Mux
 // `*-fg` or action-foreground token.
@@ -69,50 +69,50 @@ export const FIREFOX_TOKEN_MAP = [
   {
     owner: DESIGN_SYSTEM,
     tokens: {
-      '--background-color-canvas': 'var(--neutral-5)',
-      '--background-color-box': 'var(--neutral-10)',
-      '--background-color-box-info': 'var(--neutral-12)',
-      '--background-color-information': 'var(--neutral-12)',
-      '--background-color-list-item-hover': 'color-mix(in srgb, var(--neutral-90) 8%, transparent)',
-      '--background-color-critical': 'color-mix(in srgb, var(--error-60) 12%, var(--neutral-10))',
-      '--background-color-warning': 'color-mix(in srgb, var(--warning-60) 16%, var(--neutral-10))',
-      '--background-color-success': 'color-mix(in srgb, var(--success-60) 12%, var(--neutral-10))',
+      '--background-color-canvas': 'var(--muxui-semantic-color-neutral-5)',
+      '--background-color-box': 'var(--muxui-semantic-color-neutral-10)',
+      '--background-color-box-info': 'var(--muxui-semantic-color-neutral-12)',
+      '--background-color-information': 'var(--muxui-semantic-color-neutral-12)',
+      '--background-color-list-item-hover': 'color-mix(in srgb, var(--muxui-semantic-color-neutral-90) 8%, transparent)',
+      '--background-color-critical': 'color-mix(in srgb, var(--muxui-reference-color-error-60) 12%, var(--muxui-semantic-color-neutral-10))',
+      '--background-color-warning': 'color-mix(in srgb, var(--muxui-reference-color-warning-60) 16%, var(--muxui-semantic-color-neutral-10))',
+      '--background-color-success': 'color-mix(in srgb, var(--muxui-reference-color-success-60) 12%, var(--muxui-semantic-color-neutral-10))',
       '--background-color-overlay': 'var(--muxui-semantic-overlay-scrim)',
       '--text-color': 'var(--muxui-semantic-content-default)',
       '--text-color-deemphasized': 'var(--muxui-semantic-content-muted)',
-      '--text-color-disabled': 'var(--neutral-50)',
+      '--text-color-disabled': 'var(--muxui-semantic-color-neutral-50)',
       '--text-color-list-item-hover': 'var(--muxui-semantic-content-default)',
       '--text-color-error': 'var(--muxui-semantic-feedback-invalid-content)',
       '--icon-color': 'var(--muxui-semantic-content-muted)',
-      '--icon-color-information': 'var(--color-60)',
-      '--icon-color-success': 'var(--success-60)',
-      '--icon-color-warning': 'var(--warning-60)',
-      '--icon-color-critical': 'var(--error-60)',
-      '--border-color': 'var(--neutral-20)',
-      '--border-color-deemphasized': 'var(--neutral-16)',
-      '--border-color-interactive': 'var(--neutral-30)',
-      '--border-color-interactive-hover': 'var(--neutral-40)',
-      '--border-color-interactive-active': 'var(--neutral-50)',
-      '--border-color-interactive-disabled': 'var(--neutral-20)',
+      '--icon-color-information': 'var(--muxui-semantic-color-color-60)',
+      '--icon-color-success': 'var(--muxui-reference-color-success-60)',
+      '--icon-color-warning': 'var(--muxui-reference-color-warning-60)',
+      '--icon-color-critical': 'var(--muxui-reference-color-error-60)',
+      '--border-color': 'var(--muxui-semantic-color-neutral-20)',
+      '--border-color-deemphasized': 'var(--muxui-semantic-color-neutral-16)',
+      '--border-color-interactive': 'var(--muxui-semantic-color-neutral-30)',
+      '--border-color-interactive-hover': 'var(--muxui-semantic-color-neutral-40)',
+      '--border-color-interactive-active': 'var(--muxui-semantic-color-neutral-50)',
+      '--border-color-interactive-disabled': 'var(--muxui-semantic-color-neutral-20)',
       '--border-color-selected': 'var(--muxui-semantic-action-background)',
       '--border-color-error': 'var(--muxui-semantic-feedback-invalid-border)',
-      '--card-background-color': 'var(--neutral-10)',
-      '--card-border-color': 'var(--neutral-20)',
+      '--card-background-color': 'var(--muxui-semantic-color-neutral-10)',
+      '--card-border-color': 'var(--muxui-semantic-color-neutral-20)',
       '--card-box-shadow': 'none',
       // Secondary buttons: neutral fills with their own foregrounds.
-      '--button-background-color': 'var(--neutral-12)',
-      '--button-background-color-hover': 'var(--neutral-16)',
-      '--button-background-color-active': 'var(--neutral-20)',
-      '--button-background-color-disabled': 'var(--neutral-12)',
+      '--button-background-color': 'var(--muxui-semantic-color-neutral-12)',
+      '--button-background-color-hover': 'var(--muxui-semantic-color-neutral-16)',
+      '--button-background-color-active': 'var(--muxui-semantic-color-neutral-20)',
+      '--button-background-color-disabled': 'var(--muxui-semantic-color-neutral-12)',
       '--button-text-color': 'var(--muxui-semantic-color-neutral-12-fg)',
       '--button-text-color-hover': 'var(--muxui-semantic-color-neutral-16-fg)',
       '--button-text-color-active': 'var(--muxui-semantic-color-neutral-20-fg)',
-      '--button-border-color': 'var(--neutral-20)',
-      '--button-border-color-hover': 'var(--neutral-20)',
-      '--button-border-color-active': 'var(--neutral-20)',
+      '--button-border-color': 'var(--muxui-semantic-color-neutral-20)',
+      '--button-border-color-hover': 'var(--muxui-semantic-color-neutral-20)',
+      '--button-border-color-active': 'var(--muxui-semantic-color-neutral-20)',
       '--button-background-color-ghost-hover':
-        'color-mix(in srgb, var(--neutral-90) 8%, transparent)',
-      '--button-background-color-ghost-active': 'var(--neutral-20)',
+        'color-mix(in srgb, var(--muxui-semantic-color-neutral-90) 8%, transparent)',
+      '--button-background-color-ghost-active': 'var(--muxui-semantic-color-neutral-20)',
       '--button-text-color-ghost': 'var(--muxui-semantic-content-default)',
       // Primary buttons, accents and selection: the Mux action roles.
       '--color-accent-primary': 'var(--muxui-semantic-action-background)',
@@ -148,46 +148,46 @@ export const FIREFOX_TOKEN_MAP = [
       '--link-color-active': 'var(--muxui-semantic-content-link-pressed)',
       '--link-color-visited': 'var(--muxui-semantic-content-link)',
       '--focus-outline-color': 'var(--muxui-semantic-focus-ring)',
-      '--input-border-color': 'var(--neutral-24)',
+      '--input-border-color': 'var(--muxui-semantic-color-neutral-24)',
       '--input-text-color': 'var(--muxui-semantic-content-default)',
-      '--table-background-color': 'var(--neutral-10)',
-      '--table-row-background-color': 'var(--neutral-10)',
-      '--table-row-background-color-alternate': 'var(--neutral-12)',
-      '--table-border-color': 'var(--neutral-20)',
+      '--table-background-color': 'var(--muxui-semantic-color-neutral-10)',
+      '--table-row-background-color': 'var(--muxui-semantic-color-neutral-10)',
+      '--table-row-background-color-alternate': 'var(--muxui-semantic-color-neutral-12)',
+      '--table-border-color': 'var(--muxui-semantic-color-neutral-20)',
       '--table-header-background-color': 'var(--muxui-semantic-action-background)',
       '--table-header-text-color': 'var(--muxui-semantic-action-foreground)',
       // The Passwords sidebar (megalist) reads these.
-      '--sidebar-background-color': 'var(--neutral-5)',
+      '--sidebar-background-color': 'var(--muxui-semantic-color-neutral-5)',
       '--sidebar-text-color': 'var(--muxui-semantic-content-default)',
     },
   },
   {
     owner: 'browser/components/sidebar/sidebar.css',
     tokens: {
-      '--sidebar-box-background': 'var(--neutral-10)',
-      '--sidebar-box-border-color': 'var(--neutral-20)',
+      '--sidebar-box-background': 'var(--muxui-semantic-color-neutral-10)',
+      '--sidebar-box-border-color': 'var(--muxui-semantic-color-neutral-20)',
       '--sidebar-box-color': 'var(--muxui-semantic-content-default)',
     },
   },
   {
     owner: 'toolkit/themes/shared/aboutSupport.css',
     // about:support redeclares it under prefers-color-scheme: dark.
-    tokens: { '--codec-bg-header': 'var(--neutral-20)' },
+    tokens: { '--codec-bg-header': 'var(--muxui-semantic-color-neutral-20)' },
   },
   {
     owner: 'toolkit/content/widgets/moz-page-nav/moz-page-nav.tokens.css',
     hosts: ['moz-page-nav'],
     tokens: {
       '--page-nav-border-color': 'transparent',
-      '--page-nav-hr-background-color': 'var(--neutral-20)',
-      '--page-nav-button-background-color-hover': 'var(--neutral-16)',
-      '--page-nav-button-background-color-active': 'var(--neutral-20)',
+      '--page-nav-hr-background-color': 'var(--muxui-semantic-color-neutral-20)',
+      '--page-nav-button-background-color-hover': 'var(--muxui-semantic-color-neutral-16)',
+      '--page-nav-button-background-color-active': 'var(--muxui-semantic-color-neutral-20)',
       '--page-nav-button-background-color-selected':
-        'color-mix(in srgb, var(--muxui-semantic-action-background) 14%, var(--neutral-12))',
+        'color-mix(in srgb, var(--muxui-semantic-action-background) 14%, var(--muxui-semantic-color-neutral-12))',
       '--page-nav-button-text-color': 'var(--muxui-semantic-content-default)',
       '--page-nav-button-text-color-hover': 'var(--muxui-semantic-content-default)',
       '--page-nav-button-text-color-active': 'var(--muxui-semantic-content-default)',
-      '--page-nav-button-text-color-selected': 'var(--color-90)',
+      '--page-nav-button-text-color-selected': 'var(--muxui-semantic-color-color-90)',
       '--page-nav-button-indicator-background-color': 'var(--muxui-semantic-action-background)',
     },
   },
@@ -195,8 +195,8 @@ export const FIREFOX_TOKEN_MAP = [
     owner: 'toolkit/content/widgets/moz-toggle/moz-toggle.tokens.css',
     hosts: ['moz-toggle'],
     tokens: {
-      '--toggle-border-color': 'var(--neutral-50)',
-      '--toggle-dot-background-color': 'var(--neutral-60)',
+      '--toggle-border-color': 'var(--muxui-semantic-color-neutral-50)',
+      '--toggle-dot-background-color': 'var(--muxui-semantic-color-neutral-60)',
       '--toggle-background-color-pressed': 'var(--muxui-semantic-action-background)',
       '--toggle-background-color-pressed-hover': 'var(--muxui-semantic-action-background-hover)',
       '--toggle-background-color-pressed-active': 'var(--muxui-semantic-action-background-pressed)',
@@ -218,9 +218,9 @@ const PRIVATE_BROWSING = {
   owner: 'browser/themes/shared/privatebrowsing/aboutPrivateBrowsing.css',
 };
 const PANEL = {
-  background: 'var(--neutral-12)',
+  background: 'var(--muxui-semantic-color-neutral-12)',
   color: 'var(--muxui-semantic-color-neutral-12-fg)',
-  'border-color': 'var(--neutral-20)',
+  'border-color': 'var(--muxui-semantic-color-neutral-20)',
   'box-shadow': 'none',
 };
 
@@ -239,7 +239,7 @@ export const PAGE_RULES = [
     pages: 'all',
     selector: 'html, body',
     declarations: {
-      'background-color': 'var(--neutral-5)',
+      'background-color': 'var(--muxui-semantic-color-neutral-5)',
       color: 'var(--muxui-semantic-content-default)',
     },
   },
@@ -251,9 +251,9 @@ export const PAGE_RULES = [
     // --background-color-box. --background-color-canvas stays the page's, because the
     // selected row paints it and stands out on the lighter canvas.
     declarations: {
-      'background-color': 'var(--neutral-12)',
-      'border-inline-end': '1px solid var(--neutral-20)',
-      '--background-color-box': 'var(--neutral-12)',
+      'background-color': 'var(--muxui-semantic-color-neutral-12)',
+      'border-inline-end': '1px solid var(--muxui-semantic-color-neutral-20)',
+      '--background-color-box': 'var(--muxui-semantic-color-neutral-12)',
     },
   },
   {
@@ -263,7 +263,7 @@ export const PAGE_RULES = [
     owner: 'browser/components/aboutlogins/content/aboutLogins.css',
     selector: 'login-filter',
     shadow: true,
-    declarations: { '--background-color-box': 'var(--neutral-10)' },
+    declarations: { '--background-color-box': 'var(--muxui-semantic-color-neutral-10)' },
   },
   {
     // login-item.css redeclares these on :host under prefers-color-scheme.
@@ -287,29 +287,29 @@ export const PAGE_RULES = [
     owner: 'toolkit/mozapps/extensions/content/aboutaddons.css',
     selector: '#full > #sidebar',
     declarations: {
-      'background-color': 'var(--neutral-12)',
-      'border-inline-end': '1px solid var(--neutral-20)',
+      'background-color': 'var(--muxui-semantic-color-neutral-12)',
+      'border-inline-end': '1px solid var(--muxui-semantic-color-neutral-20)',
     },
   },
   {
     pages: { pages: ['addons'], errorPages: [], chrome: [] },
     owner: 'toolkit/mozapps/extensions/content/aboutaddons.css',
     selector: '.sticky-container',
-    declarations: { 'background-color': 'var(--neutral-5)' },
+    declarations: { 'background-color': 'var(--muxui-semantic-color-neutral-5)' },
   },
   {
     // aboutaddons.css darkens the badge border under prefers-color-scheme: dark.
     pages: { pages: ['addons'], errorPages: [], chrome: [] },
     owner: 'toolkit/mozapps/extensions/content/aboutaddons.css',
     selector: '.addon-badge-recommended, .addon-badge-line',
-    declarations: { 'border-color': 'var(--neutral-20)' },
+    declarations: { 'border-color': 'var(--muxui-semantic-color-neutral-20)' },
   },
   {
     // aboutNetError.css redeclares it under prefers-color-scheme: dark.
     pages: { pages: [], errorPages: ABOUT_THEME_ERROR_PAGES, chrome: [] },
     owner: 'toolkit/themes/shared/aboutNetError.css',
     selector: 'body',
-    declarations: { '--warning-color': 'var(--warning-60)' },
+    declarations: { '--warning-color': 'var(--muxui-reference-color-warning-60)' },
   },
   {
     // progressmeter.css switches the fill under prefers-color-scheme: dark.
@@ -359,11 +359,11 @@ export const PAGE_RULES = [
     ...PRIVATE_BROWSING,
     selector: 'content-search-handoff-ui',
     declarations: {
-      '--content-search-handoff-ui-background-color': 'var(--neutral-10)',
+      '--content-search-handoff-ui-background-color': 'var(--muxui-semantic-color-neutral-10)',
       '--content-search-handoff-ui-color': 'var(--muxui-semantic-color-neutral-10-fg)',
       '--content-search-handoff-ui-fill': 'var(--muxui-semantic-color-neutral-10-fg)',
       '--content-search-handoff-ui-caret-color': 'var(--muxui-semantic-color-neutral-10-fg)',
-      '--content-search-handoff-ui-unfocused-border-color': 'var(--neutral-24)',
+      '--content-search-handoff-ui-unfocused-border-color': 'var(--muxui-semantic-color-neutral-24)',
       '--content-search-handoff-ui-fakefocus-border-color': 'var(--muxui-semantic-focus-ring)',
       '--content-search-handoff-ui-fakefocus-box-shadow-inner': 'var(--muxui-semantic-focus-ring)',
       '--content-search-handoff-ui-fakefocus-box-shadow-outer':

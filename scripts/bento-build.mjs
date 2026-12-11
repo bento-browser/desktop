@@ -415,23 +415,13 @@ export function engineStatus(repoRoot = DEFAULT_ROOT) {
   if (fs.existsSync(ctx.overlayManifestPath)) {
     for (const entry of readJson(ctx.overlayManifestPath).entries || []) owned.add(entry.destination);
   }
-  if (fs.existsSync(ctx.srcDir)) {
-    const collectSources = (directory, prefix = '') => {
-      for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-        const relative = `${prefix}${entry.name}`;
-        if (entry.isDirectory()) collectSources(path.join(directory, entry.name), `${relative}/`);
-        else if (entry.isFile() && relative !== 'README.md') owned.add(relative);
-      }
-    };
-    collectSources(ctx.srcDir);
-  }
+  for (const relative of sourceOverlayPaths(ctx)) owned.add(relative);
   owned.add('browser/branding/bento/');
   for (const name of extensionNames(ctx)) owned.add(`browser/extensions/${name}/`);
   for (const prefix of [
     'browser/app/profile/firefox.js',
     'browser/extensions/moz.build',
     'mozconfig',
-    '.gitignore',
   ]) owned.add(prefix);
   const configPath = path.join(ctx.root, 'bento.json');
   const displayVersion = fs.existsSync(configPath)
@@ -446,7 +436,6 @@ export function engineStatus(repoRoot = DEFAULT_ROOT) {
     if ((displayVersion && fs.readFileSync(target, 'utf8').trim() === displayVersion)
       || recordedVersionFiles.get(file) === sha256File(target)) owned.add(file);
   }
-  if (isExactReadmeOverlay(ctx, path.join(ctx.engineDir, 'README.md'))) owned.add('README.md');
   if (fs.existsSync(path.join(ctx.root, 'patches'))) {
     const patchFiles = [];
     const collect = (directory) => {
@@ -667,94 +656,16 @@ function extensionNames(ctx) {
 function generatedBrowserExtensionsMozBuild(ctx, config) {
   const baseline = baselineText(ctx, 'browser/extensions/moz.build', config);
   if (baseline === undefined) return undefined;
-  let base = baseline;
-  base = base.replace(/\n?# BEGIN BENTO BUILTIN ADDONS[\s\S]*?# END BENTO BUILTIN ADDONS\n?/g, '\n');
-  base = base.replace(/^DIRS \+= \["bento-shell", "bento-tools", "ublock-origin"\]\r?\n?/m, '');
-  base = base.trimEnd();
+  const base = baseline
+    .replace(/\n?# BEGIN BENTO BUILTIN ADDONS[\s\S]*?# END BENTO BUILTIN ADDONS\n?/g, '\n')
+    .trimEnd();
   const names = extensionNames(ctx).map((name) => `"${name}"`).join(', ');
   return `${base}\n\n# BEGIN BENTO BUILTIN ADDONS\nDIRS += [${names}]\n# END BENTO BUILTIN ADDONS\n`;
 }
 
-function generatedLegacyBrowserExtensionsMozBuild(ctx, config) {
-  const baseline = baselineText(ctx, 'browser/extensions/moz.build', config);
-  if (baseline === undefined) return undefined;
-  let base = baseline;
-  base = base.replace(/\n?# BEGIN BENTO BUILTIN ADDONS[\s\S]*?# END BENTO BUILTIN ADDONS\n?/g, '\n');
-  base = base.replace(/^DIRS \+= \["bento-shell", "bento-tools", "ublock-origin"\]\r?\n?/m, '');
-  base = base.trimEnd();
-  const names = extensionNames(ctx).map((name) => `"${name}"`).join(', ');
-  return `${base}\n\nDIRS += []\n\n# BEGIN BENTO BUILTIN ADDONS\nDIRS += [${names}]\n# END BENTO BUILTIN ADDONS\n`;
-}
-
 function isGeneratedBrowserExtensionsMozBuild(ctx, config, target) {
-  const actual = fs.readFileSync(target, 'utf8');
-  return actual === generatedBrowserExtensionsMozBuild(ctx, config)
-    || actual === generatedLegacyBrowserExtensionsMozBuild(ctx, config);
+  return fs.readFileSync(target, 'utf8') === generatedBrowserExtensionsMozBuild(ctx, config);
 }
-
-function generatedGitignore(ctx, config) {
-  const baseline = baselineText(ctx, '.gitignore', config);
-  if (baseline === undefined) return undefined;
-  const managed = sourceOverlayPaths(ctx);
-  const base = baseline.replace(/\r?\n+$/, '');
-  const existing = new Set(base.split(/\r?\n/));
-  const missing = managed.filter((relative) => !existing.has(relative));
-  return missing.length ? `${base}\n${missing.join('\n')}\n` : baseline;
-}
-
-function generatedLegacyGitignore(ctx, config) {
-  const baseline = baselineText(ctx, '.gitignore', config);
-  if (baseline === undefined) return undefined;
-  const managed = sourceOverlayPaths(ctx);
-  const base = baseline.replace(/\r?\n+$/, '');
-  const existing = new Set(base.split(/\r?\n/));
-  const missing = managed.filter((relative) => !existing.has(relative));
-  return missing.length ? `${base}\n\n${missing.join('\n')}` : baseline;
-}
-
-function isGeneratedGitignore(ctx, config, target) {
-  const actual = fs.readFileSync(target, 'utf8');
-  const current = generatedGitignore(ctx, config);
-  const legacy = generatedLegacyGitignore(ctx, config);
-  return (current !== undefined && sameKnownFinalNewline(actual, current))
-    || (legacy !== undefined && sameKnownFinalNewline(actual, legacy));
-}
-
-function isExactReadmeOverlay(ctx, target) {
-  const source = path.join(ctx.srcDir, 'README.md');
-  if (!fs.existsSync(source) || !targetExistsSync(target)) return false;
-  const stat = fs.lstatSync(target);
-  return stat.isSymbolicLink()
-    ? fs.readlinkSync(target) === source
-    : stat.isFile() && sha256File(target) === sha256File(source);
-}
-
-// configs/common/mozconfig as the legacy generator inlined it into engine/mozconfig,
-// before the debug, optimize and release flags moved from that file into the driver.
-const LEGACY_COMMON_MOZCONFIG = `# Bento Browser — shared mozconfig fragment.
-# Sourced by every per-platform mozconfig under configs/{linux,macos,windows}/.
-
-ac_add_options --enable-application=browser
-ac_add_options --with-app-name=bento
-ac_add_options --with-app-basename=Bento
-ac_add_options --with-branding=browser/branding/bento
-
-ac_add_options --disable-crashreporter
-ac_add_options --disable-tests
-ac_add_options --disable-debug
-ac_add_options --enable-release
-
-# Disable Mozilla telemetry reporting for the fork build. Keep release add-on
-# signature enforcement compiled in; Bento's own extensions are registered in
-# Firefox's built-in add-on location, which does not require normal XPI signing.
-# MOZ_SERVICES_HEALTHREPORT is intentionally NOT set here — it is an "implied"
-# configure option that mach derives from other settings and rejects when
-# overridden via mozconfig. Disable health-report at runtime via prefs/bento.js
-# (datareporting.healthreport.uploadEnabled = false) instead.
-export MOZ_REQUIRE_SIGNING=1
-export MOZ_TELEMETRY_REPORTING=
-export MOZ_DATA_REPORTING=
-`;
 
 // mach reads this line from engine/mozconfig to choose the object directory.
 const MOZ_OBJDIR_LINE = /^mk_add_options MOZ_OBJDIR=@TOPSRCDIR@\/(obj-[A-Za-z0-9._-]+)$/m;
@@ -824,16 +735,13 @@ const MACOS_DEPLOYMENT_TARGET = '11.0';
  * The configure options that depend on the build mode. `dev` and `debug` turn on
  * Firefox's developer options (--disable-release), which skip the serial fat-LTO Rust
  * link and allow incremental Rust builds; `release` keeps release codegen.
- * `previous` reproduces what drivers wrote before that split, which verification
- * still has to accept.
  */
-function modeOptions(mode, previous) {
+function modeOptions(mode) {
   const options = {
     dev: ['--disable-debug'],
     debug: ['--enable-debug', '--disable-optimize'],
     release: ['--disable-debug', '--enable-optimize', '--enable-rust-simd'],
   }[mode];
-  if (previous) return options;
   if (mode === 'release') return [...options, '--enable-release'];
   return [
     ...options,
@@ -842,12 +750,8 @@ function modeOptions(mode, previous) {
   ];
 }
 
-/**
- * `objdir` is a directory name, or undefined for the output of drivers that predate the
- * fixed directory. `previous` reproduces the output of drivers that predate the
- * dev/release split and the updater switch.
- */
-function generatedMozconfigText(ctx, config, mode, objdir, previous = false) {
+/** `objdir` is the obj-* directory name every mode builds into. */
+function generatedMozconfigText(ctx, config, mode, objdir) {
   const platformName = platformConfigName();
   const platformPath = path.join(ctx.root, 'configs', platformName, 'mozconfig');
   if (!fs.existsSync(platformPath)) fail(`missing ${path.relative(ctx.root, platformPath)}`);
@@ -858,26 +762,19 @@ function generatedMozconfigText(ctx, config, mode, objdir, previous = false) {
     fs.readFileSync(platformPath, 'utf8').trimEnd(),
     '',
     `# Bento ${selectedMode} build settings`,
-    ...modeOptions(selectedMode, previous).map((option) => `ac_add_options ${option}`),
-  ];
-  // Every mode builds into one directory. An undefined name reproduces the output
-  // of drivers that predate it, which verification still has to accept.
-  if (objdir) lines.push('', `mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/${objdir}`);
-  lines.push(
+    ...modeOptions(selectedMode).map((option) => `ac_add_options ${option}`),
+    '',
+    `mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/${objdir}`,
     '',
     `ac_add_options --with-branding=browser/branding/${config.brand}`,
     `ac_add_options --enable-update-channel=${config.updates.channel}`,
-  );
-  if (!previous) {
-    lines.push(
-      updater.enabled
-        ? '# Updater: compiled in (release build, bento.json updates.enabled)'
-        : config.updates.enabled === true
-          ? '# Updater: compiled out of dev and debug builds (only a release build compiles it in)'
-          : '# Updater: compiled out until the signed Bento update path exists (bento.json updates.enabled)',
-    );
-    if (!updater.enabled) lines.push('ac_add_options --disable-updater');
-  }
+    updater.enabled
+      ? '# Updater: compiled in (release build, bento.json updates.enabled)'
+      : config.updates.enabled === true
+        ? '# Updater: compiled out of dev and debug builds (only a release build compiles it in)'
+        : '# Updater: compiled out until the signed Bento update path exists (bento.json updates.enabled)',
+  ];
+  if (!updater.enabled) lines.push('ac_add_options --disable-updater');
   lines.push(
     `export ACCEPTED_MAR_CHANNEL_IDS=${config.updates.channel}`,
     `export MAR_CHANNEL_ID=${config.updates.channel}`,
@@ -891,70 +788,10 @@ function generatedMozconfigText(ctx, config, mode, objdir, previous = false) {
   return `${lines.join('\n')}\n`;
 }
 
-// The engine/mozconfig format of the previous build tool, accepted by source adoption
-// for engines created before the Bento driver. Exported so tests can write it.
-export function legacyMozconfigText(ctx, config) {
-  const platformPath = path.join(ctx.root, 'configs', platformConfigName(), 'mozconfig');
-  if (!fs.existsSync(platformPath)) return undefined;
-  const platform = fs.readFileSync(platformPath, 'utf8').trim();
-  const lines = [
-    '# This file is automatically generated. You should only modify this if you know what you are doing!',
-    '',
-    LEGACY_COMMON_MOZCONFIG.trimEnd(),
-    '',
-    '',
-    platform,
-    '',
-    '',
-    '',
-    '',
-    '# =====================',
-    '# Internal build config',
-    '# =====================',
-    '',
-    '# Release build settings',
-    'ac_add_options --disable-debug',
-    'ac_add_options --enable-optimize',
-    'ac_add_options --enable-rust-simd',
-    '',
-    '# Custom branding',
-    `ac_add_options --with-branding=browser/branding/${config.brand}`,
-    '',
-    '# Config for updates',
-    `ac_add_options --enable-update-channel=${config.updates.channel}`,
-    '',
-    `export ACCEPTED_MAR_CHANNEL_IDS=${config.updates.channel}`,
-    `export MAR_CHANNEL_ID=${config.updates.channel}`,
-    '',
-    `mk_add_options ACCEPTED_MAR_CHANNEL_IDS=${config.updates.channel}`,
-    '',
-    `export ZEN_FIREFOX_VERSION=${config.firefox.version}`,
-    `export MOZ_APPUPDATE_HOST=${config.updates.hostname}`,
-    '',
-    '',
-    '# MacOS specific settings',
-  ];
-  if (platformConfigName() === 'macos') lines.push(`export MOZ_MACBUNDLE_NAME="${config.build.macosBundleName || 'Bento'}.app"`);
-  return `${lines.join('\n')}\n`;
-}
-
-function sameKnownFinalNewline(actual, expected) {
-  const normalize = (value) => value.replaceAll('\r\n', '\n').replace(/\n$/, '');
-  return normalize(actual) === normalize(expected);
-}
-
 function isGeneratedMozconfig(ctx, config, actual) {
-  const normalizedLegacy = actual.replace(/^# Internal [A-Za-z]+ config$/m, '# Internal build config');
-  const withoutLegacyTrailingSpaces = normalizedLegacy.endsWith('\n  ')
-    ? normalizedLegacy.slice(0, -2)
-    : normalizedLegacy;
   // Which obj-* name a build used (BENTO_OBJDIR) does not make the file hand-edited.
   const anyObjDir = actual.replace(MOZ_OBJDIR_LINE, `mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/${FIXED_OBJDIR}`);
-  return ['dev', 'debug', 'release'].some((mode) => [false, true].some((previous) => (
-    anyObjDir === generatedMozconfigText(ctx, config, mode, FIXED_OBJDIR, previous)
-    || actual === generatedMozconfigText(ctx, config, mode, undefined, previous)
-  )))
-    || sameKnownFinalNewline(withoutLegacyTrailingSpaces, legacyMozconfigText(ctx, config) || '');
+  return ['dev', 'debug', 'release'].some((mode) => anyObjDir === generatedMozconfigText(ctx, config, mode, FIXED_OBJDIR));
 }
 
 const DEFAULT_RUNTIME_ENTRIES = [
@@ -1006,6 +843,11 @@ function generatedAddonFiles(ctx, name) {
  */
 function unverifiedEnginePaths(ctx, status) {
   if (fs.existsSync(path.join(ctx.stateDir, 'engine-state.json'))) return engineStateViolations(ctx.root);
+  // Firefox ignores mozconfig, so Git never reports it and managedEnginePaths lists it
+  // only when it is generated output. Any other existing mozconfig is a hand edit.
+  const editedMozconfig = targetExistsSync(path.join(ctx.engineDir, 'mozconfig'))
+    && !isRegeneratedEngineFile(ctx, loadConfig(ctx.root), 'mozconfig');
+  if (editedMozconfig) return [...new Set([...status.files, 'mozconfig'])];
   const files = [...new Set([...status.files, ...managedEnginePaths(ctx)])];
   if (!files.length || verifyManagedEngine(ctx, files)) return [];
   return status.files.length ? status.files : files;
@@ -1040,6 +882,8 @@ export function verifyManagedEngine(ctx, files) {
   const config = loadConfig(ctx.root);
   const overlayManifest = fs.existsSync(ctx.overlayManifestPath) ? readJson(ctx.overlayManifestPath) : undefined;
   const overlayEntries = new Map((overlayManifest?.entries || []).map((entry) => [entry.destination, entry]));
+  // src/README.md documents the overlay tree and is never copied into the engine.
+  const overlayPaths = new Set(sourceOverlayPaths(ctx));
   const sourceExact = (relative) => {
     const source = path.join(ctx.srcDir, relative);
     const target = path.join(ctx.engineDir, relative);
@@ -1119,8 +963,7 @@ export function verifyManagedEngine(ctx, files) {
         const target = path.join(ctx.engineDir, relative);
         return fs.existsSync(expected) && fs.existsSync(target) && sha256File(expected) === sha256File(target);
       }
-      if (relative === 'README.md') return isExactReadmeOverlay(ctx, path.join(ctx.engineDir, relative));
-      if (overlayEntries.has(relative) || fs.existsSync(path.join(ctx.srcDir, relative))) return sourceExact(relative);
+      if (overlayEntries.has(relative) || overlayPaths.has(relative)) return sourceExact(relative);
       if (relative.startsWith('browser/branding/bento/')) return brandingExact(relative);
       if (relative === 'browser/extensions/moz.build') {
         return isGeneratedBrowserExtensionsMozBuild(ctx, config, path.join(ctx.engineDir, relative));
@@ -1132,9 +975,6 @@ export function verifyManagedEngine(ctx, files) {
       }
       if (relative === 'mozconfig') {
         return isGeneratedMozconfig(ctx, config, fs.readFileSync(path.join(ctx.engineDir, relative), 'utf8'));
-      }
-      if (relative === '.gitignore') {
-        return isGeneratedGitignore(ctx, config, path.join(ctx.engineDir, relative));
       }
       return false;
     });
@@ -1288,8 +1128,7 @@ function engineStateViolations(repoRoot) {
   if (!fs.existsSync(statePath)) return verifyManagedEngine(ctx, status.files) ? [] : status.files;
   const state = readJson(statePath);
   const config = loadConfig(ctx.root);
-  // An older import may have recorded a .DS_Store; ignoring it also keeps its later deletion from failing.
-  const snapshot = new Map((state.entries || []).filter((entry) => !isFinderMetadata(entry.path)).map((entry) => [entry.path, entry]));
+  const snapshot = new Map((state.entries || []).map((entry) => [entry.path, entry]));
   const currentManaged = new Set([
     ...sourceOverlayPaths(ctx),
     ...managedEnginePaths(ctx),
@@ -1522,6 +1361,14 @@ async function commandDownload(ctx, version, { force = false, replaceStale = fal
   if (result.backup) process.stdout.write(`bento: previous source is recoverable at ${result.backup}\n`);
 }
 
+/**
+ * The recovery path for a lost `.bento/source-state.json` (a deleted or fresh `.bento/`
+ * next to an existing engine): writes the source state from the pristine base ref
+ * `refs/bento/firefox-base/<version>` and records the engine state again. It refuses an
+ * engine whose HEAD is not that base, or that holds changes neither the recorded state
+ * nor the current generated Bento output accounts for. Returns false when the base ref
+ * is missing.
+ */
 export function adoptExistingSource(ctx, config, version) {
   assertLocalBuildPaths(ctx.root);
   const ref = `refs/bento/firefox-base/${version}`;
@@ -1530,10 +1377,15 @@ export function adoptExistingSource(ctx, config, version) {
   const commit = identity.commit;
   const status = engineStatus(ctx.root);
   const unverified = unverifiedEnginePaths(ctx, status);
-  if (unverified.length) {
-    fail(`cannot adopt existing Firefox source with unverified changes: ${describeEnginePaths(unverified)}`);
-  }
   const engineStatePath = path.join(ctx.stateDir, 'engine-state.json');
+  if (unverified.length) {
+    // Without an engine state nothing records mozconfig, so deleting it is safe and the
+    // next build writes it again. A recorded mozconfig must stay, so no hint then.
+    const mozconfigHint = unverified.includes('mozconfig') && !fs.existsSync(engineStatePath)
+      ? '. engine/mozconfig does not match the generated file: move any local settings into the repository\'s root mozconfig, delete engine/mozconfig (the next build regenerates it), then retry'
+      : '';
+    fail(`cannot adopt existing Firefox source with unverified changes: ${describeEnginePaths(unverified)}${mozconfigHint}`);
+  }
   const previousSourceState = fs.existsSync(ctx.sourceStatePath) ? fs.readFileSync(ctx.sourceStatePath) : undefined;
   const previousEngineState = fs.existsSync(engineStatePath) ? fs.readFileSync(engineStatePath) : undefined;
   try {
@@ -1544,11 +1396,8 @@ export function adoptExistingSource(ctx, config, version) {
       baselineCommit: commit,
       archiveSha256: version === config.firefox.version ? config.firefox.source?.sha256 : undefined,
       sourceUrl: sourceUrl(config, version),
-      adopted: true,
     });
-    // Preserve the validated legacy/generated bytes as the ownership baseline.
-    // Future imports can then compare against this snapshot even after source
-    // inputs change, instead of reconstructing the old output from new inputs.
+    // Record the verified engine as the ownership baseline, as an import would.
     recordEngineState(ctx.root);
   } catch (error) {
     if (previousSourceState !== undefined) fs.writeFileSync(ctx.sourceStatePath, previousSourceState);
@@ -1761,15 +1610,13 @@ function readLocales(ctx, config) {
  * - `dir` is that directory when it exists, else undefined;
  * - `configured` is its path either way, for error messages;
  * - `note` is set when `dir` is not the configured directory.
- * `package` and `updates-browser` need the directory mach builds into, so they use the
- * default. `allowLegacy` is for syncing an existing old build before the
- * configured directory exists: it falls back to the single legacy engine/obj-* directory
- * (or an existing BENTO_OBJDIR) with a note, and throws when the choice is ambiguous.
- * A BENTO_OBJDIR the mozconfig does not name yet and that does not exist (the import
- * before the first build into a new tree) gives no directory, with a note, so the sync
- * skips it and the build's own sync links it; `configured` is then that directory.
+ * `package` and `updates-browser` need the directory mach builds into, so a BENTO_OBJDIR
+ * the mozconfig does not name fails them. `preferRequested` is for the sync scripts: it
+ * uses that BENTO_OBJDIR instead, with a note. When it does not exist yet (the import
+ * before the first build into a new tree) there is no directory, so the sync skips it
+ * and the build's own sync links it; `configured` is then that directory.
  */
-export function resolveObjDir(ctx, { allowLegacy = false } = {}) {
+export function resolveObjDir(ctx, { preferRequested = false } = {}) {
   const requested = requestedObjDirName(ctx);
   const configuredName = mozconfigObjDirName(ctx) ?? requested ?? FIXED_OBJDIR;
   const configured = path.join(ctx.engineDir, configuredName);
@@ -1777,26 +1624,14 @@ export function resolveObjDir(ctx, { allowLegacy = false } = {}) {
 
   if (requested && requested !== configuredName) {
     const mismatch = `BENTO_OBJDIR=${requested} differs from engine/${configuredName}, the directory engine/mozconfig builds into`;
-    if (!allowLegacy) fail(`${mismatch}; run pnpm run build with the same BENTO_OBJDIR, or unset it`);
+    if (!preferRequested) fail(`${mismatch}; run pnpm run build with the same BENTO_OBJDIR, or unset it`);
     const dir = path.join(ctx.engineDir, requested);
     if (!fs.existsSync(dir)) {
       return { dir: undefined, configured: dir, note: `${mismatch}, and engine/${requested} does not exist yet; pnpm run build creates it` };
     }
     return result(dir, `${mismatch}; using engine/${requested} as BENTO_OBJDIR asks`);
   }
-  if (fs.existsSync(configured)) return result(configured);
-  if (!allowLegacy || requested || !fs.existsSync(ctx.engineDir)) return result(undefined);
-
-  const legacy = fs.readdirSync(ctx.engineDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && entry.name.startsWith('obj-'))
-    .map((entry) => entry.name)
-    .sort(compareNames);
-  if (legacy.length > 1) {
-    fail(`engine/${configuredName} does not exist and several legacy Firefox object directories were found (${legacy.join(', ')}); run pnpm run build to create engine/${configuredName}, or set BENTO_OBJDIR to one of them`);
-  }
-  return legacy.length
-    ? result(path.join(ctx.engineDir, legacy[0]), `engine/${configuredName} does not exist; using the legacy object directory engine/${legacy[0]}. Run pnpm run build to create engine/${configuredName}.`)
-    : result(undefined);
+  return result(fs.existsSync(configured) ? configured : undefined);
 }
 
 /** The directory mach builds into, or a clear failure for commands that must not guess. */
@@ -2061,12 +1896,12 @@ async function commandBrowserUpdates(ctx) {
 
 /**
  * Prints the selected object directory for the shell scripts, which must not pick one
- * themselves. `--allow-legacy` lets sync scripts use an old build when the
- * configured directory does not exist yet (the fallback is announced on stderr);
+ * themselves. `--prefer-requested` lets sync scripts follow a BENTO_OBJDIR the
+ * mozconfig does not name yet (announced on stderr) instead of failing;
  * `--allow-missing` prints nothing instead of failing when there is no directory.
  */
-function commandObjDir(ctx, { allowLegacy, allowMissing }) {
-  const { dir, configured, note } = resolveObjDir(ctx, { allowLegacy });
+function commandObjDir(ctx, { preferRequested, allowMissing }) {
+  const { dir, configured, note } = resolveObjDir(ctx, { preferRequested });
   if (note) process.stderr.write(`bento: ${note}\n`);
   if (dir) process.stdout.write(`${dir}\n`);
   else if (!allowMissing) fail(`no Firefox object directory: ${path.relative(ctx.root, configured)} does not exist; run pnpm run build first`);
@@ -2098,14 +1933,14 @@ async function commandLicenseCheck(ctx) {
 
 function parseArgs(argv) {
   const command = argv[0] || 'help';
-  const options = { ui: false, force: false, replaceStale: false, allowMissing: false, allowLegacy: false };
+  const options = { ui: false, force: false, replaceStale: false, allowMissing: false, preferRequested: false };
   for (let index = 1; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === '--ui') options.ui = true;
     else if (argument === '--force') options.force = true;
     else if (argument === '--replace-stale') options.replaceStale = true;
     else if (argument === '--allow-missing') options.allowMissing = true;
-    else if (argument === '--allow-legacy') options.allowLegacy = true;
+    else if (argument === '--prefer-requested') options.preferRequested = true;
     else if (argument === '--jobs' || argument === '-j') options.jobs = Number(argv[++index]);
     else if (argument.startsWith('--jobs=')) options.jobs = Number(argument.slice('--jobs='.length));
     else if (argument === '--version') options.version = argv[++index];

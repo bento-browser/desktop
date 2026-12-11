@@ -36,6 +36,7 @@ initToolsPort({
     'bookmarks',
     'panelFocus',
     'externalMerge',
+    'duplicates',
   ],
 });
 

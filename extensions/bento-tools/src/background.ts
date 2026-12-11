@@ -4,7 +4,7 @@
 // keyboard registry. Accepts long-lived ports from bento-shell, sends an
 // initial snapshot + tools/booted Event, then streams batched deltas.
 
-import { handle } from './messaging/protocol-handler';
+import { forgetDuplicateCloses, handle } from './messaging/protocol-handler';
 import { createShellActionIntake, createWindowRegistry } from './messaging/shell-action-intake';
 import { TabRegistry } from './tabs/TabRegistry';
 import type { WindowClosingTabSnapshot } from './tabs/TabRegistry';
@@ -52,7 +52,8 @@ import { restoreParkedEntries } from './panels/ParkedRestore';
 import { PinnedPanelsStore } from './pinnedPanels/PinnedPanelsStore';
 import { TabFolderStore } from './tabFolders/TabFolderStore';
 import { SavedPanelsStore } from './saved-panels/SavedPanelsStore';
-import { BookmarksStore } from './bookmarks/BookmarksStore';
+import { PlacesBookmarksStore } from './places/PlacesBookmarksStore';
+import { followBookmarksSetting } from './places/followBookmarksSetting';
 import { BackupStore } from './backup/BackupStore';
 import {
   clearDevtoolsPanelMarker,
@@ -72,7 +73,6 @@ import { SettingsDomainService } from './settings-domain/SettingsDomainService';
 import { createSettingsClientTransport } from './settings-domain/SettingsClientTransport';
 import { BentoMutationCoordinator } from './mutations/BentoMutationCoordinator';
 import { OperationRegistry } from './settings-domain/OperationRegistry';
-import { removeRetiredSettingsStorage } from './settings-domain/retiredStorage';
 import { GraphOperationJournal, GraphOperationRecovery } from './replacement/GraphOperationJournal';
 import { PrivacyMutationService } from './privacy/PrivacyMutationService';
 import {
@@ -98,7 +98,9 @@ const pinnedPanels = new PinnedPanelsStore({
 });
 const tabFolders = new TabFolderStore();
 const savedPanels = new SavedPanelsStore();
-const bookmarks = new BookmarksStore();
+// Started and stopped with the Bookmarks manager setting (followBookmarksSetting below); while it
+// is off the store reads nothing and refuses every `bookmarks/*` action.
+const bookmarks = new PlacesBookmarksStore({ savedPanelsFolderGuid: () => savedPanels.folderGuid });
 const backup = new BackupStore({ workspaces, tabs, panels, pinnedPanels, settings, savedPanels });
 const mutationCoordinator = new BentoMutationCoordinator();
 const operationRegistry = new OperationRegistry();
@@ -851,7 +853,7 @@ async function buildPanelsSync(
     type: 'panels/sync',
     workspaceId,
     // Preserve any explicit raw workspace id on the event; shell/chrome
-    // presentation boundaries resolve aliases and unknown ids without
+    // presentation boundaries resolve unknown ids to Default without
     // mutating storage. Undefined still has an explicit Default hint.
     themeId: themeId ?? 'default',
     panels: valid,
@@ -930,7 +932,16 @@ const sleep = new SleepPolicy(tabs, settings, {
 const storesReady = Promise.all([
   tabs.init().catch((err) => console.error('[bento-tools] TabRegistry init failed:', err)),
   workspaces.init().catch((err) => console.error('[bento-tools] WorkspaceStore init failed:', err)),
-  settings.init().catch((err) => console.error('[bento-tools] SettingsStore init failed:', err)),
+  // The Bookmarks manager's store starts only once the setting is known, and only when it is on.
+  // Boot does not wait for its Places read: the start announces its snapshot when done. Its start
+  // never rejects: a failed read leaves the store `loadFailed` and `bookmarks/requestSnapshot`
+  // retries it.
+  settings
+    .init()
+    .catch((err) => console.error('[bento-tools] SettingsStore init failed:', err))
+    .then(() => {
+      void followBookmarksSetting(settings, bookmarks);
+    }),
   panels.init().catch((err) => console.error('[bento-tools] PanelStore init failed:', err)),
   pinnedPanels
     .init()
@@ -939,7 +950,11 @@ const storesReady = Promise.all([
   savedPanels
     .init()
     .catch((err) => console.error('[bento-tools] SavedPanelsStore init failed:', err)),
-  bookmarks.init().catch((err) => console.error('[bento-tools] BookmarksStore init failed:', err)),
+  // The prototype Bookmarks manager's own data (links, notes, to-dos) is discarded, not migrated:
+  // the manager now reads Firefox's bookmarks.
+  browser.storage.local
+    .remove('bento.bookmarks.v1')
+    .catch((err) => console.error('[bento-tools] removing the old bookmarks data failed:', err)),
   loadParkedWorkspaceTabs(),
 ]);
 
@@ -955,7 +970,6 @@ const startupRestored = new Promise<void>((resolve) => {
 const activationGenerations = createActivationGenerations();
 
 const bootReady = storesReady.then(async () => {
-  void removeRetiredSettingsStorage();
   await mutationCoordinator.runExclusive(() => graphRecovery.bootstrap());
   sleep.init();
   // Push the persisted contentColorMode to Firefox's content
@@ -1101,7 +1115,7 @@ const bootReady = storesReady.then(async () => {
 
   // Boot-time global active workspace, used by the orchestration steps
   // below (selected-tab activation, second backfill, panel restore).
-  // Pass null to getActiveId so it returns `#lastGlobalActiveId` — the
+  // Pass null to getActiveId so it returns `#fallbackActiveId` — the
   // persisted fallback that every window falls back to before activating
   // its own per-window workspace.
   const wsId = workspaces.getActiveId(null);
@@ -1531,11 +1545,10 @@ savedPanels.onChange((items) => {
   for (const wsId of workspaces.shownWorkspaceIds()) void emitPanelsSync(wsId);
 });
 
-// Bookmarks manager state reaches the documents of regular windows only: it is stored,
-// not private, so a private window never receives it.
-bookmarks.onChange((snapshot) => {
-  broadcastAudience('regular', { type: 'bookmarks/snapshot', snapshot });
-});
+// Firefox's bookmarks are shared with the regular windows and are not private, so the Bookmarks
+// manager's snapshots and deltas reach the documents of regular windows only. The store emits
+// nothing while the manager is off.
+bookmarks.onEvent((event) => broadcastAudience('regular', event));
 
 // "Add panel" trailer button (bento-shell-mount.js addNewPanel) creates the
 // tab at
@@ -1979,6 +1992,8 @@ browser.windows.onRemoved.addListener((windowId) => {
   discardPrivateWindow(windowId);
   activationGenerations.forget(windowId);
   prunePreferredActivationTabs((windowKey) => windowKey === String(windowId));
+  // A private window's closed addresses must not outlive it in an undo record.
+  forgetDuplicateCloses(windowId);
 });
 
 // A tab that leaves a window without closing (tear-out, drag to another window) never
@@ -2167,8 +2182,8 @@ async function handleWorkspaceActivation(
   // workspace switch, or panels created when another window owned
   // this workspace), those tabs MUST relocate to B so the panel
   // reconciler in B can materialize <browser> elements and the user
-  // can interact with them. Skipped for global activations (no
-  // windowId) — those are legacy/internal and don't have a target
+  // can interact with them. Skipped for activations without a
+  // windowId — those are tools-internal and don't have a target
   // window. Filtered STRICTLY by workspaceId === wsId so other
   // workspaces' tabs that happen to share a window aren't touched.
   if (targetWindowId !== null) {
@@ -2198,8 +2213,8 @@ async function handleWorkspaceActivation(
   // the same URL). The sidebar's tab list also excludes panels via
   // useWorkspaceTabIds, so this matches what the user sees.
   //
-  // wsTabs is filtered globally (across all windows) for the legacy
-  // global-activation path. For per-window activations we additionally
+  // wsTabs is filtered globally (across all windows) for an
+  // activation without a windowId. For per-window activations we additionally
   // restrict to the target window — combined with the move step above,
   // every wsId tab now lives in targetWindowId, so this filter just
   // doubles as a safety check.
@@ -2394,10 +2409,9 @@ browser.runtime.onConnectExternal.addListener((port) => {
   // window that no longer exists, and never throws. The shell document stamps
   // each dispatch with the WebExtension windowId of its chrome window; tools
   // uses it to scope per-window state (active workspace, panels/sync
-  // emission). It is null on older shell builds, on actions that fired before
-  // the document resolved its windowId, or in dev-loop scenarios where the bus
-  // is mocked. Handlers that need it fall back to legacy global semantics when
-  // null (no breaking change for single-window use).
+  // emission). It is null only for a document outside Bento's chrome (Ladle, the
+  // standalone preview) or when the mount script's window lookup failed;
+  // handlers that need it then act on the workspace store's fallback.
   const shellActionIntake = createShellActionIntake({
     windows: shellWindows,
     run: (action, sourceWindowId) =>
@@ -2463,8 +2477,9 @@ browser.runtime.onConnectExternal.addListener((port) => {
   //
   // Shell documents that are listening during this sequence request no
   // snapshots of their own (see useToolsPort.ts, "Shell bus bootstrap" in
-  // docs/technical/shell-chrome-bridge.md). Keep the six snapshots below and
+  // docs/technical/shell-chrome-bridge.md). Keep the snapshots below and
   // the per-workspace panels/sync complete, or those documents stay empty.
+  // The bookmarks snapshot goes out only while the manager is on.
   void bootReady.then(() => {
     send({ type: 'tools/booted', version: '0.0.0' });
     sendAudience('regular', { type: 'tabs/snapshot', tabs: tabs.snapshotRegular() });
@@ -2483,7 +2498,11 @@ browser.runtime.onConnectExternal.addListener((port) => {
     sendAudience('regular', { type: 'pinnedPanels/snapshot', entries: pinnedPanels.entries() });
     sendAudience('regular', { type: 'tabFolders/snapshot', folders: tabFolders.snapshot() });
     send({ type: 'savedPanels/snapshot', items: savedPanels.list() });
-    sendAudience('regular', { type: 'bookmarks/snapshot', snapshot: bookmarks.snapshot() });
+    // Not while a start (at boot or at runtime) is reading: the snapshot would say loadFailed, and
+    // the start's announce (or the document's own request) follows.
+    if (bookmarks.active && !bookmarks.loading) {
+      sendAudience('regular', { type: 'bookmarks/snapshot', snapshot: bookmarks.snapshot() });
+    }
     // Replay panels for EVERY workspace so a freshly mounted shell can
     // pre-populate its per-workspace panelsStore. Without this, the
     // sidebar tab-list filter (useWorkspaceTabIds) for non-active

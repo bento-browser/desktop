@@ -62,6 +62,7 @@ import { useAddressBarStore } from '../state/addressBar';
 import { useSearchEnginesStore } from '../state/searchEngines';
 import { usePanelFocusStore } from '../state/panelFocus';
 import { useExternalMergeStore } from '../state/externalMerge';
+import { useDuplicatesViewStore } from '../state/duplicatesView';
 import { WINDOW_LOCAL_SETTING_KEYS } from '@shared/windowLocalSettings';
 import { resolveThemeId } from '../theme/presets';
 import { sendChromeTitle } from './chromeTitle';
@@ -96,6 +97,7 @@ export const TOOLS_FAMILIES = [
   'addrbar',
   'panelFocus',
   'externalMerge',
+  'duplicates',
 ] as const;
 export type ToolsFamily = (typeof TOOLS_FAMILIES)[number];
 
@@ -115,6 +117,11 @@ const FAMILY_BY_EVENT: Partial<Record<Event['type'], ToolsFamily>> = {
   'tabFolders/changed': 'tabFolders',
   'savedPanels/snapshot': 'savedPanels',
   'bookmarks/snapshot': 'bookmarks',
+  'bookmarks/changed': 'bookmarks',
+  'bookmarks/favicons': 'bookmarks',
+  'bookmarks/openPrepared': 'bookmarks',
+  'bookmarks/fileResult': 'bookmarks',
+  'bookmarks/notice': 'bookmarks',
   'privacy/snapshot': 'privacy',
   'searchEngines/snapshot': 'searchEngines',
   'addrbar/results': 'addrbar',
@@ -125,6 +132,8 @@ const FAMILY_BY_EVENT: Partial<Record<Event['type'], ToolsFamily>> = {
   'externalMerge/progress': 'externalMerge',
   'externalMerge/complete': 'externalMerge',
   'externalMerge/error': 'externalMerge',
+  // Only the sidebar shows the duplicates view and its close notice.
+  'tabs/duplicatesClosed': 'duplicates',
 };
 
 /** Snapshots a document asks for after a replayed boot, per requested family. */
@@ -170,8 +179,8 @@ interface BusState {
    *     vite preview) — neither stamps the hash.
    *   - the chrome-side windowTracker import failed (rare; bento-shell-
    *     mount.js logs a warning in that case).
-   * In both cases bento-tools falls back to legacy global behaviour
-   * (single-window semantics). */
+   * In both cases bento-tools acts on its single-window fallback
+   * workspace. */
   windowId: number | null;
   /** Identifies this document's `hello`. The background tags its bootstrap
    * replay with it so only the joining document applies the replay. */
@@ -393,6 +402,9 @@ function forwardPendingPanelsToChrome(): void {
   if (pending) forwardPanelsToChrome(pending);
 }
 
+/** Whether the Bookmarks manager is on, as this document's settings mirror has it. */
+const bookmarksEnabled = () => useSettingsStore.getState().current?.bookmarksEnabled === true;
+
 function ensureConnection(): void {
   if (state.bus) return;
   if (typeof BroadcastChannel === 'undefined') {
@@ -418,6 +430,10 @@ function ensureConnection(): void {
     const event = data.event as Event;
     const family = FAMILY_BY_EVENT[event.type];
     if (family && !state.families?.has(family)) return;
+    // Tools sends none while the Bookmarks manager is off; one racing the switch is stale. Tools
+    // sends the settings before the first bookmarks snapshot, so a document that mirrors bookmarks
+    // must mirror settings too.
+    if (family === 'bookmarks' && !bookmarksEnabled()) return;
     switch (event.type) {
       case 'tools/booted': {
         const wasReady = state.ready;
@@ -461,6 +477,10 @@ function ensureConnection(): void {
         if (event.colorStamp)
           state.colorStamp = followColorStamp(state.colorStamp, event.colorStamp);
         useSettingsStore.getState().apply(event.settings, event.colorStamp?.flipAt);
+        // Tools dropped its bookmarks mirror when the manager went off; so does this document.
+        if (state.families?.has('bookmarks') && !bookmarksEnabled()) {
+          useBookmarksStore.getState().reset();
+        }
         // uiColorMode is delivered to chrome via the BENTO_PANELS title-
         // IPC payload (the panels/sync handler below includes it). We
         // intentionally do NOT write a dedicated BENTO_COLOR_MODE title
@@ -577,6 +597,21 @@ function ensureConnection(): void {
       case 'bookmarks/snapshot':
         useBookmarksStore.getState().apply(event.snapshot);
         return;
+      case 'bookmarks/changed':
+        useBookmarksStore.getState().applyChange(event.change);
+        return;
+      case 'bookmarks/favicons':
+        useBookmarksStore.getState().applyFavicons(event.entries);
+        return;
+      case 'bookmarks/openPrepared':
+        useBookmarksStore.getState().applyOpenPrepared(event.prepared);
+        return;
+      case 'bookmarks/fileResult':
+        useBookmarksStore.getState().applyFileResult(event.result);
+        return;
+      case 'bookmarks/notice':
+        useBookmarksStore.getState().applyNotice(event.notice);
+        return;
       case 'externalMerge/sources':
         useExternalMergeStore.getState().applySources(event, state.windowId);
         return;
@@ -591,6 +626,12 @@ function ensureConnection(): void {
         return;
       case 'externalMerge/error':
         useExternalMergeStore.getState().applyError(event, state.windowId);
+        return;
+      case 'tabs/duplicatesClosed':
+        if (state.windowId !== null && event.windowId !== state.windowId) return;
+        useDuplicatesViewStore
+          .getState()
+          .applyCloseResult({ operationId: event.operationId, count: event.count });
         return;
       default:
         return;
@@ -611,8 +652,8 @@ function ensureConnection(): void {
   }
   bus.post({ kind: 'hello', helloId: state.helloId });
 
-  // windowId was already captured synchronously from `?bentoWindowId=` at
-  // module load. Send shell/hello so bento-tools logs the windowId for
+  // windowId was already captured synchronously from the `#bentoWindowId`
+  // hash at module load. Send shell/hello so bento-tools logs the windowId for
   // this shell instance — useful as a startup log line for debugging.
   // The same windowId rides every subsequent dispatch via the
   // __windowId envelope.
@@ -659,12 +700,9 @@ export function initToolsPort({ families }: { families: readonly ToolsFamily[] }
 }
 
 /** React hook returning this shell document's chrome window's WebExtension
- * windowId, or null if it hasn't yet resolved (the brief gap between
- * mount and `browser.windows.getCurrent()` returning) or if the API isn't
- * available (Ladle / standalone preview). Subscribers re-render once the
- * windowId is captured so per-window selectors like
- * `useActiveWorkspaceForCurrentWindow()` flip from global fallback to
- * per-window state without a reload. */
+ * windowId, read from the `#bentoWindowId` hash at module load. Null outside
+ * Bento's chrome (Ladle, standalone preview) or when the mount script's window
+ * lookup failed. */
 export function useCurrentWindowId(): number | null {
   return useSyncExternalStore(subscribe, getWindowId, getWindowId);
 }
@@ -685,9 +723,8 @@ export function useToolsReady(): boolean {
 
 /** Dispatch an Action to bento-tools (via background). Automatically
  * stamps `__windowId` on the wire envelope so bento-tools can route
- * per-window. Documents that haven't yet resolved their windowId (the
- * brief async gap between mount and getCurrent) dispatch without the
- * stamp and bento-tools treats them as window-unknown. */
+ * per-window. A document without a windowId dispatches without the stamp
+ * and bento-tools treats it as window-unknown. */
 export function dispatch(action: Action): void {
   ensureConnection();
   const wireAction: WireAction =

@@ -95,9 +95,9 @@ export async function loadExternalMergeSources(): Promise<ExternalMergeSource[]>
   for (const candidate of candidates) {
     let snapshot: ExternalSessionSnapshot;
     try {
-      snapshot = (await browser.bentoExternalSessions.readSnapshot(
-        candidate.sourceId,
-      )) as ExternalSessionSnapshot;
+      snapshot = (await browser.bentoExternalSessions.readSnapshot(candidate.sourceId, {
+        forPreview: true,
+      })) as ExternalSessionSnapshot;
     } catch (err) {
       const message = safeFailureMessage(err);
       failures.push({ candidate, phase: 'read', message });

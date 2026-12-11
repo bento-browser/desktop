@@ -85,3 +85,100 @@ export function seedTabsAcrossWorkspaces(
   useTabsStore.getState().applySnapshot(tabs);
   return tabs;
 }
+
+/** A letter on a coloured square, so stories show favicons without the network. */
+export function letterFavicon(fill: string, letter: string): string {
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="${fill}"/>` +
+    `<text x="12" y="17" font-size="13" font-family="sans-serif" text-anchor="middle" fill="#fff">${letter}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+type PaletteTab = Pick<TabSnapshot, 'title' | 'url' | 'favIconUrl' | 'workspaceId'>;
+
+const PALETTE_PINS: PaletteTab[] = [
+  ['Linear', 'https://linear.app/bento/inbox', '#5e6ad2', 'L'],
+  ['Notion', 'https://www.notion.so/bento', '#191919', 'N'],
+  ['Calendar', 'https://calendar.google.com/', '#1a73e8', '31'],
+  ['Gmail', 'https://mail.google.com/mail/u/0/', '#d93025', 'M'],
+  ['GitHub', 'https://github.com/', '#24292f', 'G'],
+  ['Figma', 'https://www.figma.com/files', '#a259ff', 'F'],
+  ['Vercel', 'https://vercel.com/dashboard', '#000000', 'V'],
+  ['YouTube', 'https://www.youtube.com/', '#e62117', 'Y'],
+  ['Hacker News', 'https://news.ycombinator.com/', '#ff6600', 'H'],
+].map(([title, url, fill, letter]) => ({
+  title: title!,
+  url,
+  favIconUrl: letterFavicon(fill!, letter!),
+  workspaceId: 'w-work',
+}));
+
+const PALETTE_TABS: PaletteTab[] = [
+  {
+    title: 'bento-browser/desktop: Pull requests',
+    url: 'https://github.com/bento-browser/desktop/pulls',
+    favIconUrl: letterFavicon('#24292f', 'G'),
+    workspaceId: 'w-work',
+  },
+  {
+    title: 'CSS cascade layers',
+    url: 'https://developer.mozilla.org/en-US/docs/Web/CSS/@layer',
+    favIconUrl: letterFavicon('#1b1b1b', 'M'),
+    workspaceId: 'w-work',
+  },
+  {
+    title: 'Command palette v3',
+    url: 'https://www.figma.com/design/palette',
+    favIconUrl: letterFavicon('#a259ff', 'F'),
+    workspaceId: 'w-work',
+  },
+  // No favicon: the row shows the globe.
+  {
+    title: 'browser/base/content/browser.js',
+    url: 'https://searchfox.org/',
+    workspaceId: 'w-work',
+  },
+  {
+    title: 'Lofi beats to code to',
+    url: 'https://www.youtube.com/watch',
+    favIconUrl: letterFavicon('#e62117', 'Y'),
+    workspaceId: 'w-personal',
+  },
+  {
+    title: 'Attention Is All You Need',
+    url: 'https://arxiv.org/abs/1706.03762',
+    favIconUrl: letterFavicon('#b31b1b', 'a'),
+    workspaceId: 'w-research',
+  },
+];
+
+/** A title for the long-text stories. */
+export const LONG_PALETTE_TITLE =
+  'A very long tab title that keeps going well past the width of the command palette row, so it has to end in an ellipsis';
+
+/**
+ * The command palette's tabs, for seedPaletteWorkspaces: `pinned` pinned tabs of the Work
+ * workspace (up to nine), then tabs across the three workspaces, the first Work tab active.
+ * `longTitles` gives every tab LONG_PALETTE_TITLE.
+ */
+export function seedPaletteTabs({
+  pinned = 5,
+  longTitles = false,
+}: { pinned?: number; longTitles?: boolean } = {}): TabSnapshot[] {
+  const tabs = [
+    ...PALETTE_PINS.slice(0, pinned).map((tab) => ({ ...tab, pinned: true })),
+    ...PALETTE_TABS,
+  ].map((tab, index) =>
+    makeTab({
+      ...tab,
+      // Explicit, so a site without one gets no sample favicon from makeTab.
+      favIconUrl: tab.favIconUrl,
+      id: 101 + index,
+      index,
+      active: tab.title === PALETTE_TABS[0]!.title,
+      ...(longTitles ? { title: LONG_PALETTE_TITLE } : {}),
+    }),
+  );
+  useTabsStore.getState().applySnapshot(tabs);
+  return tabs;
+}

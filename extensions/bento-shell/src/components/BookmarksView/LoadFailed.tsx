@@ -1,7 +1,7 @@
-// Shown instead of the board when tools could not read the stored bookmarks (`status:
-// 'loadFailed'`). Tools refuses every change and writes nothing while the load has failed, so an
-// editable board would look like it saves and not. Retry asks for the snapshot again, which makes
-// tools read the storage once more.
+// Shown instead of the view when tools could not read Firefox's bookmarks (`status:
+// 'loadFailed'`). Tools refuses every change while the load has failed, so an editable view would
+// look like it saves and not. Retry asks for the snapshot again, which makes tools read Places
+// once more.
 
 import { useEffect, useState } from 'react';
 import { Button, Text } from '@muxui/react';
@@ -24,7 +24,7 @@ export function LoadFailed({ snapshot, onRetry, onClose }: LoadFailedProps) {
           {"Bookmarks couldn't load"}
         </Text>
         <Text variant="body" size="sm" color="muted">
-          Your saved bookmarks have not been changed. Nothing can be edited until they load.
+          Your bookmarks have not been changed. Nothing can be edited until they load.
         </Text>
         <div className="bento-bookmarks__empty-actions">
           <Button

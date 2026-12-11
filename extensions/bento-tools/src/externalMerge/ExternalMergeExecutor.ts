@@ -245,6 +245,23 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string)
   });
 }
 
+// Icons come from the source browser's own icon store, looked up in one batch once the tabs
+// exist. The merge does not wait for it: completion, cancellation and the in-flight guard are
+// independent of the lookup, and a missing reader or a failed lookup leaves the default icon.
+function startImportedFaviconLookup(
+  sourceId: string,
+  tabs: Array<{ tabId: number; url: string }>,
+): void {
+  const api = browser.bentoExternalSessions;
+  if (tabs.length === 0 || typeof api?.applyImportedFavicons !== 'function') return;
+  // Through a promise, so a synchronous argument error from the WebExtension layer is caught too.
+  Promise.resolve()
+    .then(() => api.applyImportedFavicons(sourceId, tabs))
+    .catch((err: unknown) => {
+      console.warn('[bento-tools] externalMerge: imported tab icons failed:', err);
+    });
+}
+
 async function createImportedTab(
   ctx: HandlerContext,
   workspace: Workspace,
@@ -318,6 +335,8 @@ export async function executeExternalMerge(
     importedTabs: summary.tabsOpened,
   });
   let cancelRequested = false;
+  // Keyed by the source tab's URL, which is what the source browser's icon store records.
+  const iconTargets: Array<{ tabId: number; url: string }> = [];
 
   for (let planIndex = 0; planIndex < plans.length; planIndex++) {
     const plan = plans[planIndex]!;
@@ -356,6 +375,7 @@ export async function executeExternalMerge(
           summary.failedTabs++;
         } else {
           createdTabs.push({ source: tab.source, tabId });
+          iconTargets.push({ tabId, url: tab.source.url });
           summary.tabsOpened++;
           siteStatus = 'opened';
           if (tab.source.pinned) summary.pinnedTabsOpened++;
@@ -448,6 +468,9 @@ export async function executeExternalMerge(
       break;
     }
   }
+
+  // Tabs a cancelled merge already added keep their place, so they get icons too.
+  startImportedFaviconLookup(session.sourceId, iconTargets);
 
   if (cancelRequested) {
     throw cancellationError();

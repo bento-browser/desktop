@@ -18,9 +18,9 @@ const shellPackage = JSON.parse(
   fs.readFileSync(path.join(root, 'extensions/bento-shell/package.json'), 'utf8'),
 );
 // Pin the published package and registry integrity so lock tampering fails offline.
-const muxuiVersion = '0.1.0-rc.6';
+const muxuiVersion = '0.1.0-rc.7';
 const muxuiIntegrity =
-  'sha512-MJzCOYP8UDQ49A6DwdD/7x4Qo6vfAFVcH67/1UHMHJnQW7c1zMLCC0kZ2bS9RAkkHjvHP+vDmJkSFQJvWZZ6VA==';
+  'sha512-+lE0BnAA6KgRYNCixMk6MqRHmPZEaNxU9RVKQ8Nq+TJAKwJgAQi81H9p0KS9QjTF6H2kaTNYRy6lw3cls5HXYg==';
 const muxuiTarball = `https://registry.npmjs.org/@muxui/react/-/react-${muxuiVersion}.tgz`;
 
 const APPROVED_SHELL_RUNTIME_DEPENDENCIES = Object.freeze({

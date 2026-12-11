@@ -28,7 +28,7 @@ function SidebarFrame({
         width: collapsed ? COLLAPSED_SIDEBAR_WIDTH : 300,
         boxSizing: 'border-box',
         backgroundColor: 'var(--bento-brand-bg)',
-        padding: collapsed ? '0 var(--bento-sidebar-collapsed-inline-padding)' : 'var(--space-xs)',
+        padding: collapsed ? '0 var(--bento-sidebar-collapsed-inline-padding)' : 'var(--muxui-reference-dimension-space-xs)',
         display: collapsed ? 'flex' : undefined,
         justifyContent: collapsed ? 'center' : undefined,
       }}
@@ -324,7 +324,20 @@ const STATE_TABS: TabSnapshot[] = [
     url: 'https://example.org/',
     loading: true,
   }),
-  makeTab({ id: 23, title: 'Sleeping', url: 'https://example.org/', discarded: true }),
+  makeTab({
+    id: 23,
+    title: 'Sleeping (faded, grayscale favicon)',
+    url: 'https://developer.mozilla.org/',
+    favIconUrl: 'https://developer.mozilla.org/favicon.ico',
+    discarded: true,
+  }),
+  makeTab({
+    id: 29,
+    title: 'Sleeping (no favicon)',
+    url: 'https://example.org/',
+    favIconUrl: undefined,
+    discarded: true,
+  }),
   makeTab({
     id: 24,
     title: 'Unavailable',
