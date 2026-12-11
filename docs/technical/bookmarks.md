@@ -963,6 +963,18 @@ and never calls Firefox's original ([pitfall](#popover-and-toolbar)).
   `contentTitle`, or the spec when there is none.
 - **Bookmarked page.** Nothing happens: no removal (the star removes, `Cmd/Ctrl+D` only adds), no
   panel, no error.
+- **Known limitation: "Edit" labels.** On a bookmarked page Firefox's
+  `BookmarkingUI.updateBookmarkPageMenuItem` relabels the Bookmarks menu item to "Edit This
+  Bookmark" and the app menu and page context menu items to "Edit Bookmark". With the manager off
+  those items do nothing, by decision: `Cmd/Ctrl+D` never changes an existing bookmark. Firefox
+  counts a bookmark in Saved panels too, so on a page saved only as a panel it shows "Edit" while
+  `Cmd/Ctrl+D` adds a bookmark. Neither is a regression.
+- **Setting not known yet.** `currentBookmarksEnabled` starts false until the window's first
+  `BENTO_PANELS` with `bookmarksEnabled` (`applyChromeBookmarksEnabled` sets
+  `bookmarksSettingKnown`). Until then the patch returns a resolved promise and does nothing in a
+  regular window, so a `Cmd/Ctrl+D` at window start never adds to Other Bookmarks in a window whose
+  manager is on. A private window does not wait: it never uses the Bento store, so the setting does
+  not change what it does.
 - **Races.** The add shares `sidebarAddressBookmarkTogglesInFlight` (key `tabId:spec`) with the
   star, so a second `Cmd/Ctrl+D`, or a star click, while one is in flight is dropped; a tab or page
   change while Places answers drops the add.

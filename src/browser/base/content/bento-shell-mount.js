@@ -2790,6 +2790,9 @@
   // Whether the Bookmarks manager is on in Settings. BENTO_PANELS carries it; until the first one
   // arrives the window assumes the setting's default (off).
   let currentBookmarksEnabled = false;
+  // Whether a BENTO_PANELS with the setting has arrived. Until then a regular window does not know
+  // whether Cmd+D asks for the popup or adds to Places, so patchBookmarkPageCommand does nothing.
+  let bookmarksSettingKnown = false;
 
   // The overlays whose hosts stack above the view: all of them but the view and the tooltip, whose
   // host stays laid out and never takes the focus. scripts/overlay-surfaces.test.mjs keeps this
@@ -3061,8 +3064,10 @@
   // a view that is open or waiting for its document, as a usual close does, and gives the Library its
   // key back; showBookmarksView refuses from then on. On points the key at the view again. Firefox's
   // bookmarks are not touched either way; while off, bento-tools stops following Places and refuses
-  // every bookmarks/* action, and the star, Cmd/Ctrl+D and the Library are Firefox's own.
+  // every bookmarks/* action, the Library is Firefox's own, and the stars and Cmd/Ctrl+D use
+  // Places directly (addPlacesBookmarkForSelectedPage).
   function applyChromeBookmarksEnabled(enabled) {
+    bookmarksSettingKnown = true;
     // The toolbar follows the payload, not a change: the first one confirms the default.
     applyBookmarksToolbar(enabled);
     if (enabled === currentBookmarksEnabled) return;
@@ -3513,6 +3518,10 @@
     if (typeof original !== 'function') return;
     hook.__bentoBookmarkPagePatched = true;
     hook.bookmarkPage = function () {
+      // A regular window waits for the setting rather than guess; a private window never uses the
+      // Bento store, so the setting does not change what it does.
+      const isPrivate = BentoPrivateBrowsingUtils.isWindowPrivate(window);
+      if (!bookmarksSettingKnown && !isPrivate) return Promise.resolve();
       if (!isBentoBookmarksActive()) return addPlacesBookmarkForSelectedPage();
       requestBookmarkPopup();
       return Promise.resolve();

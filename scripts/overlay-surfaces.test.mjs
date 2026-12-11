@@ -509,7 +509,8 @@ const HOST_Z_INDEX = (() => {
  * `windowId` is what chrome's window tracker answers: a number, or null when the lookup fails.
  * `fadeMs` is the opacity transition the stylesheet gives every overlay host (the Mux modal
  * role) but the Bookmarks view's, which has none; 0 stands for reduced motion. An inline
- * `transition: none` wins, as in CSS.
+ * `transition: none` wins, as in CSS. `bookmarksEnabled` is the manager setting a BENTO_PANELS
+ * has already brought; `bookmarksSettingKnown: false` is a window that has had none yet.
  */
 function makeWorld({
   windowId = 7,
@@ -517,6 +518,7 @@ function makeWorld({
   privateWindow = false,
   presentationQuery,
   bookmarksEnabled = false,
+  bookmarksSettingKnown = true,
 } = {}) {
   let rowAnchorable = true;
   let clock = 1000;
@@ -613,12 +615,14 @@ function makeWorld({
   let placesLookup = async () => [];
   /** The Firefox bookmarks chrome added (PlacesUtils.bookmarks.insert). */
   const placesInserts = [];
+  /** What the insert does; a test swaps in one that fails. */
+  let placesInsert = async (info) => {
+    placesInserts.push(info);
+  };
   const placesUtils = {
     bookmarks: {
       unfiledGuid: 'unfiled_____',
-      insert: async (info) => {
-        placesInserts.push(info);
-      },
+      insert: (info) => placesInsert(info),
     },
   };
   /** The selected tab's <browser>, as the mount reads its title. */
@@ -627,6 +631,7 @@ function makeWorld({
       return page.title;
     },
   };
+  let activeMainBrowser = pageBrowser;
   let addressSnapshots = 0;
   const mutationObservers = [];
   class FakeMutationObserver {
@@ -743,7 +748,7 @@ function makeWorld({
     getSelectedWebExtensionTabId: () => page.tabId,
     activeMainBrowserSpec: () => page.spec,
     normalizeBookmarkUrlSpec: (url) => String(url || ''),
-    getActiveMainBrowser: () => pageBrowser,
+    getActiveMainBrowser: () => activeMainBrowser,
     // Places, which the panel header star reads and Cmd+D adds to when the window does not use
     // the Bento store.
     getPlacesUtils: () => placesUtils,
@@ -794,6 +799,7 @@ function makeWorld({
     let bookmarksViewReturnFocus = null;
     let bookmarksViewSelectedBrowser = null;
     let currentBookmarksEnabled = ${bookmarksEnabled};
+    let bookmarksSettingKnown = ${bookmarksSettingKnown};
     let addrbarOpenSeq = 0;
     let pendingAddrbarReveal = null;
     let pendingAddrbarOpenRequest = null;
@@ -993,6 +999,13 @@ function makeWorld({
     page,
     setPlacesLookup: (lookup) => {
       placesLookup = lookup;
+    },
+    setPlacesInsert: (insert) => {
+      placesInsert = insert;
+    },
+    /** Another tab's <browser> becomes the one the window shows. */
+    setActiveMainBrowser: (browser) => {
+      activeMainBrowser = browser;
     },
     /** What document.querySelector answers (the panel header star of the selected tab). */
     setQuery: (query) => {
@@ -3149,7 +3162,55 @@ test('with the manager off, Cmd+D changes nothing on a bookmarked page or one th
   answer([]);
   await pending;
   assert.equal(world.placesInserts.length, 1);
+
+  // Another tab with the same page was selected while Places answered: nothing is added.
+  const switching = world.placesCommandHook.bookmarkPage();
+  world.setActiveMainBrowser({ contentTitle: 'Other tab' });
+  answer([]);
+  await switching;
+  assert.equal(world.placesInserts.length, 1);
   assert.deepEqual(world.firefoxBookmarkPage, []);
+});
+
+test('with the manager off, a Cmd+D whose Places lookup or insert fails still resolves', async () => {
+  const world = makeWorld();
+  world.patchBookmarkPageCommand();
+  world.setPlacesLookup(async () => {
+    throw new Error('lookup failed');
+  });
+  await world.placesCommandHook.bookmarkPage();
+  assert.deepEqual(world.placesInserts, []);
+
+  world.setPlacesLookup(async () => []);
+  world.setPlacesInsert(async () => {
+    throw new Error('insert failed');
+  });
+  await world.placesCommandHook.bookmarkPage();
+  assert.equal(world.events.warnings.length, 2, 'each failure is logged');
+});
+
+test('Cmd+D does nothing in a regular window until the first BENTO_PANELS brings the setting', async () => {
+  for (const enabled of [false, true]) {
+    const world = makeWorld({ bookmarksSettingKnown: false });
+    world.patchBookmarkPageCommand();
+    const result = world.placesCommandHook.bookmarkPage();
+    assert.equal(typeof result?.then, 'function');
+    await result;
+    assert.deepEqual(world.placesInserts, [], 'nothing is added');
+    assert.deepEqual(askedForStar(world), [], 'no popup is asked for');
+    assert.deepEqual(world.firefoxBookmarkPage, [], 'Firefox is not asked');
+
+    world.applyChromeBookmarksEnabled(enabled);
+    await world.placesCommandHook.bookmarkPage();
+    assert.equal(world.placesInserts.length, enabled ? 0 : 1);
+    assert.equal(askedForStar(world).length, enabled ? 1 : 0);
+  }
+
+  // A private window never uses the Bento store: it adds without waiting for the setting.
+  const priv = makeWorld({ privateWindow: true, bookmarksSettingKnown: false });
+  priv.patchBookmarkPageCommand();
+  await priv.placesCommandHook.bookmarkPage();
+  assert.equal(priv.placesInserts.length, 1);
 });
 
 test('with the manager off, a second Cmd+D while the first is adding does not add twice', async () => {
