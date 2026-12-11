@@ -1895,15 +1895,22 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   Bookmarks Toolbar folder: bookmarks as buttons, folders as menus, separators as hairlines,
   an overflow menu when the items do not fit, and a button that opens the Bookmarks view. The
   toolbar host and the `bento-bookmarks-toolbar` root attribute are as before. Private windows and
-  a window with the manager off keep Firefox's Places star, `Cmd+D` and toolbar untouched.
+  a window with the manager off keep Firefox's toolbar untouched; their `Cmd+D` adds the page
+  through the address row star's Places path (changed 2026-12-11, see below).
 - Vanilla Firefox surface touched or depended on:
   - `PlacesCommandHook.bookmarkPage` (`browser-places.js`): replaced once per window, at the
     mount script's evaluation. `global-scripts.js` loads `browser-places.js` before
     `browser-main.js` and before the body (where `browser-box.inc.xhtml` includes the mount
     script), so the global exists; if it is missing the patch waits for `load` and then warns.
-    The wrapper calls Firefox's original, with its arguments, whenever the window is private or
-    the manager is off (read at each call), and otherwise asks for the popup and returns a
-    resolved promise. Every entry point calls it through the global object at call time:
+    The replacement never calls Firefox's original. Whenever the window is private or the
+    manager is off (read at each call) it adds the selected page through the address row star's
+    Places path (`addPlacesBookmarkForSelectedPage`: Other Bookmarks, the page title, nothing on
+    a page that cannot be bookmarked or already has a bookmark outside Saved panels) and returns
+    that promise, which never rejects; otherwise it asks for the popup and returns a resolved
+    promise. Until 2026-12-11 it called the original there, which throws
+    `PageActions: No anchor node for bookmark` because its edit panel anchors to the address-bar
+    star Bento hides, so `Cmd+D` did nothing. Firefox's callers pass no arguments. Every entry
+    point calls it through the global object at call time:
     `Browser:AddBookmarkAs` (`browser-sets.js`: `Cmd/Ctrl+D`, the Bookmarks and app menus, the
     page context menu) and `BookmarkingUI.onStarCommand` (Firefox's own star).
     `bentoCompatNoteNative` records the original before it is replaced.
@@ -1968,7 +1975,8 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   Firefox chrome; the popup must cover the toolbar strip; the panel header star is chrome-drawn.
   The documents themselves are extension pages.
 - Firefox update risk: if `PlacesCommandHook.bookmarkPage` is renamed or an entry point stops
-  calling it through the object, that entry point opens Firefox's own star panel again (the
+  calling it through the object, that entry point reaches Firefox's own star panel again, which
+  has no anchor in Bento and throws (the
   `[bento-compat] missing PlacesCommandHook.bookmarkPage` probe and the engine check for
   `Browser:AddBookmarkAs` catch both). The data behind the popup and the toolbar is the
   bento-places experiment, so its update risks apply to them. If `skipintoolbarset` stops being honoured, CustomizableUI
@@ -1997,9 +2005,12 @@ token)` finds a live grant for that exact tab and token, deletes it, and
   `overflow` popup); a bookmark added to that folder in the Library appears at once;
   the sidebar and splitters keep their compensation (no gap above the sidebar address field);
   drag the sidebar splitter and toggle the sidebar with the toolbar open and watch the toolbar's
-  left edge follow the strip. Turn the manager off in Settings: Firefox's toolbar, star and
-  `Cmd+D` return without a restart; turn it on again: the Bento ones. In a private window
-  `Cmd+D`, the star and the toolbar are Firefox's. Run `pnpm run firefox:compat:engine` and
+  left edge follow the strip. Turn the manager off in Settings: Firefox's
+  toolbar returns without a restart, and `Cmd+D`, the Bookmarks menu item and the page context
+  menu item add an unsaved page to Other Bookmarks with no panel (the sidebar star fills) and
+  change nothing on a saved one, with no `No anchor node for bookmark` in the Browser Console;
+  turn it on again: the Bento ones. In a private window the toolbar is Firefox's and `Cmd+D`
+  adds the page the same way. Run `pnpm run firefox:compat:engine` and
   confirm `PlacesCommandHook.bookmarkPage`, `Browser:AddBookmarkAs`, `personal-bookmarks`,
   `personal-toolbar-empty` and `skipintoolbarset` are found, and watch the Browser Console for
   `[bento-compat] missing`.
@@ -5099,8 +5110,8 @@ below is generated; edit the registry, then run
 | `personal-bookmarks` | source (engine only) | Firefox bookmark items of the bookmarks toolbar (the Places toolbar; a customizable toolbar item, so no runtime probe). While the Bookmarks manager is on in a regular window the stylesheet hides it (display: none) in favour of the Bento toolbar frame. If the id changes, both toolbars show side by side. | `src/browser/base/content/bento-shell-mount.css#personal-bookmarks` | `browser/base/content/navigator-toolbox.inc.xhtml:562` |
 | `personal-toolbar-empty` | source (engine only) | Firefox hint shown on an empty bookmarks toolbar. The stylesheet hides it (display: none) while the Bento toolbar frame is in use. If the id changes, an empty Firefox profile shows the hint under the Bento frame. | `src/browser/base/content/bento-shell-mount.css#personal-toolbar-empty` | `browser/base/content/navigator-toolbox.inc.xhtml:555` |
 | `skipintoolbarset` | source (engine only) | Attribute on #bento-bookmarks-toolbar-host. CustomizableUI skips such children of a customizable toolbar when it builds placements, saves them and resets, so the host is not mistaken for a widget and removed. | `createBookmarksToolbarHost` | `browser/components/customizableui/CustomizableUI.sys.mjs:1553` |
-| `PlacesCommandHook.bookmarkPage` | method (runtime) | The one function behind Cmd+D, the Bookmarks menu and app menu items, the page context menu and Firefox star. In a regular window with the Bookmarks manager on, Bento replaces it (once per window, at script start: browser-places.js loads before the mount script) with a request for the bookmark popup; private windows and the opt-out call the original. | `patchBookmarkPageCommand` | `browser/base/content/browser-places.js:410` |
-| `Browser:AddBookmarkAs` | source (engine only) | The command Cmd+D and the Bookmarks menu run. Its handler in browser-sets.js calls PlacesCommandHook.bookmarkPage(), which is where Bento intercepts it. If the handler stops calling it, Cmd+D bypasses the Bento popup. | `patchBookmarkPageCommand` | `browser/base/content/browser-sets.js:166` |
+| `PlacesCommandHook.bookmarkPage` | method (runtime) | The one function behind Cmd+D, the Bookmarks menu and app menu items, the page context menu and Firefox star. Bento replaces it once per window, at script start (browser-places.js loads before the mount script): in a regular window with the Bookmarks manager on it requests the bookmark popup; in a private window or with the manager off it adds the page to Other Bookmarks as the address row star does, and leaves a bookmarked page as it is. The original is never called: its edit panel anchors to the address-bar star Bento hides. | `patchBookmarkPageCommand` | `browser/base/content/browser-places.js:410` |
+| `Browser:AddBookmarkAs` | source (engine only) | The command Cmd+D and the Bookmarks menu run. Its handler in browser-sets.js calls PlacesCommandHook.bookmarkPage(), which is where Bento intercepts it. If the handler stops calling it, Cmd+D bypasses Bento (the popup, or the direct add with the manager off) and reaches the Firefox panel, which has no anchor in Bento. | `patchBookmarkPageCommand` | `browser/base/content/browser-sets.js:166` |
 | `manBookmarkKb` | element (runtime) | Firefox's Show All Bookmarks (Library) key in mainKeyset. Bento removes its command attribute (keeping the value on the key in data-bento-library-command) and listens for the command event the key then raises on itself, to toggle the Bookmarks view. Turning the Bookmarks manager off in Settings puts the command attribute back, so the key opens the Library again. The menu items and toolbar buttons keep Browser:ShowAllBookmarks, so the Library stays reachable. A private window keeps the stock key. | `retargetLibraryKeyToBookmarksView`, `restoreLibraryKey` | `browser/base/content/browser-sets.inc.xhtml:292` |
 | `mainPopupSet` | element (runtime) | Popup set that hosts the Bento chrome menus: the panel history popup and the native sidebar right-click menu. | `ensurePanelHistoryPopup`, `showNativeSidebarMenu` | `browser/base/content/main-popupset.inc.xhtml:5` |
 | `menu and menuitem image attribute (.menu-icon srcset)` | source (engine only) | The sidebar menu's workspace rows set image (a data: URL) on a menuitem-iconic or menu-iconic item; menu.js copies it to the srcset of the item's .menu-icon <html:img>, the first child of the item's markup. | `appendNativeMenuItems` | `toolkit/content/widgets/menu.js:196` |

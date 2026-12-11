@@ -871,8 +871,9 @@ toolbar strip, [below](#saving-pages-and-the-bookmarks-toolbar)).
    ([overlay-documents.md](overlay-documents.md#bookmarks-view)). `currentBookmarksEnabled` starts
    `false`, so a window that has not heard from tools yet behaves as with the manager off. While it is
    off, `showBookmarksView` refuses every path (title routes, the key, the toggle), an open view
-   closes, the popup is hidden, `Cmd/Ctrl+Shift+O` opens Firefox's Library again, the star,
-   `Cmd/Ctrl+D` and the toolbar are Firefox's, and the panel header stars use Places directly.
+   closes, the popup is hidden, `Cmd/Ctrl+Shift+O` opens Firefox's Library again, the toolbar is
+   Firefox's, the address row and panel header stars toggle Places directly, and `Cmd/Ctrl+D` adds
+   the page to Places directly ([below](#manager-off-and-private-windows)).
    `isBentoBookmarksActive` (on and not a private window) is the gate every other chrome path asks.
 
 The three fallbacks (`useBookmarkManager.ts`, `CommandPalette.tsx`, the mount script's
@@ -913,7 +914,8 @@ popover documents that stay loaded after Off hold nothing. `useRequestBookmarksS
 view ask for a snapshot only while `useBookmarkManagerOn`.
 
 Not the manager, and unchanged while off: the address row star (chrome's `PlacesUtils` lookup and
-toggle), the panel header star, `Cmd/Ctrl+D` and the page menus (Firefox's star panel), the Library,
+toggle), the panel header star, `Cmd/Ctrl+D` and the page menus (chrome's `PlacesUtils` add, the
+star's path), the Library,
 Firefox's bookmarks toolbar, the saved panels (`SavedPanelsStore`) and the address bar's bookmark
 results (`AddressSearch`). None of them reads the manager's store. Nothing is deleted in either
 direction, and History and Downloads are unaffected.
@@ -921,9 +923,9 @@ direction, and History and Downloads are unaffected.
 ## Saving pages and the bookmarks toolbar
 
 With the manager on, in a regular window, the bookmark star, `Cmd/Ctrl+D` and the bookmarks toolbar
-work on Places through the same mirror. Private windows and the opt-out keep Firefox's own paths
-unchanged (the native star panel through the original `PlacesCommandHook.bookmarkPage`, the panel
-header star's Places toggle, the native toolbar items).
+work on Places through the same mirror. Private windows and the opt-out use chrome's direct Places
+paths (the address row and panel header stars' toggles, `Cmd/Ctrl+D`'s add,
+[below](#manager-off-and-private-windows)) and Firefox's native toolbar items.
 
 - **Source of truth.** Places. No new action or stored field: a save is `bookmarks/create` with a
   request id, and edits are `update`, `move`, `setTags`, `setDefaultFolder` and `remove`.
@@ -943,6 +945,32 @@ header star's Places toggle, the native toolbar items).
     `components/BookmarkPopup/`.
   - `bookmarks-toolbar` (persistent frame in `#PersonalToolbar`, the panel trailer pattern):
     the toolbar row. Components in `components/BookmarksToolbar/`.
+
+### Manager off and private windows
+
+`patchBookmarkPageCommand` replaces `PlacesCommandHook.bookmarkPage`, the function behind
+`Cmd/Ctrl+D`, the Bookmarks menu and app menu items and the page context menu (Firefox's callers pass
+no arguments). Where `isBentoBookmarksActive` is false it returns `addPlacesBookmarkForSelectedPage()`
+and never calls Firefox's original ([pitfall](#popover-and-toolbar)).
+
+- **Path.** The add half of the address row star's toggle (`handleSidebarAddressBookmarkToggleTitle`,
+  which the row's `signalSidebarAddressBookmarkToggle` reaches through the
+  `BENTO_SIDEBAR_ADDRESS_BOOKMARK_TOGGLE:` title): the selected tab's
+  `normalizeBookmarkUrlSpec(currentURI.spec)`, eligible when `isBookmarkableUrlSpec` (not empty,
+  `about:blank`, `about:newtab` or the panel new tab page; the row's `canBookmark` is the same
+  test); `getBookmarksForUrl` with `classifyRegularBookmarks`, so a bookmark in the Saved panels
+  folder does not count; `PlacesUtils.bookmarks.insert` into `unfiledGuid` (Other Bookmarks) with
+  `contentTitle`, or the spec when there is none.
+- **Bookmarked page.** Nothing happens: no removal (the star removes, `Cmd/Ctrl+D` only adds), no
+  panel, no error.
+- **Races.** The add shares `sidebarAddressBookmarkTogglesInFlight` (key `tabId:spec`) with the
+  star, so a second `Cmd/Ctrl+D`, or a star click, while one is in flight is dropped; a tab or page
+  change while Places answers drops the add.
+- **Redraw.** The row star follows Places (`bookmark-added` schedules a snapshot); the add also
+  schedules one and redraws the panel header stars (`refreshPanelHeaderBookmarkButtons`), which only
+  read Places when drawn.
+- **Return value.** The add's promise, which never rejects: `nsContextMenu.bookmarkThisPage` chains
+  `.catch` on it.
 
 ### The save popover
 
@@ -1149,11 +1177,14 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
     a new name and press Esc: it closes and keeps the old name. Remove deletes the bookmark and
     the star empties. In a split layout the panel header star of each saved page is filled.
 24. **Bento window**: open a private window. `Cmd+Shift+O` opens Firefox's Library, the command
-    palette has no "Open Bookmarks", the star, `Cmd+D` and the toolbar are Firefox's, and Settings
-    has no Bookmarks manager switch.
+    palette has no "Open Bookmarks", the toolbar is Firefox's, and Settings has no Bookmarks
+    manager switch. On an unsaved page press `Cmd+D`: no panel opens, the sidebar star fills, and
+    the bookmark is in Other Bookmarks with the page title. Press `Cmd+D` again: nothing changes
+    (the bookmark stays, no error in the Browser Console). On `about:blank`, `Cmd+D` does nothing.
 25. **Bento window**: with the view open, open Settings over it (command palette, Open Settings) and
     turn Bookmarks manager Off: the view closes and Settings stays. `Cmd+Shift+O` opens the Library,
-    the star and toolbar are Firefox's.
+    the toolbar is Firefox's, and `Cmd+D`, the Bookmarks menu's Bookmark Current Tab and the page
+    context menu's Bookmark Page add the page with no panel, as in step 24.
     Turn it On: the Bento ones return without a restart. Quit and relaunch with it Off: the
     setting and the Library key hold. **Browser Toolbox Console**, with it Off: no `bentoPlaces`
     call runs (a breakpoint in the experiment's `canPaste` and `getTree` is never hit while pages
@@ -1530,6 +1561,11 @@ save flow. They cannot reach Places or the chrome host, so verify these in a bui
 
 ### Popover and toolbar
 
+- `Cmd/Ctrl+D` with the manager off, or in a private window, must not call Firefox's
+  `PlacesCommandHook.bookmarkPage`. Its edit panel and confirmation hint anchor to the address-bar
+  star, which Bento hides, so it throws `PageActions: No anchor node for bookmark` and the shortcut
+  added nothing and showed nothing (found 2026-12-11). The patch adds the page through the address
+  row star's Places path instead ([Manager off and private windows](#manager-off-and-private-windows)).
 - A second ask for the same page can reach the popup document between the create and the mirror
   showing it (`Cmd/Ctrl+D` twice, the star while a save is in flight). The save ledger is at module
   scope, keyed by page, so the repeat reuses the first request; an entry lives until the mirror

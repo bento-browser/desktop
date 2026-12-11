@@ -1020,8 +1020,11 @@ and a tag 100.
 
 With the Bookmarks manager on, in a regular window, saving a page and the bookmarks toolbar use
 Bento's surfaces, backed by the same Firefox bookmarks. Private windows, and any window while the
-manager is off in Settings, keep Firefox's own bookmark star, Cmd/Ctrl+D and bookmarks toolbar,
-unchanged.
+manager is off in Settings, keep Firefox's own bookmarks toolbar, and save with no popover: the
+star in the sidebar address row adds or removes the bookmark, and Cmd/Ctrl+D and the Bookmark Page
+entries of the menu bar, the app menu and the page's context menu add it the same way, into Other
+Bookmarks with the page's title, and the star fills in. On a page that is already bookmarked, or
+one that cannot be bookmarked, Cmd/Ctrl+D and those entries change nothing.
 
 - **Saving.** The star in the sidebar address row, Cmd/Ctrl+D, and the Bookmark Page entries of
   the menu bar, the app menu and the page's context menu all save the page at once, into the folder

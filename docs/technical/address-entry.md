@@ -270,7 +270,11 @@ Bookmarks manager is off; the managed "Saved panels" folder is excluded
 from regular bookmark fill/removal. Toggle payloads must match the current
 window token, selected WebExtension tab id, selected main-tab URL, and latest
 snapshot token before and after async Places reads; duplicate toggles for the
-same tab/URL are ignored while one is in flight.
+same tab/URL are ignored while one is in flight. In those windows `Cmd+D` and
+the other bookmark-page entry points use the add half of the same path
+(`addPlacesBookmarkForSelectedPage`, sharing the in-flight set) and do nothing
+on a page that already has a regular bookmark; see
+[bookmarks.md](bookmarks.md#manager-off-and-private-windows).
 
 In a regular window with the Bookmarks manager on, the star belongs to the Bento
 store instead: its press sends `BENTO_BOOKMARK_POPUP_OPEN` (kind `edit`, the tab

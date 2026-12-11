@@ -747,8 +747,10 @@ press cancels the waiting open and its click asks again, so one popup appears.
   palettes.
 - **Cmd+D.** `patchBookmarkPageCommand` replaces `PlacesCommandHook.bookmarkPage` once per
   window, at the mount script's evaluation (`browser-places.js` is loaded by `global-scripts.js`
-  before it); the window's setting is read at each call, so a private window or a manager that is
-  off gets Firefox's function and its arguments. Otherwise `requestBookmarkPopup` does what
+  before it); the window's setting is read at each call. A private window or a manager that is
+  off adds the page through the address row star's Places path, never Firefox's function, whose
+  panel has no anchor in Bento ([bookmarks.md](bookmarks.md#manager-off-and-private-windows)).
+  Otherwise `requestBookmarkPopup` does what
   `requestAddrbarOpen` does for `Cmd+L`: when `canAnchorAddrbarToSidebarRow` says the row can
   be on screen it sends the sidebar the address-channel message
   `{ kind: 'bookmark-popup-request', windowId, bridgeToken, messageId, requestId }` and waits

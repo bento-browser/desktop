@@ -1495,11 +1495,11 @@ export const MEMBERS = [
   {
     id: 'PlacesCommandHook.bookmarkPage',
     kind: 'method',
-    how: 'wraps',
+    how: 'overrides',
     native: 'note',
     probe: 'R',
     sites: ['patchBookmarkPageCommand'],
-    use: 'The one function behind Cmd+D, the Bookmarks menu and app menu items, the page context menu and Firefox star. In a regular window with the Bookmarks manager on, Bento replaces it (once per window, at script start: browser-places.js loads before the mount script) with a request for the bookmark popup; private windows and the opt-out call the original.',
+    use: 'The one function behind Cmd+D, the Bookmarks menu and app menu items, the page context menu and Firefox star. Bento replaces it once per window, at script start (browser-places.js loads before the mount script): in a regular window with the Bookmarks manager on it requests the bookmark popup; in a private window or with the manager off it adds the page to Other Bookmarks as the address row star does, and leaves a bookmarked page as it is. The original is never called: its edit panel anchors to the address-bar star Bento hides.',
     at: [FF.browserPlaces, '^\\s+async bookmarkPage\\(\\)', 410],
   },
   {
@@ -1508,7 +1508,7 @@ export const MEMBERS = [
     how: 'reads',
     probe: 'E',
     sites: ['patchBookmarkPageCommand'],
-    use: 'The command Cmd+D and the Bookmarks menu run. Its handler in browser-sets.js calls PlacesCommandHook.bookmarkPage(), which is where Bento intercepts it. If the handler stops calling it, Cmd+D bypasses the Bento popup.',
+    use: 'The command Cmd+D and the Bookmarks menu run. Its handler in browser-sets.js calls PlacesCommandHook.bookmarkPage(), which is where Bento intercepts it. If the handler stops calling it, Cmd+D bypasses Bento (the popup, or the direct add with the manager off) and reaches the Firefox panel, which has no anchor in Bento.',
     at: [
       FF.browserSetsJs,
       'case "Browser:AddBookmarkAs":\\s*PlacesCommandHook\\.bookmarkPage\\(\\)',

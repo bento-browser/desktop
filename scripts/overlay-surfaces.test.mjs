@@ -179,6 +179,10 @@ const FUNCTIONS = [
   'drawPanelBookmarkButton',
   'updatePanelBookmarkButtonState',
   'refreshPanelHeaderBookmarkButtons',
+  'isBookmarkableUrlSpec',
+  'isBentoPanelNewTabUrl',
+  'classifyRegularBookmarks',
+  'addPlacesBookmarkForSelectedPage',
   'patchBookmarkPageCommand',
   'attachBookmarkPopupListeners',
   'applyBookmarksToolbar',
@@ -255,6 +259,7 @@ const FUNCTIONS = [
 ];
 
 const CONSTANTS = [
+  'BENTO_PANEL_NEWTAB_PATH',
   'MOTION_SLACK_MS',
   'MOTION_UNAVAILABLE_CEILING_MS',
   'motionWaits',
@@ -606,6 +611,23 @@ function makeWorld({
   const page = { tabId: 41, spec: 'https://example.com/a', title: 'Example' };
   /** What a Places bookmark lookup answers; a test swaps in a promise it settles itself. */
   let placesLookup = async () => [];
+  /** The Firefox bookmarks chrome added (PlacesUtils.bookmarks.insert). */
+  const placesInserts = [];
+  const placesUtils = {
+    bookmarks: {
+      unfiledGuid: 'unfiled_____',
+      insert: async (info) => {
+        placesInserts.push(info);
+      },
+    },
+  };
+  /** The selected tab's <browser>, as the mount reads its title. */
+  const pageBrowser = {
+    get contentTitle() {
+      return page.title;
+    },
+  };
+  let addressSnapshots = 0;
   const mutationObservers = [];
   class FakeMutationObserver {
     constructor(callback) {
@@ -721,9 +743,13 @@ function makeWorld({
     getSelectedWebExtensionTabId: () => page.tabId,
     activeMainBrowserSpec: () => page.spec,
     normalizeBookmarkUrlSpec: (url) => String(url || ''),
-    getActiveMainBrowser: () => ({ contentTitle: page.title }),
-    // Places, which the panel header star reads when the window does not use the Bento store.
-    getPlacesUtils: () => ({}),
+    getActiveMainBrowser: () => pageBrowser,
+    // Places, which the panel header star reads and Cmd+D adds to when the window does not use
+    // the Bento store.
+    getPlacesUtils: () => placesUtils,
+    scheduleSidebarAddressSnapshot: () => {
+      addressSnapshots += 1;
+    },
     getBookmarksForUrl: () => placesLookup(),
     getSavedPanelsFolderGuid: async () => null,
     isRealPanelUrl: (url) => !!url && url !== 'about:blank' && url !== 'about:newtab',
@@ -784,6 +810,7 @@ function makeWorld({
     let pendingBookmarkPopupRequest = null;
     let bookmarkPopupRequestSeq = 0;
     let currentBookmarkedTabIds = new Set();
+    const sidebarAddressBookmarkTogglesInFlight = new Set();
     let bookmarksToolbarObserver = null;
     let activeWorkspaceLayer = null;
     let requestedWorkspaceLayer = null;
@@ -978,6 +1005,11 @@ function makeWorld({
     /** Firefox's own PlacesCommandHook, and what it was called with. */
     placesCommandHook,
     firefoxBookmarkPage,
+    placesInserts,
+    /** How many sidebar address snapshots chrome scheduled. */
+    get addressSnapshots() {
+      return addressSnapshots;
+    },
     /** The mutation observers the mount made, and a change reported to all of them. */
     mutationObservers,
     mutate: () => mutationObservers.filter((o) => !o.disconnected).forEach((o) => o.callback([], o)),
@@ -3057,9 +3089,9 @@ test('an answer that comes after the sidebar started to move anchors to the page
   assert.deepEqual(lastAction(world).request.anchor, { left: 1199, top: 0, width: 1, height: 1 });
 });
 
-test('Cmd+D is Firefox\'s in a private window and with the manager off', () => {
+test('in a private window and with the manager off, Cmd+D adds the page as the address row star does', async () => {
   for (const setup of [
-    () => makeWorld({ privateWindow: true }),
+    () => makeWorld({ privateWindow: true, bookmarksEnabled: true }),
     () => {
       const world = makeWorld();
       world.applyChromeBookmarksEnabled(false);
@@ -3068,21 +3100,82 @@ test('Cmd+D is Firefox\'s in a private window and with the manager off', () => {
   ]) {
     const world = setup();
     world.patchBookmarkPageCommand();
-    assert.equal(world.placesCommandHook.bookmarkPage('arg'), 'firefox');
-    assert.deepEqual(world.firefoxBookmarkPage, [['arg']]);
+    const star = { refreshes: 0 };
+    star._bentoRefreshBookmarkState = () => {
+      star.refreshes += 1;
+    };
+    world.headerStars.push(star);
+    const result = world.placesCommandHook.bookmarkPage();
+    assert.equal(typeof result?.then, 'function', 'a promise, as the context menu expects');
+    await result;
+    assert.deepEqual(world.firefoxBookmarkPage, [], 'Firefox is never asked: its panel has no anchor');
+    assert.deepEqual(plain(world.placesInserts), [
+      { parentGuid: 'unfiled_____', url: 'https://example.com/a', title: 'Example' },
+    ]);
+    assert.equal(star.refreshes, 1, 'the panel header stars are redrawn');
+    assert.ok(world.addressSnapshots > 0, 'the address row star is redrawn');
     assert.deepEqual(askedForStar(world), []);
     assert.equal(world.overlays.hasStarted('bookmarks-popup'), false);
   }
+});
 
-  // The setting is read at each call: turning the manager back on routes Cmd+D to the popup.
+test('with the manager off, Cmd+D changes nothing on a bookmarked page or one that cannot be bookmarked', async () => {
+  const world = makeWorld();
+  world.patchBookmarkPageCommand();
+
+  // A bookmark outside Saved panels: the star is filled, and Cmd+D neither adds nor removes.
+  world.setPlacesLookup(async () => [{ guid: GUID_A, parentGuid: 'unfiled_____' }]);
+  await world.placesCommandHook.bookmarkPage();
+  assert.deepEqual(world.placesInserts, []);
+
+  // A page saved only as a panel counts as not bookmarked, as for the star.
+  world.setPlacesLookup(async () => [{ guid: GUID_A, parentGuid: null }]);
+  await world.placesCommandHook.bookmarkPage();
+  assert.equal(world.placesInserts.length, 1);
+
+  world.setPlacesLookup(async () => []);
+  for (const spec of ['about:newtab', 'about:blank', '', 'moz-extension://x/dist/panel-newtab.html']) {
+    world.page.spec = spec;
+    await world.placesCommandHook.bookmarkPage();
+  }
+  assert.equal(world.placesInserts.length, 1, 'nothing to bookmark on those pages');
+
+  // The page changed while Places answered: nothing is added for either page.
+  world.page.spec = 'https://example.com/b';
+  let answer;
+  world.setPlacesLookup(() => new Promise((resolve) => { answer = resolve; }));
+  const pending = world.placesCommandHook.bookmarkPage();
+  world.page.spec = 'https://example.com/c';
+  answer([]);
+  await pending;
+  assert.equal(world.placesInserts.length, 1);
+  assert.deepEqual(world.firefoxBookmarkPage, []);
+});
+
+test('with the manager off, a second Cmd+D while the first is adding does not add twice', async () => {
   const world = makeWorld();
   world.patchBookmarkPageCommand();
   world.applyChromeBookmarksEnabled(false);
-  world.placesCommandHook.bookmarkPage();
-  assert.equal(world.firefoxBookmarkPage.length, 1);
+  let answer;
+  world.setPlacesLookup(() => new Promise((resolve) => { answer = resolve; }));
+  const first = world.placesCommandHook.bookmarkPage();
+  await world.placesCommandHook.bookmarkPage();
+  answer([]);
+  await first;
+  assert.equal(world.placesInserts.length, 1);
+});
+
+test('the manager setting is read at each Cmd+D', async () => {
+  // Turning the manager back on routes Cmd+D to the popup.
+  const world = makeWorld();
+  world.patchBookmarkPageCommand();
+  world.applyChromeBookmarksEnabled(false);
+  await world.placesCommandHook.bookmarkPage();
+  assert.equal(world.placesInserts.length, 1);
   world.applyChromeBookmarksEnabled(true);
   world.placesCommandHook.bookmarkPage();
-  assert.equal(world.firefoxBookmarkPage.length, 1);
+  assert.equal(world.placesInserts.length, 1);
+  assert.deepEqual(world.firefoxBookmarkPage, []);
   assert.equal(askedForStar(world).length, 1);
 });
 

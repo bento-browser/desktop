@@ -158,6 +158,11 @@ When changing core functionality, manually verify at least the affected subset:
   Cancel changing nothing; Import from another browser closing the view onto the wizard;
   Cmd+Z and Shift+Cmd+Z; a middle-click opening a background tab; the list's columns and sort
   surviving a relaunch;
+- Cmd+D, the Bookmarks menu item and the page context menu item with the Bookmarks manager off
+  and in a private window: the page is added to Other Bookmarks with no panel and the sidebar
+  star fills; on a bookmarked page nothing changes and the Browser Console shows no
+  `No anchor node for bookmark` (steps 24 and 25 in
+  [bookmarks.md](bookmarks.md#manual-verification));
 - theme switch and sidebar footer UI light/dark/Auto switch;
 - the Firefox app menu from the sidebar footer button: "Bento Settings" sits
   directly above "Settings", once after repeated opens and in a second window;

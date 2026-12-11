@@ -3448,9 +3448,53 @@
     });
   }
 
+  // Cmd+D and the other bookmarkPage entry points in a window that does not use the Bento store
+  // (manager off, or a private window): the address row star's add, with no panel. A page the
+  // star cannot bookmark is skipped, and a page that already has a bookmark outside Saved panels
+  // is left as it is. The bookmark goes to Other Bookmarks (unfiled), titled from the page. The
+  // star's in-flight set keeps a repeated Cmd+D, or one during a star click, from adding twice.
+  // Never rejects: callers ignore or only log the promise.
+  async function addPlacesBookmarkForSelectedPage() {
+    const browserEl = getActiveMainBrowser();
+    const spec = normalizeBookmarkUrlSpec(activeMainBrowserSpec());
+    if (!browserEl || !isBookmarkableUrlSpec(spec)) return;
+    const inflightKey = `${getSelectedWebExtensionTabId() ?? 'unknown'}:${spec}`;
+    if (sidebarAddressBookmarkTogglesInFlight.has(inflightKey)) return;
+    sidebarAddressBookmarkTogglesInFlight.add(inflightKey);
+    try {
+      const PlacesUtils = getPlacesUtils();
+      const bookmarks = await getBookmarksForUrl(PlacesUtils, spec);
+      const savedPanelsFolderGuid = await getSavedPanelsFolderGuid(PlacesUtils);
+      if (classifyRegularBookmarks(bookmarks, savedPanelsFolderGuid).length > 0) return;
+      // The tab or its page may have changed while Places answered.
+      if (browserEl !== getActiveMainBrowser()) return;
+      if (normalizeBookmarkUrlSpec(activeMainBrowserSpec()) !== spec) return;
+      let title = spec;
+      try {
+        title = browserEl.contentTitle || spec;
+      } catch {
+        /* the spec stands in for the title */
+      }
+      await PlacesUtils.bookmarks.insert({
+        parentGuid: PlacesUtils.bookmarks.unfiledGuid,
+        url: spec,
+        title,
+      });
+      // The row star follows Places (bookmark-added); the panel header stars are redrawn here.
+      refreshPanelHeaderBookmarkButtons();
+    } catch (err) {
+      console.warn('[bento-shell-mount] Cmd+D bookmark add failed:', err);
+    } finally {
+      sidebarAddressBookmarkTogglesInFlight.delete(inflightKey);
+      scheduleSidebarAddressSnapshot();
+    }
+  }
+
   // PlacesCommandHook.bookmarkPage is the one function behind Cmd+D, the Bookmarks menu, the
   // app menu, the page context menu and Firefox's own star. In a window that uses the Bento
-  // store it asks for the popup instead; any other window gets Firefox's. PlacesCommandHook is a
+  // store it asks for the popup; in any other window it adds the page as the address row star
+  // does. Firefox's own is never called: its edit panel anchors to the address-bar star Bento
+  // hides and throws without it. Firefox's callers pass no arguments. PlacesCommandHook is a
   // global of browser-places.js, which global-scripts.js loads before this script runs.
   function patchBookmarkPageCommand() {
     const hook = window.PlacesCommandHook;
@@ -3465,11 +3509,11 @@
     if (hook.__bentoBookmarkPagePatched) return;
     const original = hook.bookmarkPage;
     bentoCompatNoteNative('PlacesCommandHook.bookmarkPage', original);
-    // Without the native method there is nothing to fall back to.
+    // Without the native method Firefox no longer routes its entry points through it.
     if (typeof original !== 'function') return;
     hook.__bentoBookmarkPagePatched = true;
-    hook.bookmarkPage = function (...args) {
-      if (!isBentoBookmarksActive()) return original.apply(this, args);
+    hook.bookmarkPage = function () {
+      if (!isBentoBookmarksActive()) return addPlacesBookmarkForSelectedPage();
       requestBookmarkPopup();
       return Promise.resolve();
     };
