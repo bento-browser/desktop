@@ -25,7 +25,7 @@
  *     inside the `muxui` layer.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -78,12 +78,32 @@ function extractPresetName(css, id) {
   return css.match(/^\s*\/\*\s*\n\s*\*\s*(.+?)\s+—/m)?.[1].trim() ?? displayNameFromId(id);
 }
 
+// Read once instead of checking first, so nothing can change the file between the check
+// and the read. An unchanged file is not rewritten and keeps its mtime.
 function writeIfChanged(path, content) {
-  if (existsSync(path) && readFileSync(path, 'utf-8') === content) {
-    return false;
+  let previous;
+  try {
+    previous = readFileSync(path, 'utf-8');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
   }
+  if (previous === content) return false;
   writeFileSync(path, content);
   return true;
+}
+
+const JS_STRING_ESCAPES = {
+  '\\': '\\\\',
+  "'": "\\'",
+  '\n': '\\n',
+  '\r': '\\r',
+  '\u2028': '\\u2028',
+  '\u2029': '\\u2029',
+};
+
+/** A single-quoted JS string literal for `value`, for generated source. */
+function singleQuotedJs(value) {
+  return `'${value.replace(/[\\'\n\r\u2028\u2029]/g, (char) => JS_STRING_ESCAPES[char])}'`;
 }
 
 function compilePresetCss(id, css) {
@@ -423,11 +443,11 @@ ${themes
   .map(
     (theme) => `  {
     id: '${theme.id}',
-    name: '${theme.name.replace(/'/g, "\\'")}',
-    description: '${theme.description.replace(/'/g, "\\'")}',
+    name: ${singleQuotedJs(theme.name)},
+    description: ${singleQuotedJs(theme.description)},
     collection: '${theme.collection}',
-    brand60: '${theme.brand60}',
-    neutral20: '${theme.neutral20}',
+    brand60: ${singleQuotedJs(theme.brand60)},
+    neutral20: ${singleQuotedJs(theme.neutral20)},
   },`,
   )
   .join('\n')}

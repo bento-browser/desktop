@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 
 import {
   extractForegroundOverrides,
@@ -300,6 +301,26 @@ test('the importer writes a preset the sync accepts, and writes nothing for a re
     ]) {
       assert.ok(failed.stderr.includes(hit), failed.stderr);
     }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('the sync writes a preset name with quotes and backslashes as an exact string literal', () => {
+  const { directory, presets, sync } = importerCheckout();
+  try {
+    const name = "O'Brien \\ Back\\'slash";
+    writeFileSync(
+      join(presets, 'quirky.css'),
+      `/*\n * ${name} — test theme\n */\n:root {\n  --brand-60: #d0d0d0;\n}\n`,
+    );
+    const result = sync();
+    assert.equal(result.status, 0, result.stderr);
+    const registry = readFileSync(join(presets, 'index.ts'), 'utf8');
+    const entry = registry.match(/id: 'quirky',\n\s*name: (.+),\n\s*description: (.+),\n/);
+    assert.ok(entry, 'registry entry for quirky');
+    assert.equal(runInNewContext(entry[1]), name);
+    assert.equal(runInNewContext(entry[2]), `${name} workspace theme.`);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
